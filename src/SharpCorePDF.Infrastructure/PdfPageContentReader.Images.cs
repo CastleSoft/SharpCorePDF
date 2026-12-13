@@ -540,14 +540,18 @@ public sealed partial class PdfPageContentReader
                     $"'{reader.SourceName}': image {entry.Id} on page {pageNumber} uses the filter chain {entry.Filter}, which the library does not decode; its raw bytes are returned."));
             }
 
-            // The payload is JPEG 2000 and the filter is one this library decodes, but the codestream states a
-            // form the port does not reconstruct yet. That is a different answer from "damaged" and from "an
-            // unknown filter", and it is the one a caller needs to decide whether to re-encode the image.
+            // The filter is one this library decodes, but the payload states a form the port does not
+            // reconstruct yet. That is a different answer from "damaged" and from "an unknown filter", and it
+            // is the one a caller needs to decide whether to re-encode the image.
             if (payload.UnsupportedVariant)
             {
+                var detail = entry.Filter?.Contains("JPXDecode", StringComparison.Ordinal) == true
+                    ? "is JPEG 2000 in a form this library does not decode yet (a wavelet decomposition, precincts, a progression other than LRCP, a code-block style beyond the default, a component transform, subsampled components or a second tile-part)"
+                    : "is JBIG2 in a form this library does not decode yet (a symbol dictionary, a text region, a generic refinement, the arithmetic generic region, a page composed of several regions, or a JBIG2Globals stream)";
+
                 warnings.Add(new(
                     PdfWarningKind.ImageFilterVariantUnsupported,
-                    $"'{reader.SourceName}': image {entry.Id} on page {pageNumber} is JPEG 2000 in a form this library does not decode yet (a wavelet decomposition, precincts, a progression other than LRCP, a code-block style beyond the default, a component transform, subsampled components or a second tile-part); its raw bytes are returned."));
+                    $"'{reader.SourceName}': image {entry.Id} on page {pageNumber} {detail}; its raw bytes are returned."));
             }
 
             if (entry.Width is null || entry.Height is null)

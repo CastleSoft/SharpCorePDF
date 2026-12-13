@@ -79,6 +79,14 @@ internal static class PdfImageFilters
             var name = Normalize(filters[index]);
             var forFilter = index < parameters.Count ? parameters[index] : null;
 
+            // A JBIG2 page is decoded here rather than passed through: the segment walk either reconstructs
+            // the page as a one-bit bitmap (the same contract CCITT keeps), names a form this build does not
+            // decode, or reports damage — three answers a boolean could not carry.
+            if (name == "JBIG2Decode")
+            {
+                return DecodeJbig2(stream.Dictionary, current, description, maxInlineBytes);
+            }
+
             if (IsPassThrough(name))
             {
                 // A DCT stream is a JPEG: nothing to do, and re-encoding it would only lose quality. Any
@@ -418,7 +426,7 @@ internal static class PdfImageFilters
                 }
 
                 case "CCITTFaxDecode":
-                    return PdfFilters.TryDecodeCcitt(data, parameters, image, cap, out bytes, out length);
+                    return PdfFilters.TryDecodeCcitt(data.Span, parameters, image, cap, out bytes, out length);
 
                 default:
                     // Unreachable: `Decode` passes only the names `IsDecodable` states, and every one of
@@ -840,6 +848,37 @@ internal static class PdfImageFilters
 
     private static byte[]? Keep(byte[] data, int cap) => data.Length <= cap ? data : null;
 
+    /// <summary>Decodes a JBIG2 page, mapping what became of it onto the payload contract.</summary>
+    /// <param name="dictionary">The image dictionary, which states the geometry a page must agree with.</param>
+    /// <param name="current">The bytes this filter receives.</param>
+    /// <param name="description">The filter chain as the document declares it.</param>
+    /// <param name="maxInlineBytes">The largest bitmap that is kept.</param>
+    /// <returns>The payload: the bitmap, a measured size, a variant or damage.</returns>
+    private static PdfPayload DecodeJbig2(
+        PdfDictionary dictionary,
+        ReadOnlyMemory<byte> current,
+        string? description,
+        int maxInlineBytes)
+    {
+        var width = ToInt(dictionary.GetInteger("Width"));
+        var height = ToInt(dictionary.GetInteger("Height"));
+
+        var outcome = Jbig2Segments.TryDecode(
+            current.Span, width, height, maxInlineBytes, out var bitmap, out var bitmapLength);
+
+        return outcome switch
+        {
+            Jbig2Outcome.Decoded => new PdfPayload(true, false, description, bitmapLength, bitmap),
+            Jbig2Outcome.TooLarge => new PdfPayload(true, false, description, bitmapLength, null),
+            Jbig2Outcome.Variant => new PdfPayload(
+                false, false, description, current.Length, Buffer(current, maxInlineBytes), UnsupportedVariant: true),
+            _ => new PdfPayload(false, true, description, current.Length, Buffer(current, maxInlineBytes)),
+        };
+    }
+
+    private static int? ToInt(long? value) =>
+        value is { } number && number is >= int.MinValue and <= int.MaxValue ? (int)number : null;
+
     private static bool HasPredictor(PdfDictionary? parameters) =>
         parameters is not null && (parameters.GetInteger("Predictor") ?? 1) > 1;
 
@@ -875,6 +914,7 @@ internal static class PdfImageFilters
         "A85" => "ASCII85Decode",
         "DCT" => "DCTDecode",
         "JPX" => "JPXDecode",
+        "JBIG2" => "JBIG2Decode",
         "CCF" => "CCITTFaxDecode",
         "RL" => "RunLengthDecode",
         "LZW" => "LZWDecode",

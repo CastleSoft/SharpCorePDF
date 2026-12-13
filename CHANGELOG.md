@@ -26,6 +26,25 @@ version that was published on 2026-12-11.
 
 ## [Unreleased]
 
+### Added
+
+- **A JBIG2 page now comes back as pixels, whether it is coded as an MMR generic region or an arithmetic one.**
+  `JBIG2Decode` was the last filter handed back undecoded; the reader now walks the JBIG2 segment structure far
+  enough to find the page information and the generic region a page is coded in, and reconstructs the shape a
+  scanned page usually has — a single generic region covering the page — by two paths: an MMR (T.6 / CCITT
+  Group 4) region through the CCITT decoder this library already has, and an arithmetic (MQ) region for templates
+  0–3 through the entropy decoder written here against T.88 Annex E (it shares the JPEG 2000 MQ probability table
+  but uses the JBIG2 initialization and byte-in the standard states), with or without typical prediction. The
+  one-bit page reaches `DecodedPixels` as `Gray8`, and `Data` stays the stored payload. A page that needs a symbol
+  dictionary, a text region, generic refinement, a `JBIG2Globals` stream or typical prediction over non-standard
+  adaptive template pixels is reported with `ImageFilterVariantUnsupported` rather than half-decoded; a malformed or
+  truncated stream is `ImageDataUnreadable`. The decoder is written here against ISO/IEC 14492-2 (T.88) with no
+  package and no native library. Nine committed fixtures — the CCITT G4 strip, and the arithmetic streams written for
+  templates 0–3 with and without typical prediction (`jbig2enc` for template 0, this repository's own encoder for
+  templates 1–3) — are decoded by `jbig2dec` to the bitmaps committed beside them, byte for byte, and
+  `docs/tools/validate-jbig2.py` repeats that reading on every push (`docs/validation.md` check 14). No public member
+  is added; the samples land in the read model the other filters already fill.
+
 ## [1.10.0] - 2026-12-11
 
 ### Added

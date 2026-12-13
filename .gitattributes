@@ -16,3 +16,9 @@ tests/SharpCorePDF.Tests/Assets/parity/** -text
 # rewrote a line ending would move every marker the framing parser reads.
 *.jp2 binary
 *.j2k binary
+
+# The JBIG2 fixtures under Assets/jbig2 are read by byte and by offset the same way: a checkout that
+# rewrote a line ending would corrupt a segment the decoder walks.
+*.jb2 binary
+# The expected bitmaps beside them end in .bin rather than .jb2 and are read the same way.
+*.expected.bin binary

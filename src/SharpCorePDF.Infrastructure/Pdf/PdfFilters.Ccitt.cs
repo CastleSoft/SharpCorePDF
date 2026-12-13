@@ -68,7 +68,7 @@ internal static partial class PdfFilters
     /// <param name="length">The bitmap length in bytes, whether or not it was kept.</param>
     /// <returns>True when the stream decoded.</returns>
     public static bool TryDecodeCcitt(
-        ReadOnlyMemory<byte> data,
+        ReadOnlySpan<byte> data,
         PdfDictionary? parameters,
         PdfDictionary? image,
         int maxBytes,
@@ -98,7 +98,7 @@ internal static partial class PdfFilters
         var row = new byte[rowBytes];
         var transitions = new List<int>();
         var previous = new List<int>();
-        var bits = new CcittBits(data.Span);
+        var bits = new CcittBits(data);
         var decoded = 0;
         long produced = 0;
 

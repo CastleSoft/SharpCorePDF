@@ -1076,3 +1076,33 @@ reading of both is a multi-hour run; their new branches — the four outcomes, t
 warning — are covered by the seven tests in `PdfContentReaderTests.Jpx`, and `mutation.yml` reads the layer on its
 weekly run. The gap is named rather than hidden.
 
+## The JBIG2 generic region (2026-12-13)
+
+The scoped run over the slice ADR-005 schedules after JPEG 2000, covering both the segment walk and the arithmetic
+decoder the second pass added:
+
+```powershell
+dotnet stryker --config-file stryker-config.json --solution SharpCorePDF.slnx `
+  --mutate "**/Jbig2Segments.cs" --mutate "**/Jbig2ArithDecoder.cs" --output artifacts/mutation/jbig2-arith
+```
+
+| File | Score | Killed | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- |
+| `Pdf/Jbig2Segments.cs` | **100.00%** | 554 | 0 | 0 | 621 |
+| `Pdf/Jbig2ArithDecoder.cs` | **100.00%** | 123 | 0 | 0 | 148 |
+
+**No survivor, so there is nothing to explain.** The 92 excluded mutants are the ones the compiler cannot build
+from — the `using` directives, a `switch`/`case` whose body a removal empties, and the shifts in the test helper's
+`BigEndian` — and they take part in neither half of the score. The run took thirty-nine minutes for 677 mutants, the
+same order of magnitude the JPX slice's 5.8 seconds apiece recorded above.
+
+The score is the fixture comparison's doing for the third time: `PdfJbig2FilterTests` holds the six committed page
+streams — MMR, arithmetic for template 0 with and without typical prediction, and templates 1, 2 and 3 — against the
+bitmaps `jbig2dec` decodes beside them, and states the variant (typical prediction for templates 1–3, a symbol
+dictionary) and damage (a truncated stream, an empty payload, a geometry disagreement) cases, so a mutation in the
+segment walk, the region gate, the MQ driver, the template loops, the TPGD line loop, the budget or the outcome
+classification changes an answer a test asserts rather than a line that merely runs.
+`PdfImageFilters.DecodeJbig2`'s branch and the variant message in `PdfPageContentReader.Images.cs` are not read
+here — the tests that drive them through `PdfImageFilters` pin them, and `mutation.yml` reads the layer on its
+weekly run, the same gap named for the JPX slice above.
+

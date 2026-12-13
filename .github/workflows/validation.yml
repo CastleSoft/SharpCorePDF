@@ -16,6 +16,8 @@
 #   signatures  validate-signatures.py --manifest: pyHanko agrees on integrity, trust and coverage
 #   jpx         validate-jpx.py: OpenJPEG's own opj_decompress reads every committed JPEG 2000 fixture back
 #               to the pixels committed beside it, which is the acceptance ADR-005 states for that slice
+#   jbig2       validate-jbig2.py: jbig2dec reads the committed JBIG2 fixture back to the bitmap committed
+#               beside it, the acceptance ADR-005 states for the JBIG2 generic region
 #   fuzz seeds  every fuzz target runs over its seeds in process, so a harness that rots is noticed here and
 #               not in the weekly fuzzing run (robustness.yml)
 #   hostile     corpus-robustness.py over the documents it synthesizes for the failure classes the review named
@@ -67,11 +69,11 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           npm install --silent --no-save --prefix "$RUNNER_TEMP/pdfjs" "pdfjs-dist@${PDFJS_VERSION}"
 
-      # The JPEG 2000 check runs OpenJPEG's own command, which is what ADR-005 names as the acceptance for
-      # that slice. The step below passes --require-openjpeg, so a runner without it fails instead of quietly
-      # falling back to Pillow's build of the same library.
-      - name: Install OpenJPEG
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libopenjp2-tools
+      # The JPEG 2000 and JBIG2 checks run OpenJPEG's opj_decompress and jbig2dec, which is what ADR-005
+      # names as the acceptance for those slices. The steps below pass --require-openjpeg and
+      # --require-jbig2dec, so a runner without either fails instead of quietly taking a weaker reading.
+      - name: Install the image decoders (OpenJPEG, JBIG2)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libopenjp2-tools jbig2dec
 
       - name: Build the examples and the validation harness
         run: |
@@ -135,6 +137,11 @@ jobs:
       # --require-openjpeg makes the absence of opj_decompress a failure rather than a quieter reading.
       - name: JPEG 2000 fixtures, OpenJPEG
         run: python docs/tools/validate-jpx.py --require-openjpeg tests/SharpCorePDF.Tests/Assets/jpx
+
+      # The committed JBIG2 fixture, read back by jbig2dec — the reader ADR-005 names for that slice.
+      # --require-jbig2dec makes its absence a failure rather than a run that proves nothing.
+      - name: JBIG2 fixture, jbig2dec
+        run: python docs/tools/validate-jbig2.py --require-jbig2dec tests/SharpCorePDF.Tests/Assets/jbig2
 
       - name: Fuzz targets over their seeds
         run: |

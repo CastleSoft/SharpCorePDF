@@ -26,6 +26,7 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 11 | The PDF/A-4 documents are read by a second and a third implementation too | PDFBox (parse) and Ghostscript (rewrite) | `validate-pdfa-cross.py --profile 4` | `compliance.yml` |
 | 12 | Documents nobody here wrote are read, or refused with a `PdfException`, never broken on | the probe, one process per file, under a time and a managed-heap limit | `corpus-robustness.py` | `robustness.yml` (veraPDF and pdf.js corpora); `validation.yml` (four synthesized hostile documents) |
 | 13 | Every committed JPEG 2000 fixture still decodes to the pixels committed beside it | OpenJPEG's own `opj_decompress`, or Pillow's OpenJPEG build when it is absent | `validate-jpx.py` | `validation.yml` |
+| 14 | Every committed JBIG2 fixture still decodes to the bitmap committed beside it | `jbig2dec` | `validate-jbig2.py` | `validation.yml` |
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
@@ -36,6 +37,15 @@ library, so the two are one implementation in two wrappers — an error *inside*
 The check catches a damaged or replaced fixture, and it does not exercise this library's decoder at all; that is
 `JpxSamplesTests`. A fixture set that is empty is a failure, and so is a codestream the script's table does not
 name.
+
+Check 14 is the same arrangement for the `JBIG2Decode` slice ADR-005 schedules after it: `jbig2dec` decodes the
+committed fixtures — a page stream whose page is one MMR (G4) generic region, and one each for templates 0–3 with and
+without typical prediction — to the bitmaps committed beside them, byte for byte, and `--require-jbig2dec` (or
+`VALIDATION_REQUIRE_JBIG2DEC=1`) makes its absence a failure.
+**What it does not see:** it is a reading of the fixture by an independent decoder, not of this library's
+decoder; that is `PdfJbig2FilterTests`, which compares the same fixture through `PdfImageFilters`. The container
+`Dockerfile.validation` installs `jbig2dec` beside `opj_decompress`, so a workstation without either can run
+both readings there.
 
 Every external input is pinned: the Python validators in
 [`tools/validation-requirements.txt`](tools/validation-requirements.txt), pdfjs-dist and the libFuzzer driver
@@ -79,6 +89,10 @@ node docs/tools/validate-encryption-pdfjs.mjs $env:TEMP\corpus $env:TEMP\pdfjs\n
 
 # The committed JPEG 2000 fixtures, read back by OpenJPEG's own command, in a container that holds it
 docker compose -f docker-compose.validation.yml run --rm decoders
+
+# The committed JBIG2 fixture, read back by jbig2dec (also in that container)
+docker compose -f docker-compose.validation.yml run --rm --entrypoint python decoders `
+  docs/tools/validate-jbig2.py --require-jbig2dec tests/SharpCorePDF.Tests/Assets/jbig2
 
 # One document, every read use case, then a merge and an edit read back: 0 read, 2 refused, 3 engine fault
 dotnet run --project .\tools\SharpCorePDF.Validation -c Release -- probe <file.pdf>

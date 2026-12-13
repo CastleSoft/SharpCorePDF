@@ -49,6 +49,7 @@
     <None Include="Assets\**\*.jpg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\**\*.jp2" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\**\*.j2k" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\**\*.jb2" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\parity\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

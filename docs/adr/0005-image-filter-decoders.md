@@ -3,7 +3,9 @@
 - **Status**: **Accepted** (2026-11-14) — `RunLengthDecode` (2026-11-14), `CCITTFaxDecode` (2026-11-15) and
   `DCTDecode` (baseline 2026-11-15, progressive 2026-11-15) implemented; `JPXDecode` framing read
   (2026-11-28), its tier-1 and tier-2 layers decode the samples internally (2026-12-11) and `1.10.0` hands the
-  reversible 5/3 codestream back as pixels (2026-12-11); `JBIG2Decode` after it, one release slice each
+  reversible 5/3 codestream back as pixels (2026-12-11); `JBIG2Decode`'s generic region — MMR (G4), and the
+  arithmetic (MQ) path for all four templates, with or without typical prediction — reaches a caller as pixels
+  (2026-12-13), with symbol dictionary and text region the remaining slices
 - **Date**: 2026-11-14
 - **Related**: [`docs/parity.md`](../parity.md) row 14,
   [`docs/manual/src/08-inspection.md`](../../manual/src/08-inspection.md),
@@ -270,6 +272,72 @@ path (T015), RCT/ICT (T016), and the variants `ImageFilterVariantUnsupported` no
 fixtures that carry a decomposition, which is why the next slice starts with `make_jpx_fixtures.py` rather than
 with `dwt.c`.
 
+## Fixtures for the JBIG2 slice (2026-12-13)
+
+The first JBIG2 slice reconstructs the shape a scanned page most often has: a page coded as one MMR (CCITT
+Group 4) generic region covering it. The fixture is built by `docs/tools/make_jbig2_fixtures.py` from the committed
+CCITT G4 strip, and `jbig2dec` — the reader this ADR names — decodes it to the bitmap committed beside it, byte
+for byte:
+
+```text
+tests/SharpCorePDF.Tests/Assets/jbig2/
+├── jbig2-g4.jb2               # page information, one MMR generic region, end of page
+└── jbig2-g4.jb2.expected.bin  # the bitmap jbig2dec decodes it to (== ccitt-expected.bin)
+```
+
+Two facts the byte layout cost, recorded so a first implementation does not rediscover them:
+
+1. **The region segment information field is width, height, X, Y, then a flags byte** — not X, Y, W, H. With the
+   wrong order `jbig2dec` reports "0 x 0 region at (16, 16)" and decodes nothing, a symptom that names the cause
+   only once it is known.
+2. **A page needs no end-of-file segment to decode.** `jbig2dec` reads the page stream to its end; a hand-written
+   end-of-file segment (type 50) was rejected as "segment too short" here, and no committed stream needs one, so the
+   fixture ends at the end-of-page segment.
+
+## The arithmetic generic region (2026-12-13)
+
+The second fixture is the arithmetic path `jbig2enc` writes by default. `docs/tools/make_jbig2_fixtures.py` cannot
+reproduce it — that needs an encoder — so its provenance is recorded here instead: `jbig2enc` was run once on the same
+16 x 16 bitmap (`jbig2 -p`) to write `jbig2-arith.jb2` (88 bytes: page information and one immediate generic region,
+MMR off, template 0, TPGD off, the standard adaptive template pixels, 21 bytes of MQ data), and `jbig2dec` decodes it
+to exactly `ccitt-expected.bin`. A third fixture, `jbig2-arith-tpgd.jb2`, is the same bitmap encoded with typical
+prediction (`jbig2 -p -d`); it exercises the line loop where a line that repeats the one above is copied rather than
+decoded, and `jbig2dec` decodes it to the same bitmap. The fixtures stay committed and `jbig2dec` re-reads them on
+every push; only their generation is external, and the encoder never enters the repository or CI.
+
+Two facts this slice cost, recorded so the next one does not rediscover them:
+
+1. **The segment header order is number, flags, referred-to count, referred-to numbers, page association, data
+   length** — count *before* page association, the short-form count in the *high* three bits, and each referred-to
+   number one, two or four bytes by the segment's own number. A parser that reads the page association first
+   mis-aligns on `jbig2enc`'s output; the layout here was read from `jbig2dec`'s `jbig2_segment.c`, not guessed.
+2. **The MQ decoder's `C` register starts as the one's complement of the first byte** (`~B << 16`), and each byte is
+   added complemented (`0xFF00 - (B << 8)`). That is the one place JBIG2's coder differs from JPEG 2000's, and a wrong
+   initialization still decodes the first few rows, which is why the comparison is the whole page.
+
+The other templates, typical prediction, symbol dictionaries and text regions are the next slices; a page that needs
+one is reported as `ImageFilterVariantUnsupported`, and its fixture and `jbig2dec` reading are what those tasks begin
+from.
+
+## The other generic region templates (2026-12-13)
+
+No encoder here writes a generic region other than template 0 (`jbig2enc` hardcodes it, and its 13-pixel path is
+symbol refinement, not template 1). So templates 1–3 needed an encoder of their own before they could be claimed.
+`docs/tools/make_jbig2_templates.py` carries one: the MQ encoder (`encode_bit`/`byteout`/`encode_final`) is a port of
+`jbig2enc`'s `jbig2arith.cc`, and the three context models are the ones `jbig2dec`'s
+`jbig2_decode_generic_template{1,2,3}_unopt` decode. It is held to two readings before it is trusted — the
+template-0 stream it produces is byte-identical to `jbig2enc`'s own 21 bytes, and `jbig2dec` decodes every stream it
+writes to the committed bitmap — so `jbig2-arith-t1.jb2`, `-t2` and `-t3` are reproducible in this repository, and
+`validation.yml` re-reads them with `jbig2dec` on every push. The same encoder writes `jbig2-arith-t{1,2,3}-tpgd.jb2`
+from a bitmap with duplicate rows, so the copy path is exercised; the typical-prediction pseudo-context is per
+template (`0x0795`, `0x00E5`, `0x0195`), which the fixtures confirm. Each fixture states the one adaptive template
+pixel as (3, -1).
+
+**One bit-layout fact the slice cost:** the generic region flags are `bit 0 MMR, bits 1–2 GBTEMPLATE, bit 3
+TPGDON`, and template 0 states four adaptive template pixels (eight bytes) while templates 1–3 state one (two bytes).
+Both were read from `jbig2dec`'s `jbig2_immediate_generic_region`, not guessed — a first reading of the flag bits put
+TPGD at bit 4 and the template at bits 2–3, which decodes the wrong context.
+
 ## Status of the slices
 
 | Slice | State |
@@ -278,4 +346,4 @@ with `dwt.c`.
 | `CCITTFaxDecode` | **Implemented** (2026-11-15) |
 | `DCTDecode` | **Baseline (SOF0/SOF1) and progressive (SOF2) implemented, fancy upsampling** (2026-11-15); `JPXDecode` next |
 | `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11), and the forms it does not reconstruct are named by `ImageFilterVariantUnsupported`; the wavelet, inverse quantization and the 9/7 path are the remaining slice |
-| `JBIG2Decode` | Planned |
+| `JBIG2Decode` | **A page coded as one generic region — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction — covering it is decoded to `Gray8`** (2026-12-13), bit-exact against `jbig2dec` on committed fixtures; symbol dictionaries, text regions and generic refinement are the remaining slices, and a page that needs one is named by `ImageFilterVariantUnsupported` |

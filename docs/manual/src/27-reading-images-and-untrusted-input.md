@@ -31,7 +31,7 @@ Which filters reach pixels:
 | `CCITTFaxDecode` | Group 3 (one- and two-dimensional) and Group 4 bilevel fax; `K`, `Columns`, `Rows`, `BlackIs1`, `EncodedByteAlign` and `EndOfLine` are honoured | `Gray8` |
 | `DCTDecode` | baseline and extended sequential, and progressive JPEG; a subsampled component is upsampled with libjpeg's 3:1 fancy filter | `Gray8`, `Rgb24` (YCbCr converted), `Cmyk32` (Adobe YCCK) |
 | `JPXDecode`, `JPX` | the reversible 5/3 codestream: the JP2 container or the main header, the tile-parts, the packets and the tier-1 bit planes below them | `Gray8`, `Rgb24`, `Cmyk32` (see below for the forms this edition does not reconstruct) |
-| `JBIG2Decode` | nothing; the payload is passed through | none |
+| `JBIG2Decode`, `JBIG2` | a page coded as one generic region covering it — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction; a symbol dictionary, a text region, a generic refinement, or typical prediction over non-standard adaptive template pixels for template 0 is named by `ImageFilterVariantUnsupported` | `Gray8` for the generic region |
 
 An image behind a filter the reader does not decode is not an error. `Data` still carries the stored
 bytes, `IsDecodable` is false, and the result carries an `ImageFilterUnsupported` warning. A filter name

@@ -78,10 +78,12 @@ public sealed record PdfImageInfo
     /// when the filter chain is one this library decodes, and <see langword="false"/> when it is not. A
     /// <c>DCTDecode</c> or <c>JPXDecode</c> payload is decodable and its bytes are still the stored stream,
     /// because a JPEG and a JPEG 2000 codestream are formats the caller can read itself; the samples travel in
-    /// <see cref="DecodedPixels"/>. A filter the library does not decode — <c>JBIG2Decode</c>, or a name it has
-    /// never seen — leaves this <see langword="false"/> with its raw bytes returned as they are, and so does a
-    /// JPEG 2000 codestream in a form this build does not reconstruct, which the read reports with
-    /// <c>PdfWarningKind.ImageFilterVariantUnsupported</c>.
+    /// <see cref="DecodedPixels"/>. A <c>JBIG2Decode</c> payload is decodable too when its page is a generic
+    /// region this build reconstructs, and stays <see langword="false"/> for the forms it does not (a symbol
+    /// dictionary, a text region, the arithmetic generic region or a stream that uses <c>JBIG2Globals</c>). A
+    /// filter the library does not decode — a name it has never seen — leaves this <see langword="false"/>
+    /// with its raw bytes returned as they are, and so does a JPEG 2000 or JBIG2 payload in a form this build
+    /// does not reconstruct, which the read reports with <c>PdfWarningKind.ImageFilterVariantUnsupported</c>.
     /// </summary>
     public bool IsDecodable { get; init; } = true;
 
@@ -128,8 +130,8 @@ public sealed record PdfImageInfo
     /// <see cref="IsDecodable"/> state why: a <c>Separation</c> or <c>DeviceN</c> space carries a
     /// function rather than colours, a <c>Lab</c> space states lightness and two opponents rather than
     /// three channels, sixteen-bit samples would need a rounding decision, a palette image whose indices
-    /// run past its table disagrees with itself, and a JPEG 2000 codestream in a form the decoder does not
-    /// reconstruct is named by the warning the read raises.
+    /// run past its table disagrees with itself, and a JPEG 2000 codestream or a JBIG2 page in a form the
+    /// decoder does not reconstruct is named by the warning the read raises.
     /// </para>
     /// </remarks>
     public ReadOnlyMemory<byte>? DecodedPixels { get; init; }
