@@ -14,6 +14,12 @@ the colour of the badge.
 | [`robustness.yml`](../.github/workflows/robustness.yml) | Tuesdays, dispatch | libFuzzer over the parser and every decoder, the veraPDF and pdf.js corpora one process per file, and the PDF/A writer judged by veraPDF over the veraPDF corpus — no crash, hang or unbounded allocation on untrusted input. | A fuzz target found a crash/hang, or a corpus document was mishandled. Reproduce with `-- replay`. |
 | [`mutation.yml`](../.github/workflows/mutation.yml) | Mondays, dispatch | Whether the suite would *notice* a line changing: Stryker mutates one thing at a time and reports killed / survived / not covered. `break-at` is 0, so it reports and does not gate. | Stryker could not finish (a sweep hit its time cap). A red run is **not** "the score dropped" — read the run summary and the artifact. |
 
+The veraPDF installation that `compliance.yml` and `robustness.yml` both need is one composite action,
+[`.github/actions/install-verapdf/action.yml`](../.github/actions/install-verapdf/action.yml): the JDK, the
+cached installer and the CLI launcher live there once, so the two workflows judge with the same validator and
+a change to the unattended-install XML is one edit. The version stays in each workflow's `env`, because its
+`validate-pdfa` invocation quotes it with `--require-version`.
+
 ## Running the same gates locally
 
 `./build.ps1` runs the build and both test legs the way `ci.yml` does (and refuses a build with any warning),

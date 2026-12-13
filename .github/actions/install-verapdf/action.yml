@@ -1,0 +1,102 @@
+# The veraPDF installation compliance.yml and robustness.yml both need, in one place.
+#
+# veraPDF is a Java program and its installer is an IzPack jar, so there are three moving parts: a JDK, a
+# cached 32 MB installer whose name carries the version, and the CLI launcher the installer is not promised
+# to write on every host. Both workflows used to carry the same fifty lines; a version bump or a change to
+# the unattended-install XML now has one edit, and the two runs cannot judge with different validators.
+#
+# The caller passes the version and the directory, because both workflows also quote the version in their
+# validate-pdfa invocations (--require-version) and read the install path in VERAPDF_HOME.
+
+name: Install veraPDF
+description: Install the pinned veraPDF CLI and expose the launcher both workflows call.
+
+inputs:
+  version:
+    description: The veraPDF version to install.
+    required: true
+  install-dir:
+    description: The directory the CLI is unpacked into.
+    required: true
+
+runs:
+  using: composite
+
+  steps:
+    - name: Set up the JDK veraPDF runs on
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: 'zulu'
+        java-version: '17'
+
+    # Thirty-two megabytes from a slow host, once per version: the key names the version, so a bump is a
+    # fresh download and nothing else.
+    - name: Cache the veraPDF installer
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/verapdf
+        key: verapdf-${{ inputs.version }}-installer
+
+    - name: Install veraPDF
+      shell: bash
+      env:
+        VERAPDF_VERSION: ${{ inputs.version }}
+        VERAPDF_INSTALL: ${{ inputs.install-dir }}
+      run: |
+        set -euo pipefail
+        band="${VERAPDF_VERSION%.*}"
+        archive="$HOME/.cache/verapdf/verapdf-greenfield-${VERAPDF_VERSION}-installer.zip"
+
+        mkdir -p "$(dirname "$archive")"
+
+        if [ ! -f "$archive" ]; then
+          curl --fail --silent --show-error --location \
+            --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --output "$archive" \
+            "https://software.verapdf.org/releases/${band}/verapdf-greenfield-${VERAPDF_VERSION}-installer.zip"
+        fi
+
+        rm -rf "$VERAPDF_INSTALL" "$RUNNER_TEMP/verapdf"
+        mkdir -p "$VERAPDF_INSTALL"
+        unzip -q "$archive" -d "$RUNNER_TEMP/verapdf"
+
+        # The configuration a person would click through, selecting the CLI alone.
+        printf '%s\n' \
+          '<?xml version="1.0" encoding="UTF-8"?>' \
+          '<AutomatedInstallation langpack="eng">' \
+          '  <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome" />' \
+          '  <com.izforge.izpack.panels.target.TargetPanel id="install_dir">' \
+          "    <installpath>${VERAPDF_INSTALL}</installpath>" \
+          '  </com.izforge.izpack.panels.target.TargetPanel>' \
+          '  <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">' \
+          '    <pack index="0" name="veraPDF GUI" selected="false" />' \
+          '    <pack index="1" name="veraPDF CLI" selected="true" />' \
+          '    <pack index="2" name="veraPDF Documentation" selected="false" />' \
+          '    <pack index="3" name="veraPDF Sample Plugins" selected="false" />' \
+          '  </com.izforge.izpack.panels.packs.PacksPanel>' \
+          '  <com.izforge.izpack.panels.install.InstallPanel id="install" />' \
+          '  <com.izforge.izpack.panels.finish.FinishPanel id="finish" />' \
+          '</AutomatedInstallation>' \
+          > "$RUNNER_TEMP/auto-install.xml"
+
+        # A killed install leaves this behind and the next one refuses to start; TMPDIR is not always set,
+        # and the script runs under `set -u`, so it is defaulted rather than assumed.
+        rm -f "/tmp/iz-veraPDF Software.tmp" "${TMPDIR:-/tmp}/iz-veraPDF Software.tmp"
+
+        bash "$RUNNER_TEMP/verapdf/verapdf-greenfield-${VERAPDF_VERSION}/verapdf-install" \
+          "$RUNNER_TEMP/auto-install.xml"
+
+        ls -la "$VERAPDF_INSTALL"
+
+        # The pack ships a launcher named after the platform it was installed on -- verapdf.bat on Windows
+        # -- and the installer is not promised to write one for every host. When there is no executable
+        # launcher, the CLI jar is the launcher, and this wrapper gives validate-pdfa.py the command it
+        # looks for. The glob keeps the version out of the path.
+        if [ ! -x "$VERAPDF_INSTALL/verapdf" ]; then
+          printf '%s\n' '#!/usr/bin/env bash' \
+            "exec java -jar \"$VERAPDF_INSTALL\"/bin/cli-*.jar \"\$@\"" \
+            > "$VERAPDF_INSTALL/verapdf"
+          chmod +x "$VERAPDF_INSTALL/verapdf"
+        fi
+
+        "$VERAPDF_INSTALL/verapdf" --version
