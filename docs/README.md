@@ -9,6 +9,7 @@ long-form reference for the API.
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
+- **[Test inventory](test-inventory.md)** — what the 1,559 tests cover and why the repeated names are not duplicates.
 - **[Roadmap and feature history](history/roadmap.md)** — the seven workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 
@@ -123,6 +124,7 @@ page, running footer and bookmarks stay in step.
 | [`tools/make-fixtures.py`](tools/make-fixtures.py) | Regenerates the PDF fixtures the test suite uses; `--parity` regenerates the checked-in parity corpus through [`tools/make_parity_fixtures.py`](tools/make_parity_fixtures.py). |
 | [`tools/validate-text.py`](tools/validate-text.py), [`validate-encryption.py`](tools/validate-encryption.py), [`validate-encryption-pdfjs.mjs`](tools/validate-encryption-pdfjs.mjs), [`validate-fonts.py`](tools/validate-fonts.py), [`render-compare.py`](tools/render-compare.py), [`validate-incremental.py`](tools/validate-incremental.py), [`validate-arlington.py`](tools/validate-arlington.py), [`validate-preflight-corpus.py`](tools/validate-preflight-corpus.py), [`corpus-robustness.py`](tools/corpus-robustness.py) | The independent validation checks [`validation.md`](validation.md) describes; their pinned dependencies are in [`tools/validation-requirements.txt`](tools/validation-requirements.txt). |
 | [`tools/compare-measurements.py`](tools/compare-measurements.py) | Compares two `SharpCorePDF.Measure` runs (`--json` or captured text) and fails when the output bytes change or the allocation ratio regresses by more than ten percent; the workflow is in [`measurements.md`](measurements.md) → How the numbers were taken. |
+| [`tools/test-inventory.py`](tools/test-inventory.py) | Prints the test tree's files, families and duplication candidates (a repeated `[InlineData]`, two identical bodies, a test without an assertion); [`test-inventory.md`](test-inventory.md) records the run and the decision. |
 | [`tools/verify-reproducible.ps1`](tools/verify-reproducible.ps1) | Packs the solution twice with the CI build property and fails when any entry of any package differs, and checks that every package has a symbol package beside it; the `reproducible` CI job runs it and the release checklist's G4 cites it. |
 
 Both tools run through `uv`, as shown in the repository README:

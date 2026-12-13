@@ -109,6 +109,12 @@ the same pins is what makes a claim about archival output checkable rather than 
    review and inflate the mutation run, and this repository already splits by concern (`PdfFilters.*.cs`,
    `PdfPageContentReader.*.cs`, `PdfEditEngine.*.cs`). A split is a pure move — no behaviour change — and it
    rides a change that already touches the file; it is never a drive-by rewrite (item 6).
+9. **A test is removed only with evidence, never to make a run shorter.** `python docs/tools/test-inventory.py`
+   lists the duplication a pruning pass would look for — a repeated `[InlineData]`, two identical bodies, a
+   test that asserts nothing — and [`docs/test-inventory.md`](docs/test-inventory.md) records what the last
+   run found. A deletion also has to survive a scoped Stryker run over the `src/` area it covers
+   ([`docs/mutation-testing.md`](docs/mutation-testing.md)): if the mutation score drops, the test was
+   noticing something, and a deletion that needs a replacement test is a rewrite.
 
 The subject line says what the commit does, in the imperative, and the body says what breaks without it. A
 pull request that cannot answer "what is wrong today" is a preference, not a fix.
