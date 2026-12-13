@@ -4,6 +4,14 @@ This directory holds the SharpCorePDF manual, the measurement record and the pro
 governance documents. The [repository README](../README.md) is the short tour; the manual is the
 long-form reference for the API.
 
+## Where to start
+
+- **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
+- **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
+- **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
+- **[Roadmap and feature history](history/roadmap.md)** — the seven workstreams and what each left behind.
+- The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
+
 ## The manual
 
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
@@ -16,12 +24,10 @@ bill, with the tariff left as a value to replace.
   while `1.1.0` was the package on the feed, and their heads used to say which part of their surface it
   already carried — the annotation writer and the form model shipped there, while the form writer, the
   text layouter and the JPEG, BMP and GIF readers are what `1.2.0` added. They now describe the surface as
-  it stands. The [`1.9.0`](SharpCorePDF-Manual-1.9.0.pdf), [`1.8.0`](SharpCorePDF-Manual-1.8.0.pdf), [`1.7.0`](SharpCorePDF-Manual-1.7.0.pdf),
-  [`1.5.0`](SharpCorePDF-Manual-1.5.0.pdf),
-  [`1.4.0`](SharpCorePDF-Manual-1.4.0.pdf), [`1.3.0`](SharpCorePDF-Manual-1.3.0.pdf),
-  [`1.2.0`](SharpCorePDF-Manual-1.2.0.pdf) and [`1.1.0`](SharpCorePDF-Manual-1.1.0.pdf) editions stay
-  beside this one as the record of what those releases shipped, and the chapter numbers are kept so that a
-  cross-reference survives both. The PDF and the Markdown are in step: this edition includes the
+  it stands. Earlier editions (`1.9.0` back to `1.0.0`) were removed from the tree to keep it small — they
+  were about 48 MB of binaries that change nothing — and remain in the repository history at the commit that
+  shipped each one. Only the current edition ships in `docs/`, and the chapter numbers are kept so a
+  cross-reference survives across editions. The PDF and the Markdown are in step: this edition includes the
   diagnostics report in Chapter 8 — where `JPXDecode` now decodes the reversible codestream to pixels — the
   stationery section in Chapter 14, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and it is
   rebuilt before a release with
@@ -116,6 +122,7 @@ page, running footer and bookmarks stay in step.
 | [`tools/validate-pdf.py`](tools/validate-pdf.py) | Runs `qpdf --check`, decodes every stream, and prints the geometry, rotation and annotations of every page; `--password` does the same for an encrypted document. |
 | [`tools/make-fixtures.py`](tools/make-fixtures.py) | Regenerates the PDF fixtures the test suite uses; `--parity` regenerates the checked-in parity corpus through [`tools/make_parity_fixtures.py`](tools/make_parity_fixtures.py). |
 | [`tools/validate-text.py`](tools/validate-text.py), [`validate-encryption.py`](tools/validate-encryption.py), [`validate-encryption-pdfjs.mjs`](tools/validate-encryption-pdfjs.mjs), [`validate-fonts.py`](tools/validate-fonts.py), [`render-compare.py`](tools/render-compare.py), [`validate-incremental.py`](tools/validate-incremental.py), [`validate-arlington.py`](tools/validate-arlington.py), [`validate-preflight-corpus.py`](tools/validate-preflight-corpus.py), [`corpus-robustness.py`](tools/corpus-robustness.py) | The independent validation checks [`validation.md`](validation.md) describes; their pinned dependencies are in [`tools/validation-requirements.txt`](tools/validation-requirements.txt). |
+| [`tools/compare-measurements.py`](tools/compare-measurements.py) | Compares two `SharpCorePDF.Measure` runs (`--json` or captured text) and fails when the output bytes change or the allocation ratio regresses by more than ten percent; the workflow is in [`measurements.md`](measurements.md) → How the numbers were taken. |
 | [`tools/verify-reproducible.ps1`](tools/verify-reproducible.ps1) | Packs the solution twice with the CI build property and fails when any entry of any package differs, and checks that every package has a symbol package beside it; the `reproducible` CI job runs it and the release checklist's G4 cites it. |
 
 Both tools run through `uv`, as shown in the repository README:

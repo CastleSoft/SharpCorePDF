@@ -1,0 +1,52 @@
+# API map — which entry point does what
+
+`SharpCorePDF` is a set of ports wired behind one `services.AddSharpCorePDF()`. This page is the one-screen
+index: for each thing you want to do, the port, the manual chapter that explains it, and a runnable example. It
+is maintained by hand beside the code; the XML docs on each port remain the source of truth.
+
+Chapters are files under [`manual/src`](manual/src); the numbers are their order, not the file names. Every
+example runs with `dotnet run --project examples/SharpCorePDF.Examples -- <name>`, and the whole set with no name.
+
+## Merging
+
+| To… | Use | Manual | Example |
+| --- | --- | --- | --- |
+| Merge files, streams or bytes into one document | `IPdfMerger` + `MergePlan` | [04](manual/src/04-mergeplan-basics.md), [05](manual/src/05-page-selection.md) | `merge-files`, `select-pages` |
+| Make a source from a file, a stream or a byte array | `IPdfContentSource` / `PdfSource` | [04](manual/src/04-mergeplan-basics.md) | `merge-streams` |
+| Control metadata, bookmarks, version, reproducibility, output encryption | `MergeOutputOptions`, `MergePlan.WithOutput` | [06](manual/src/06-output-options.md), [07](manual/src/07-encryption-permissions.md) | `options`, `protect-result` |
+
+## Inspecting and reading
+
+| To… | Use | Manual | Example |
+| --- | --- | --- | --- |
+| Describe a document before opening it | `IPdfInspector` | [08](manual/src/08-inspection.md) | `inspect-first` |
+| Read images, text, annotations, forms, bookmarks, attachments, metadata | `IPdfContentReader` | [08](manual/src/08-inspection.md), [18](manual/src/18-annotations.md), [19](manual/src/19-forms.md), [20](manual/src/20-extraction.md) | `read-content` |
+| One call that reports the whole file | `IPdfDiagnoser` | [08](manual/src/08-inspection.md) | `tools/SharpCorePDF.Diagnostics` |
+| Letters, words, blocks, reading order; export to ALTO / PAGE / hOCR / SVG | `IPdfLayoutReader` / `IPdfLayoutSession` | [21](manual/src/21-layout-analysis.md) | `extract-layout` |
+| Walk the object graph and the content operators | `IPdfObjectInspector` | [22](manual/src/22-object-graph.md) | `inspect-objects` |
+| List the fonts a document uses and whether each is embedded | `IPdfFontInspector` | [26](manual/src/26-fonts.md) | — |
+
+## Editing and authoring
+
+| To… | Use | Manual | Example |
+| --- | --- | --- | --- |
+| Rotate, delete, move, duplicate pages; override metadata | `IPdfDocumentEditor` + `PdfEditPlan` | [14](manual/src/14-editing.md) | `edit-pages` |
+| Overlay, underlay, watermark, stationery | `PdfEditPlan.Overlay` / `.Underlay` / `.ApplyStationery` | [14](manual/src/14-editing.md) | `watermark`, `stationery` |
+| Add, update or remove annotations and form fields | `PdfEditPlan` annotation and form operations | [18](manual/src/18-annotations.md), [19](manual/src/19-forms.md) | `annotate`, `fill-form` |
+| Write a page from nothing: fixed position, images, shapes, text | `PdfDocumentBuilder`, `PdfPageCanvas`, `PdfTypeface` | [12](manual/src/12-authoring.md), [15](manual/src/15-drawing.md), [16](manual/src/16-text-layout.md) | `author-page`, `creator-parity`, `draw-shapes` |
+
+## Trust and output
+
+| To… | Use | Manual | Example |
+| --- | --- | --- | --- |
+| Write PDF/A-1b / 2b / 2u / 3b / 3u / 4 | `IPdfAWriter` | [24](manual/src/24-pdf-a.md) | `archive-pdfa`, `sign-and-archive` |
+| Sign a document (detached CMS, optional RFC 3161 timestamp) | `IPdfSigner`, `IPdfTimestampProvider` | [23](manual/src/23-signatures.md) | `sign-and-archive` |
+| Validate signatures — integrity and trust, separately | `IPdfSignatureValidator` | [23](manual/src/23-signatures.md) | `sign-and-archive` |
+
+## Wiring and errors
+
+| To… | Use | Manual | Example |
+| --- | --- | --- | --- |
+| Register every port behind its interface | `services.AddSharpCorePDF()` | [10](manual/src/10-dependency-injection.md) | — |
+| Use the layers with no container | construct the services by hand | [10](manual/src/10-dependency-injection.md) | `no-container` |
+| Recognise the ways a call is refused | the `Pdf*Exception` types and `PdfWarning.Kind` | [09](manual/src/09-error-handling.md) | `errors`, `warnings` |

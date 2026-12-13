@@ -32,6 +32,13 @@ const int LargeInputBytes = 1_000_000;
 const int Warmups = 2;
 const int Iterations = 5;
 
+// --json writes the merge rows to a file so a later run can be compared with this one
+// (docs/tools/compare-measurements.py). Only the default merge table fills it.
+var jsonRows = new List<(string Label, long Input, long Allocated, double ElapsedMs, double MBps, long Retained, long Output)>();
+
+// Validated here, before a mode flag can return early and silently ignore it.
+var jsonTarget = JsonTarget(args);
+
 // The content-reading rows answer a different question — what a read costs, not what a merge costs — so
 // they run on their own and generate the two documents they need:
 //
@@ -189,6 +196,11 @@ Console.WriteLine();
 Console.WriteLine($"peak working set over the whole run: {Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0:N1} MB");
 Console.WriteLine($"managed heap retained after the run: {ManagedHeapBytes() / 1024.0 / 1024.0:N2} MB");
 
+if (jsonTarget is not null)
+{
+    WriteJsonRows(jsonTarget, jsonRows);
+}
+
 /// <summary>Joins the paths into one plan, every page of every source.</summary>
 static MergePlan PlanOfFiles(IReadOnlyList<string> paths)
 {
@@ -216,6 +228,76 @@ static MergePlan PlanOfStreams(IReadOnlyList<byte[]> contents)
     return plan;
 }
 
+/// <summary>Finds the --json output path, or null when the flag is absent.</summary>
+/// <param name="arguments">The command-line arguments.</param>
+/// <returns>The path, or <see langword="null"/>.</returns>
+/// <remarks>--json summarizes the default merge table; combining it with a mode flag is refused rather than
+/// producing an empty document.</remarks>
+static string? JsonTarget(string[] arguments)
+{
+    var index = Array.IndexOf(arguments, "--json");
+
+    if (index < 0)
+    {
+        return null;
+    }
+
+    if (arguments.Any(argument => argument is "--content" or "--author" or "--creator" or "--editor" or "--large" or "--single"))
+    {
+        throw new ArgumentException("--json summarizes the default merge table; run it without a mode flag.");
+    }
+
+    if (index + 1 >= arguments.Length)
+    {
+        throw new ArgumentException("--json needs a file path, for example --json artifacts/measure.json.");
+    }
+
+    return arguments[index + 1];
+}
+
+/// <summary>Writes the merge rows as JSON, so a later run can be compared with this one.</summary>
+/// <param name="path">The file to write.</param>
+/// <param name="rows">The rows the default merge table produced.</param>
+static void WriteJsonRows(string path, List<(string Label, long Input, long Allocated, double ElapsedMs, double MBps, long Retained, long Output)> rows)
+{
+    var builder = new StringBuilder();
+    builder.AppendLine("{");
+    builder.AppendLine($"  \"recordedUtc\": \"{DateTime.UtcNow:o}\",");
+    builder.AppendLine($"  \"framework\": \"{RuntimeInformation.FrameworkDescription}\",");
+    builder.AppendLine("  \"rows\": [");
+
+    for (var index = 0; index < rows.Count; index++)
+    {
+        var row = rows[index];
+        var ratio = row.Input > 0 ? row.Allocated / (double)row.Input : 0.0;
+
+        builder.Append(
+            $"    {{ \"label\": \"{EscapeJson(row.Label)}\", \"inputBytes\": {row.Input}, \"allocatedBytes\": {row.Allocated}, "
+            + $"\"allocatedRatio\": {ratio:0.#####}, \"elapsedMs\": {row.ElapsedMs:0.###}, \"throughputMBs\": {row.MBps:0.###}, "
+            + $"\"retainedBytes\": {row.Retained}, \"outputBytes\": {row.Output} }}");
+        builder.AppendLine(index < rows.Count - 1 ? "," : string.Empty);
+    }
+
+    builder.AppendLine("  ]");
+    builder.AppendLine("}");
+
+    var directory = Path.GetDirectoryName(path);
+
+    if (!string.IsNullOrEmpty(directory))
+    {
+        Directory.CreateDirectory(directory);
+    }
+
+    File.WriteAllText(path, builder.ToString());
+    Console.WriteLine($"json: {rows.Count} row(s) -> {path}");
+}
+
+/// <summary>Escapes a label for a JSON string.</summary>
+/// <param name="value">The raw text.</param>
+/// <returns>The text with backslashes and quotes escaped.</returns>
+static string EscapeJson(string value) =>
+    value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+
 /// <summary>Runs a scenario and writes one row: allocations per merge, wall time, ratio and output size.</summary>
 /// <param name="label">The name of the scenario.</param>
 /// <param name="inputBytes">The bytes of input the scenario reads, which is what the ratio is against.</param>
@@ -223,7 +305,7 @@ static MergePlan PlanOfStreams(IReadOnlyList<byte[]> contents)
 /// <param name="plan">Creates the plan, once per merge, so planning is not shared state.</param>
 /// <param name="iterations">How many measured merges to take the median of.</param>
 /// <returns>The median wall time of one merge, in milliseconds.</returns>
-static async Task<double> Report(string label, long inputBytes, PdfMergerService merger, Func<MergePlan> plan, int iterations)
+async Task<double> Report(string label, long inputBytes, PdfMergerService merger, Func<MergePlan> plan, int iterations)
 {
     for (var index = 0; index < Warmups; index++)
     {
@@ -250,6 +332,8 @@ static async Task<double> Report(string label, long inputBytes, PdfMergerService
     var medianAllocated = allocated[allocated.Count / 2];
     var medianElapsed = elapsed[elapsed.Count / 2];
     var megabytesPerSecond = inputBytes / 1024.0 / 1024.0 / (medianElapsed / 1000.0);
+
+    jsonRows.Add((label.Trim(), inputBytes, medianAllocated, medianElapsed, megabytesPerSecond, live, output));
 
     Console.WriteLine(
         $"{label} : {medianAllocated / 1024.0,9:N0} KB/merge  {medianElapsed,8:N2} ms/merge  "

@@ -1,0 +1,22 @@
+# Workflows — what each one proves, and what a red run means
+
+Seven workflows run in this repository. This is the one-page index; the long reasoning lives in each file's header
+comment and in [`README.md`](../README.md#continuous-integration). Read a run by asking what it answers, not by
+the colour of the badge.
+
+| Workflow | When it runs | What it proves | A red run means |
+| --- | --- | --- | --- |
+| [`ci.yml`](../.github/workflows/ci.yml) | push to `main`, pull request, dispatch | The solution builds with **zero warnings** on both `net10.0` and `net11.0`, both test legs pass, coverage is measured, and the **SonarCloud quality gate** (which waits for its verdict) passes for this run's assemblies and coverage. | The build, a test leg, or the quality gate failed. This is the gate a change has to clear. |
+| [`publish.yml`](../.github/workflows/publish.yml) | a `v*` tag, dispatch with `publish: true` | SonarCloud is green **for the exact tagged commit** (Automatic Analysis off, newest analysis of `main` is that commit, a `new_coverage` condition judged), the five packages pack, the package check passes, and the OIDC exchange to nuget.org succeeds. | The gate is not green for that commit, a package is malformed, or trusted publishing is not configured. Nothing should be published from a red run. |
+| [`codeql.yml`](../.github/workflows/codeql.yml) | push to `main`, pull request, Mondays, dispatch | A second, independent static-analysis engine finds no security defect in the C# that parses untrusted bytes. The pair with SonarCloud is deliberate — different query packs, different authors. | A CodeQL security query (or build) failed. Read the alert in the Security tab; fix rather than suppress. |
+| [`validation.yml`](../.github/workflows/validation.yml) | push to `main`, pull request, dispatch | The independent readers agree: qpdf, the text extractors, the RC4/AES matrix, fontTools/OTS, PDFium vs MuPDF, pyHanko, the incremental-update invariants, `opj_decompress` and `jbig2dec` on the committed fixtures, and the hostile documents. See [`validation.md`](validation.md). | An independent implementation disagrees with this library. This is the strongest signal the repo has; treat it as a defect. |
+| [`compliance.yml`](../.github/workflows/compliance.yml) | push to `main`, pull request, Mondays, dispatch | The archival documents the example writes really conform: veraPDF (pinned), PDFBox preflight and Ghostscript over them. Repeated weekly because a validator upgrade changes the answer without this library changing a byte. | A profile no longer conforms, or the pinned validator is missing below its required version. |
+| [`robustness.yml`](../.github/workflows/robustness.yml) | Tuesdays, dispatch | libFuzzer over the parser and every decoder, the veraPDF and pdf.js corpora one process per file, and the PDF/A writer judged by veraPDF over the veraPDF corpus — no crash, hang or unbounded allocation on untrusted input. | A fuzz target found a crash/hang, or a corpus document was mishandled. Reproduce with `-- replay`. |
+| [`mutation.yml`](../.github/workflows/mutation.yml) | Mondays, dispatch | Whether the suite would *notice* a line changing: Stryker mutates one thing at a time and reports killed / survived / not covered. `break-at` is 0, so it reports and does not gate. | Stryker could not finish (a sweep hit its time cap). A red run is **not** "the score dropped" — read the run summary and the artifact. |
+
+## Running the same gates locally
+
+`./build.ps1` runs the build and both test legs the way `ci.yml` does (and refuses a build with any warning),
+so a local run and a workflow cannot drift. `./build.ps1 -Target Mutate -Scope '<glob>'` runs a changed-only
+Stryker reading over the files you touched and prints the same summary `mutation.yml` writes. The SonarCloud and
+CodeQL scans are CI-only: they need the tokens and the server, and a local skip proves nothing about them.

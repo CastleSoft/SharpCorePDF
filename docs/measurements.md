@@ -37,6 +37,24 @@ dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --single large
   collection before it; wall time is the median of 5 measured merges after 2 warm-ups (3 for the 150 MB
   rows). The harness pads and reuses a scratch copy of the fixture corpus in `%TEMP%\scpdf-assets`.
 
+### Before and after a change
+
+To call a change a regression rather than a feeling, capture the default merge table before and after it,
+on the same machine, and compare the two:
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --json artifacts\measure-before.json
+# ... make the change ...
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --json artifacts\measure-after.json
+python .\docs\tools\compare-measurements.py artifacts\measure-before.json artifacts\measure-after.json
+```
+
+`compare-measurements.py` fails when `outputBytes` changed at all (the fingerprint in §4: the same merge
+writes the same bytes, so a change is behaviour, not noise) or when the allocation ratio grew by more than
+10 percent. Throughput is wall-clock, so it is reported and only failed with `--strict-wall`; the two runs
+must come from one machine, or the comparison is of the hardware. `--json` describes the default merge
+table only and is refused next to a mode flag.
+
 ## 1. Allocations and wall time per merge
 
 `x input` is allocations divided by the bytes that row reads: 1.0 MB for the first seven rows, 75 MB or

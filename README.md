@@ -434,6 +434,10 @@ dotnet test .\tests\SharpCorePDF.Tests\SharpCorePDF.Tests.csproj -p:TargetFramew
 dotnet test .\tests\SharpCorePDF.Tests\SharpCorePDF.Tests.csproj -p:TargetFramework=net10.0 -r win-x64
 ```
 
+The gate is one command: `./build.ps1` builds with zero warnings, runs both test legs and the examples, and
+`./build.ps1 -Target Mutate -Scope '<glob>'` runs a changed-only Stryker reading. It runs the same commands
+`ci.yml` runs, so a local run and a workflow cannot drift (see [`docs/workflows.md`](docs/workflows.md)).
+
 The tests cover the domain invariants, the serialisation details, the reader against a real-world
 document, a document that uses object streams and cross-reference streams, a document with bookmarks,
 page labels, annotations and a rotated page, one encrypted document per revision of the standard
@@ -449,6 +453,12 @@ dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --single large
 
 # GC mode is part of the measurement, and server mode is the deployment envelope:
 $env:DOTNET_gcServer = "1"; dotnet run -c Release --project .\tools\SharpCorePDF.Measure
+
+# Before and after a change, on one machine:
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --json artifacts\before.json
+# ... make the change ...
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --json artifacts\after.json
+python .\docs\tools\compare-measurements.py artifacts\before.json artifacts\after.json
 ```
 
 The harness reports the bytes a merge allocates, its wall time, the same allocations as a multiple of
@@ -457,6 +467,8 @@ last column is a fingerprint, because two runs that write the same bytes ran the
 `--single <all|large|one|half>` samples the managed heap during one isolated merge, which is what "peak"
 means. The recorded numbers, and what they say about the performance and memory budgets, are in
 [`docs/measurements.md`](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/measurements.md).
+`--json` writes the same table, and `compare-measurements.py` fails the comparison when the output bytes
+change or allocations grow by more than ten percent; the workflow is in the same record.
 
 ### Validating the output with an independent implementation
 
