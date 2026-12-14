@@ -175,6 +175,10 @@ suppression is used.
    `SixLabors.*` or `ClosedXML` appears.
 3. **Given** an M2 claim, **When** it is made, **Then** restore, publish and SBOM output show no `SixLabors.*`
    package or assembly, with no hidden assets and no suppressed dependency checks.
+4. **Given** the removal requirement is in scope, **When** the workstream is planned and executed, **Then**
+   both removal paths are evaluated with a recorded decision — an upstream ClosedXML change that makes the
+   font backend optional (M2a), and a `DocumentFormat.OpenXml` replacement of the bounded XLSX writer (M2b) —
+   and M1 is never reported as removal.
 
 ## Requirements
 
@@ -208,6 +212,11 @@ suppression is used.
   M2 is claimed only with no `SixLabors.*` in restore, publish or SBOM output.
 - **FR-013** The existing gates continue to pass: build with zero warnings on both legs, both test legs green,
   the public API snapshot, coverage, mutation where production code changes, and the ADR-001 package boundary.
+- **FR-014** The removal requirement is a planned deliverable, not deferred: evaluate an upstream ClosedXML
+  change that makes its font backend optional (issue/PR or a documented refusal), and prototype the
+  `DocumentFormat.OpenXml` replacement of the three XLSX shapes with SharpCorePDF measurement; record the
+  decision and the evidence each path needs. No removal is claimed until one path shows no `SixLabors.*` in
+  restore, publish and SBOM output without hiding assets.
 
 ### Key entities
 
@@ -232,6 +241,9 @@ suppression is used.
 - **SC-006** M1 and M2 are reported separately; no removal is claimed while ClosedXML declares Fonts.
 - **SC-007** The existing 1,559-test suite, build, API snapshot and release gates stay green; any additive API
   has its snapshot entry, tests and (if production code changed) a scoped mutation reading.
+- **SC-008** The removal requirement has a recorded decision with evidence: the upstream ClosedXML path is
+  investigated (issue/PR or documented refusal) and the `DocumentFormat.OpenXml` prototype covers the three
+  shapes; the dependency proof is produced for whichever path is chosen, and M1 is not reported as removal.
 
 ## Assumptions and dependencies
 

@@ -14,10 +14,11 @@ proof shows a real gap. The plan keeps two outcomes apart:
   existing `PdfTypeface` API (caller-supplied TTF bytes), reproduces the three export shapes and their 5,000-cell
   cap, and validates measurements against ClosedXML's default engine and the workbooks against an independent
   reader. M1 reports that ClosedXML still brings `SixLabors.Fonts`.
-- **M2 — dependency removal (separate track, not claimed here).** Either an upstream ClosedXML change that makes
-  the font backend optional, or replacing the bounded XLSX-writing surface with `DocumentFormat.OpenXml` and
-  keeping SharpCorePDF only for measurement. M2 is accepted only when restore, publish and SBOM output contain no
-  `SixLabors.*`, without `ExcludeAssets` or suppressed checks.
+- **M2 — dependency removal (evaluated and decided in the same workstream, not claimed by M1).** Two paths:
+  **M2a**, an upstream ClosedXML change that makes the font backend optional; **M2b**, replacing the bounded
+  XLSX-writing surface with `DocumentFormat.OpenXml` and keeping SharpCorePDF only for measurement. The plan
+  evaluates both, records the decision, and accepts a removal only when restore, publish and SBOM output contain
+  no `SixLabors.*`, without `ExcludeAssets` or suppressed checks.
 
 No shipped SharpCorePDF package changes its dependency set, package shape or PDF boundary (ADR-001).
 
@@ -68,7 +69,8 @@ proof demonstrates a gap.
 2. No shipped package gains a ClosedXML or SixLabors reference; no fifth package is introduced.
 3. The public API grows only when the adapter proof shows a gap the existing API cannot close; additions are
    additive, snapshotted and covered by the existing gates.
-4. M1 (adapter proof) and M2 (dependency removal) are reported separately; M2 is not claimed from M1.
+4. M1 (adapter proof) and M2 (dependency removal) are reported separately; M2 is not claimed from M1, and both
+   M2 paths (upstream ClosedXML; `DocumentFormat.OpenXml`) are evaluated with a recorded decision.
 5. The example is not part of the Sonar analysis (examples/tools/docs are already excluded) and does not enter
    the published packages, but it is built and run by the local/CI gate once accepted.
 
@@ -128,9 +130,18 @@ The initial spike must use the existing API only. Each gap is measured before an
   shared-font thread-safety test.
 - **Phase 5 — public API decision.** For each gap in the table above, record "existing API is enough" or propose
   an additive member with the snapshot change, tests, coverage and a scoped mutation reading.
-- **Phase 6 — dependency outcome.** Produce the M1 report (`SixLabors.Fonts` present via ClosedXML) and the
-  shipped-package guard (no `SixLabors.*`/`ClosedXML` in restore, publish, SBOM). Record the M2 options (upstream
-  ClosedXML optional backend, or OpenXML SDK replacement) without claiming either.
+- **Phase 6 — dependency outcome (M1 report + M2 evaluation and decision).**
+  - **M1 — report.** `dotnet list package --include-transitive` / `project.assets.json` on the example:
+    `SixLabors.Fonts` is present through ClosedXML and is reported as expected; the shipped packages carry no
+    `SixLabors.*` or `ClosedXML` in restore, publish or SBOM.
+  - **M2a — upstream ClosedXML.** Inspect 0.105.1 and the latest release for an optional font backend or an
+    extension point that lets a consumer supply the engine without the Fonts dependency; prototype a local
+    patched build or file an upstream issue/PR; record feasibility, API needs, effort and the decision.
+  - **M2b — OpenXML SDK replacement.** Prototype the three export shapes with `DocumentFormat.OpenXml` and
+    SharpCorePDF measurement; verify data, types, styles, tables, names and bounds with the independent reader;
+    record effort, gaps and the decision.
+  - **Gate.** A removal claim is accepted only when restore, publish and SBOM show no `SixLabors.*` with no
+    `ExcludeAssets` and no suppressed dependency checks; M1 is never reported as removal.
 - **Phase 7 — docs and gates.** Document the adapter in `examples/README.md` and the relevant docs; wire the
   example run/validation into `build.ps1`/CI; keep build 0 warnings, both test legs, API snapshot and release
   gates green; add the changelog entry only when the proof ships.
@@ -167,6 +178,7 @@ docs/adr/
 | Example `InvariantGlobalization` affects ClosedXML | Verify workbook writing under the example settings; adjust the example only, not the shipped defaults. |
 | Font licensing | Use OFL/redistributable fixtures with the licence committed; no system fonts. |
 | Auto-fit cost and the 5,000-cell cap | Keep the cap in the consumer wrapper; measure time and allocation on the representative workload. |
+| Removal path (M2) stalls upstream or is expensive in OpenXML | Evaluate both M2a and M2b with a recorded decision and effort estimate; M1 still delivers the adapter proof; no removal claim until one path is proven. |
 | Rounding drift between engines | Document the rounding rule; assert exact values where the probe matched, tolerances elsewhere with justification. |
 | Scope creep into a spreadsheet product or a text engine | Out-of-scope list in the spec; each phase has a decision gate; additive API only after a demonstrated gap. |
 
@@ -185,7 +197,7 @@ tests and the 90 % new-code gate, and followed by a scoped Stryker reading over 
 | Measurements vs independent baseline at multiple DPIs/styles; differing metrics; combining characters | Phases 2–3: measurement report, fixture fonts, text case table. |
 | Representative XLSX exports verified by an independent reader | Phase 4: `Workbooks.cs` + `docs/tools/validate-xlsx.py`. |
 | Retain 5,000-cell cap; time/allocation; cache/thread-safety | Phase 4: cap test, measurement run, concurrent shared-font test. |
-| Adapter-only reports Fonts still present; complete removal has no `SixLabors.*` | Phase 6: dependency report and guard, M1/M2 separated. |
+| Adapter-only reports Fonts still present; complete removal has no `SixLabors.*` | Phase 6: M1 dependency report and guard; M2a upstream ClosedXML evaluation and M2b OpenDocument prototype with the restore/publish/SBOM proof; M1 and M2 reported separately. |
 | Existing gates stay green | Phase 7: build 0 warnings, 1,559+ tests both legs, API snapshot, coverage, mutation where src changes. |
 
 ## Verification commands (once the example exists)

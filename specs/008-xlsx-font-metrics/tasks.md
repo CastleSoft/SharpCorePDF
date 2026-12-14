@@ -10,10 +10,10 @@ the planning deliverables are checked.
 
 - [x] **T001** `specs/008-xlsx-font-metrics/{spec,plan,tasks}.md` and the roadmap index row: the issue restated,
   the placement recommendation, the adapter contract, the API-gap table and the M1/M2 separation.
-- [ ] **T002** `docs/adr/0006-font-metrics-consumers.md` recording the accepted placement: consumer/example,
+- [x] **T002** `docs/adr/0006-font-metrics-consumers.md` recording the accepted placement: consumer/example,
   no ClosedXML/SixLabors in shipped packages, additive API only for a demonstrated gap.
-- [ ] **T003** Maintainer decision recorded: M1 (adapter proof) accepted; M2 (dependency removal) is a separate
-  track, not claimed from M1.
+- [x] **T003** Maintainer decision recorded: M1 (adapter proof) accepted; the removal requirement (M2) is in
+  scope with both paths evaluated and a decision gate; M1 is not reported as removal.
 
 ## Phase 1 — adapter spike over the existing API
 
@@ -64,13 +64,18 @@ the planning deliverables are checked.
   `project.assets.json`): `SixLabors.Fonts` present through ClosedXML, reported as expected.
 - [ ] **T020** Shipped-package guard: no `SixLabors.*` or `ClosedXML` in the five packages' restore, publish or
   SBOM output; no `ExcludeAssets`, no suppressed dependency checks.
-- [ ] **T021** M2 options recorded (upstream ClosedXML optional font backend, or OpenXML SDK replacement of the
-  bounded XLSX writer); each requires its own evidence (no `SixLabors.*` in restore, publish and SBOM).
+- [ ] **T021** M2a — upstream ClosedXML: inspect 0.105.1 and the latest release for an optional font backend or
+  extension point; prototype a local patched build or file an upstream issue/PR; record feasibility, effort and
+  the decision.
+- [ ] **T022** M2b — OpenXML SDK replacement: prototype the three export shapes with `DocumentFormat.OpenXml` and
+  SharpCorePDF measurement; verify with the independent reader; record effort, gaps and the decision.
+- [ ] **T023** M2 decision gate: one path chosen with the evidence (no `SixLabors.*` in restore, publish and
+  SBOM without hiding assets); M1 is not reported as removal.
 
 ## Phase 7 — docs and gates
 
-- [ ] **T022** Documentation: `examples/README.md`, the relevant `docs/` page, and a `CHANGELOG.md` entry only when
+- [ ] **T024** Documentation: `examples/README.md`, the relevant `docs/` page, and a `CHANGELOG.md` entry only when
   the proof ships.
-- [ ] **T023** Wire the example verification (`--verify` and `validate-xlsx.py`) into `build.ps1`/CI.
-- [ ] **T024** Gates: build 0 warnings on both legs, both test legs green (1,559+), public API snapshot, coverage
+- [ ] **T025** Wire the example verification (`--verify` and `validate-xlsx.py`) into `build.ps1`/CI.
+- [ ] **T026** Gates: build 0 warnings on both legs, both test legs green (1,559+), public API snapshot, coverage
   and mutation where `src/` changed; ADR-001 package boundary unchanged.

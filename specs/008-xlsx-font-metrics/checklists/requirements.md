@@ -41,6 +41,9 @@ Each item names the evidence that closes it.
 - [ ] The shipped packages, publish output and SBOM contain no `SixLabors.*` or `ClosedXML`.
 - [ ] Any M2 claim shows no `SixLabors.*` in restore, publish and SBOM output, with no `ExcludeAssets` and no
   suppressed dependency checks.
+- [ ] The removal requirement has a recorded decision: M2a (upstream ClosedXML optional backend) and M2b
+  (`DocumentFormat.OpenXml` replacement) are both evaluated, with effort and evidence recorded, and M1 is not
+  reported as removal.
 
 ## Existing gates
 
