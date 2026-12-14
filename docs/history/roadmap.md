@@ -1,6 +1,6 @@
 # Roadmap and feature history
 
-This is the index of the seven feature workstreams the repository has run, and what each one left behind. It is
+This is the index of the eight feature workstreams the repository has run, and what each one left behind. It is
 the one place to look before proposing a feature: a capability may already have shipped, be half-shipped with a
 named remaining slice, or be an out-of-scope non-goal.
 
@@ -21,6 +21,7 @@ scorecard in [`docs/parity.md`](../parity.md).
 | [`005-roadmap-intake`](../../specs/005-roadmap-intake/plan.md) | Triage of a nine-item feedback roadmap into shipped / duplicate / missing; two gaps built (`SetAlpha`, `IPdfFontInspector`). | [`docs/roadmap-gap-analysis.md`](../roadmap-gap-analysis.md). | Shipped (1.6–1.7) |
 | [`006-jpx-decode`](../../specs/006-jpx-decode/spec.md) | JPEG 2000 `JPXDecode`: framing (1.9.0) and the reversible 5/3 codestream to pixels (1.10.0). | `Jpx*.cs`, [`ADR-005`](../adr/0005-image-filter-decoders.md). Remaining: inverse quantization, the 5/3 and 9/7 lifting, RCT/ICT. | Partial — reversible slice shipped; wavelet open |
 | [`007-jbig2-decode`](../../specs/007-jbig2-decode/spec.md) | JBIG2 `JBIG2Decode`: MMR, arithmetic templates 0–3, typical prediction; an in-repo MQ encoder for the fixtures. | `Jbig2Segments.cs`, `Jbig2ArithDecoder.cs`, [`ADR-005`](../adr/0005-image-filter-decoders.md). Remaining: symbol dictionaries, text regions, refinement, `JBIG2Globals`. | Partial — generic region shipped; symbol/text open |
+| [`008-xlsx-font-metrics`](../../specs/008-xlsx-font-metrics/spec.md) | Font metrics for XLSX auto-fit: consumer-side ClosedXML adapter assessment, measurement/vertical-metric plan, dependency outcome (M1/M2). | No code yet; the spec recommends a non-packed example and `ADR-006`. | Planned — assessment only |
 
 ## When a spec is worth writing
 

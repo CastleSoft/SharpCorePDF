@@ -1,0 +1,76 @@
+# Tasks: Font metrics for XLSX auto-fit — consumer adapter and dependency assessment
+
+**Feature**: `008-xlsx-font-metrics` | **Plan**: [plan.md](./plan.md) | **Spec**: [spec.md](./spec.md)
+
+**Tests**: required for every implementation task. Constitution IV makes a test that fails on revert part of
+every behaviour change; a task is checked only when its evidence exists. This is currently an assessment: only
+the planning deliverables are checked.
+
+## Phase 0 — decision and scope
+
+- [x] **T001** `specs/008-xlsx-font-metrics/{spec,plan,tasks}.md` and the roadmap index row: the issue restated,
+  the placement recommendation, the adapter contract, the API-gap table and the M1/M2 separation.
+- [ ] **T002** `docs/adr/0006-font-metrics-consumers.md` recording the accepted placement: consumer/example,
+  no ClosedXML/SixLabors in shipped packages, additive API only for a demonstrated gap.
+- [ ] **T003** Maintainer decision recorded: M1 (adapter proof) accepted; M2 (dependency removal) is a separate
+  track, not claimed from M1.
+
+## Phase 1 — adapter spike over the existing API
+
+- [ ] **T004** `examples/SharpCorePDF.XlsxFontAdapter` (non-packed, `net11.0`) referencing the shipped projects and
+  ClosedXML 0.105.1; no `src/` project references ClosedXML or SixLabors.
+- [ ] **T005** Inspect `IXLGraphicEngine` at 0.105.1 (every member, not only the issue's list) and record the
+  contract; pictures are refused explicitly.
+- [ ] **T006** Licensed TTF fixture set (regular/bold/italic/bold-italic) committed with its licence; no system
+  fonts; `FontSet` loads `PdfTypeface` from caller-supplied bytes.
+- [ ] **T007** Adapter implementation over the existing API: width, height, max digit width, descent, grapheme
+  `GlyphBox`, multiline handling, style mapping and DPI conversion.
+
+## Phase 2 — measurement and vertical metrics
+
+- [ ] **T008** Reproduce the issue's probe at 11 pt and 96 dpi; match the exact cases (max digit width, descent,
+  height formula) and record the string deltas.
+- [ ] **T009** Extend to 120/144/192 dpi and all four styles; state tolerances with justification.
+- [ ] **T010** Add at least one redistributable font whose `hhea` and `OS/2` vertical metrics differ; measure and
+  record the delta; choose the convention (hhea/OS/2) used by the adapter.
+
+## Phase 3 — text and font support
+
+- [ ] **T011** Text case table: Dutch/English, digits, spaces, diacritics, euro, multiline, missing glyphs,
+  combining marks (`A\u0301`); each case pins its outcome (normalise, fall back, or named error).
+- [ ] **T012** Font-format support/refusal cases: TrueType accepted; PostScript outlines/unsupported containers
+  refused by name; no silent system fallback.
+
+## Phase 4 — XLSX export proof
+
+- [ ] **T013** Three export shapes in the example (table download, registration data, demo) preserving sheet
+  names, typed values, date/number formats, header styling, borders, tables and safe filenames.
+- [ ] **T014** Retain the 5,000-cell auto-fit cap; test above and below the cap; measure time and allocation for
+  the representative workload.
+- [ ] **T015** `docs/tools/validate-xlsx.py` (openpyxl or DocumentFormat.OpenXml) reads the produced workbooks and
+  checks data, types, styles, tables, names, bounds and column/row sizes; clipping is checked in supported cases.
+- [ ] **T016** Shared-font cache and thread-safety test (concurrent measurements over one `PdfTypeface` set).
+
+## Phase 5 — public API decision
+
+- [ ] **T017** For each row of the API-gap table, record "existing API is enough" or the additive proposal with
+  its rationale.
+- [ ] **T018** If an additive member is accepted: additive implementation, `PublicAPI.Unshipped.txt`, tests,
+  coverage, a scoped mutation reading, and the documentation updates.
+
+## Phase 6 — dependency outcome
+
+- [ ] **T019** M1 dependency report from the restore graph (`dotnet list package --include-transitive` /
+  `project.assets.json`): `SixLabors.Fonts` present through ClosedXML, reported as expected.
+- [ ] **T020** Shipped-package guard: no `SixLabors.*` or `ClosedXML` in the five packages' restore, publish or
+  SBOM output; no `ExcludeAssets`, no suppressed dependency checks.
+- [ ] **T021** M2 options recorded (upstream ClosedXML optional font backend, or OpenXML SDK replacement of the
+  bounded XLSX writer); each requires its own evidence (no `SixLabors.*` in restore, publish and SBOM).
+
+## Phase 7 — docs and gates
+
+- [ ] **T022** Documentation: `examples/README.md`, the relevant `docs/` page, and a `CHANGELOG.md` entry only when
+  the proof ships.
+- [ ] **T023** Wire the example verification (`--verify` and `validate-xlsx.py`) into `build.ps1`/CI.
+- [ ] **T024** Gates: build 0 warnings on both legs, both test legs green (1,559+), public API snapshot, coverage
+  and mutation where `src/` changed; ADR-001 package boundary unchanged.
