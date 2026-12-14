@@ -43,9 +43,9 @@ the planning deliverables are checked.
 - [x] **T011** Text case table: Dutch/English, digits, spaces, diacritics, euro, multiline, missing glyphs,
   combining marks (`A\u0301`); each case pins its outcome (normalise, fall back, or named error). Pinned in
   `Verify.cs` and recorded in [measurements.md](./measurements.md).
-- [ ] **T012** Font-format support/refusal cases: TrueType accepted; PostScript outlines/unsupported containers
-  refused by name; no silent system fallback. Empty and malformed font bytes are pinned; a PostScript-outline
-  (CFF) fixture is still open.
+- [x] **T012** Font-format support/refusal cases: TrueType accepted; PostScript outlines/unsupported containers
+  refused by name; no silent system fallback. Empty and malformed font bytes and the `OTTO` (CFF) header
+  fixture are pinned in `Verify` (`cff-otto-header.bin`, `Assets/NOTICE.md`).
 
 ## Phase 4 — XLSX export proof
 
@@ -89,8 +89,13 @@ the planning deliverables are checked.
 
 ## Phase 7 — docs and gates
 
-- [ ] **T024** Documentation: `examples/README.md`, the relevant `docs/` page, and a `CHANGELOG.md` entry only when
-  the proof ships.
-- [ ] **T025** Wire the example verification (`--verify` and `validate-xlsx.py`) into `build.ps1`/CI.
-- [ ] **T026** Gates: build 0 warnings on both legs, both test legs green (1,559+), public API snapshot, coverage
-  and mutation where `src/` changed; ADR-001 package boundary unchanged.
+- [x] **T024** Documentation: `examples/README.md`, the relevant `docs/` page, and a `CHANGELOG.md` entry only when
+  the proof ships. `examples/README.md`, `docs/validation.md` check 15, `measurements.md`, `api-decision.md`,
+  `dependencies.md` and the roadmap row are updated; the proof is example-only so no CHANGELOG entry is due.
+- [x] **T025** Wire the example verification (`--verify` and `validate-xlsx.py`) into `build.ps1`/CI. `build.ps1
+  -Target Xlsx` runs both proofs, both openpyxl validators and the dependency guard (M1 and `--m2`);
+  `validation.yml` runs the same in the readers job, after `dotnet restore ./SharpCorePDF.slnx`.
+- [x] **T026** Gates: build 0 warnings on both legs, both test legs green (1,559+), public API snapshot, coverage
+  and mutation where `src/` changed; ADR-001 package boundary unchanged. Build 0 warnings; CI (all jobs),
+  CodeQL, validation and PDF/A green; no `src/` or test change, snapshot untouched, so coverage/mutation do not
+  apply to this change.

@@ -26,3 +26,8 @@ the `OS/2` vertical metrics; a subset check confirmed `hhea`/`OS/2` values are u
 
 Carlito has the euro sign but no U+0301 combining acute; Lato has both. Lato is the fixture whose `hhea`
 and Windows vertical metrics differ, which is what the vertical-convention check needs.
+
+`cff-otto-header.bin` is not a font: it is the 12-byte sfnt header whose signature is `OTTO`, the OpenType
+signature for PostScript (CFF) outlines. `PdfTypeface.FromTrueType` refuses that signature with
+`NotSupportedException` before reading any table, and the example pins that refusal with this fixture
+([`Verify.cs`](../Verify.cs), task T012).

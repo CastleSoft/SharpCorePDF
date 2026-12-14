@@ -181,7 +181,7 @@ uv run --with openpyxl python .\docs\tools\validate-xlsx.py artifacts\xlsx
 ```
 
 The run pins the measurement checks (exact max digit width, descent and height; width tolerances per style and
-dpi; multiline; combining marks; named errors and picture refusal; shared-font thread safety), then writes
+dpi; multiline; combining marks; named errors, CFF-outline and picture refusal; shared-font thread safety), then writes
 three workbooks — a table download, a registration export and a demo export of 5,400 cells above the
 5,000-cell auto-fit cap — for `openpyxl` to read independently. M1 reports that ClosedXML still brings
 `SixLabors.Fonts`; the removal path (M2a upstream ClosedXML, M2b `DocumentFormat.OpenXml`) is recorded in the

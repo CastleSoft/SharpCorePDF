@@ -82,6 +82,8 @@ metrics API; matching Excel's Windows convention for such fonts would need `OS/2
   (−0.154 px). With Carlito, which lacks the mark, the same text raises the named `ArgumentException`.
 - Multiline text is split on CR/LF; the widest line is the width and an empty line contributes nothing.
 - Pictures are refused with `NotSupportedException`; the adapter never delegates to the SixLabors engine.
+- PostScript (CFF) outlines are refused with `NotSupportedException` naming CFF/glyf, pinned by the 12-byte
+  `OTTO` header fixture (`Assets/cff-otto-header.bin`); empty and malformed font bytes raise `ArgumentException`.
 - A style without its own face falls back to the regular face; the font name is not used to discover a system
   font.
 

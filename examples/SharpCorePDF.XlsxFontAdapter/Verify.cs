@@ -77,6 +77,17 @@ internal static class Verify
         Check("picture is refused", Throws<NotSupportedException>(() => adapter.GetPictureInfo(new MemoryStream(new byte[] { 1, 2, 3 }), XLPictureFormat.Unknown)), "NotSupportedException");
         Check("empty font is refused", Throws<ArgumentException>(() => PdfTypeface.FromTrueType(ReadOnlyMemory<byte>.Empty)), "ArgumentException");
         Check("malformed font is refused", Throws<ArgumentException>(() => PdfTypeface.FromTrueType(new byte[] { 0, 1, 2, 3 })), "ArgumentException");
+        var cffMessage = string.Empty;
+        try
+        {
+            _ = PdfTypeface.FromTrueType(File.ReadAllBytes(Path.Combine(assets, "cff-otto-header.bin")));
+        }
+        catch (NotSupportedException error)
+        {
+            cffMessage = error.Message;
+        }
+
+        Check("PostScript (CFF) outlines are refused by name", cffMessage.Contains("CFF", StringComparison.Ordinal), cffMessage);
 
         var expected = adapter.GetTextWidth("Hello world", font, 96);
         var results = new double[8];
