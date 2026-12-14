@@ -21,6 +21,12 @@ a change to the unattended-install XML is one edit. The version stays in each wo
 `validate-pdfa` invocation quotes it with `--require-version`. The two SDK bands every job installs are the
 other shared action, [`.github/actions/dotnet-sdks/action.yml`](../.github/actions/dotnet-sdks/action.yml):
 thirteen jobs carried the same six lines and the same `net10.0` app-host reason, and the pair is now one edit.
+The external corpus checkout duplicated between the `corpora` and `preflight` jobs of `robustness.yml` is a
+third, [`.github/actions/fetch-verapdf-corpus/action.yml`](../.github/actions/fetch-verapdf-corpus/action.yml):
+the clone, the sparse paths (one per line, so a path with a space stays one path), the pinned commit and the
+HEAD check live there once, and each job passes only its sparse set. `actions/checkout` itself is not wrapped:
+a local composite action cannot run before the repository it lives in has been checked out, so each job keeps
+its one `Check out` step, pinned to the same commit hash in every workflow, which Dependabot moves together.
 
 ## Running the same gates locally
 

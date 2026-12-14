@@ -136,15 +136,26 @@ jobs:
       - name: Install the .NET SDKs
         uses: ./.github/actions/dotnet-sdks
 
-      - name: Fetch the corpora
+      # The veraPDF corpus checkout (clone, sparse paths, pinned commit, HEAD check) is the shared action; only
+      # the sparse set differs from the preflight job.
+      - name: Fetch the veraPDF corpus
+        uses: ./.github/actions/fetch-verapdf-corpus
+        with:
+          commit: ${{ env.VERAPDF_CORPUS_COMMIT }}
+          destination: ${{ runner.temp }}/verapdf-corpus
+          sparse-paths: |
+            PDF_A-1b
+            PDF_A-2b
+            PDF_A-4
+            ISO 32000-1
+            ISO 32000-2
+            Isartor test files
+
+      # pdf.js is not cloned without blobs, so it is cloned one commit deep at its tag and the commit is
+      # checked against the pin.
+      - name: Fetch the pdf.js corpus
         run: |
           set -euo pipefail
-          # The veraPDF corpus is small enough to clone without blobs and check out at the pinned commit; pdf.js
-          # is not, so it is cloned one commit deep at its tag and the commit is checked against the pin.
-          git clone -q --filter=blob:none --sparse https://github.com/veraPDF/veraPDF-corpus.git "$RUNNER_TEMP/verapdf-corpus"
-          git -C "$RUNNER_TEMP/verapdf-corpus" sparse-checkout set PDF_A-1b PDF_A-2b PDF_A-4 "ISO 32000-1" "ISO 32000-2" "Isartor test files"
-          git -C "$RUNNER_TEMP/verapdf-corpus" -c advice.detachedHead=false checkout -q "$VERAPDF_CORPUS_COMMIT"
-
           git clone -q --depth 1 --branch "$PDFJS_TAG" --filter=blob:none --sparse https://github.com/mozilla/pdf.js.git "$RUNNER_TEMP/pdfjs"
           git -C "$RUNNER_TEMP/pdfjs" sparse-checkout set test/pdfs
           test "$(git -C "$RUNNER_TEMP/pdfjs" rev-parse HEAD)" = "$PDFJS_COMMIT"
@@ -191,11 +202,16 @@ jobs:
           install-dir: ${{ env.VERAPDF_INSTALL }}
 
       - name: Fetch the veraPDF corpus
-        run: |
-          set -euo pipefail
-          git clone -q --filter=blob:none --sparse https://github.com/veraPDF/veraPDF-corpus.git "$RUNNER_TEMP/verapdf-corpus"
-          git -C "$RUNNER_TEMP/verapdf-corpus" sparse-checkout set PDF_A-1b PDF_A-2b PDF_A-2u PDF_A-3b PDF_A-4
-          git -C "$RUNNER_TEMP/verapdf-corpus" -c advice.detachedHead=false checkout -q "$VERAPDF_CORPUS_COMMIT"
+        uses: ./.github/actions/fetch-verapdf-corpus
+        with:
+          commit: ${{ env.VERAPDF_CORPUS_COMMIT }}
+          destination: ${{ runner.temp }}/verapdf-corpus
+          sparse-paths: |
+            PDF_A-1b
+            PDF_A-2b
+            PDF_A-2u
+            PDF_A-3b
+            PDF_A-4
 
       - name: Build the probe
         run: dotnet build ./tools/SharpCorePDF.Validation -c Release

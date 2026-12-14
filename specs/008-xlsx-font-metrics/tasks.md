@@ -78,7 +78,9 @@ the planning deliverables are checked.
 - [x] **T021** M2a — upstream ClosedXML: inspect 0.105.1 and the latest release for an optional font backend or
   extension point; prototype a local patched build or file an upstream issue/PR; record feasibility, effort and
   the decision. 0.105.1 is the latest NuGet release; `develop` still declares `SixLabors.Fonts` unconditionally;
-  no optional backend or upstream issue exists ([dependencies.md](./dependencies.md)).
+  no optional backend or upstream issue exists ([dependencies.md](./dependencies.md)). Follow-up 2026-12-14:
+  the ask is filed upstream as [ClosedXML/ClosedXML#2921](https://github.com/ClosedXML/ClosedXML/issues/2921);
+  the M2b decision gate is unchanged ([dependencies.md](./dependencies.md)).
 - [x] **T022** M2b — OpenXML SDK replacement: prototype the three export shapes with `DocumentFormat.OpenXml` and
   SharpCorePDF measurement; verify with the independent reader; record effort, gaps and the decision. See
   `examples/SharpCorePDF.XlsxOpenXmlPrototype` and [dependencies.md](./dependencies.md): 23 independent checks

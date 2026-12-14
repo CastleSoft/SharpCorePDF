@@ -46,6 +46,13 @@ package or making the font backend pluggable — would touch the public `Default
 package layout, and needs a maintainer conversation before any PR. **Decision: not available today; M2a stays
 an open upstream option, not a committed deliverable of this proof.**
 
+**Follow-up (2026-12-14)**: the maintainer asked for the upstream option to be opened rather than left as a
+paragraph. The feature request is [ClosedXML/ClosedXML#2921](https://github.com/ClosedXML/ClosedXML/issues/2921)
+("Make the SixLabors.Fonts font backend optional, so a custom IXLGraphicEngine does not pull it in"); the filed
+text is kept in [upstream-issue.md](./upstream-issue.md). The issue does not change the T023 decision gate —
+M2b is still the recommended path — and no upstream change is committed. M2a closes only when upstream answers;
+a positive answer would need a PR against `develop` and a fresh restore/publish/SBOM reading.
+
 ## M2b — `DocumentFormat.OpenXml` prototype (T022/T023)
 
 `examples/SharpCorePDF.XlsxOpenXmlPrototype` writes the same three export shapes with `DocumentFormat.OpenXml`
@@ -76,4 +83,14 @@ example still brings `SixLabors.Fonts` (M1), and the OpenXML prototype is an exa
 | --- | --- |
 | M1: the adapter measures with SharpCorePDF over caller-supplied fonts; the shipped packages stay dependency-free | **Demonstrated** (`Verify`, `measurements.md`, this report, CI green). |
 | M1: ClosedXML still brings `SixLabors.Fonts` | **Reported above**; the restore graph is the evidence. |
-| M2: no `SixLabors.*` in the consumer's restore/publish/SBOM | **Prototype evidence only**: M2a is unavailable upstream; the M2b prototype passes `--m2` and publishes clean. Production migration is not part of this spec. |
+| M2: no `SixLabors.*` in the consumer's restore/publish/SBOM | **Prototype evidence only**: M2a is unavailable upstream (tracked as [#2921](https://github.com/ClosedXML/ClosedXML/issues/2921)); the M2b prototype passes `--m2` and publishes clean. Production migration is not part of this spec. |
+
+## Follow-ups outside this spec (2026-12-14)
+
+The assessment closes with three items that are external work or decisions rather than code in this repository:
+
+| Follow-up | Status | Trigger and acceptance |
+| --- | --- | --- |
+| M2a upstream issue | **Filed** — [ClosedXML/ClosedXML#2921](https://github.com/ClosedXML/ClosedXML/issues/2921) | Closes when upstream answers; a positive answer needs a PR against ClosedXML `develop` and a new restore/publish/SBOM reading. M2b remains the recommended path meanwhile. |
+| Production migration of the consumer to the M2b OpenXML route | **Open — outside this repository** | The consumer is a separate application (the three XLSX export paths the issue names); no consumer code lives here. Done when its exports write with `DocumentFormat.OpenXml` and SharpCorePDF measurement, the same 23 `validate-xlsx.py` checks pass, the 5,000-cell cap is kept, fonts stay caller-supplied TTF bytes, and the consumer's restore/publish/SBOM contain no `ClosedXML` or `SixLabors.*` without `ExcludeAssets` or suppressed checks. `examples/SharpCorePDF.XlsxOpenXmlPrototype` is the contract. |
+| `CHANGELOG.md` entry | **Not due** | The proof is example-only and changes no shipped package, public API or default behaviour. An `[Unreleased]` entry is added only when the proof ships as a feature (for example a shipped XLSX capability or package); T024 states the same condition. |

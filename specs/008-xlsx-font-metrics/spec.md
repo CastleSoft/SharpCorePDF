@@ -4,9 +4,12 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft — assessment and plan only. No implementation is committed and no dependency is added to a
-shipped package. The placement recommendation is in [plan.md](./plan.md); the decision record and the adapter
-proof are the first tasks in [tasks.md](./tasks.md).
+**Status**: Implemented as a non-packed example proof (M1) and the `DocumentFormat.OpenXml` prototype (M2b) on
+2026-12-14; no shipped package changed and no dependency was added to one. The placement decision is
+[ADR-006](../../docs/adr/0006-font-metrics-consumers.md), the evidence is in [tasks.md](./tasks.md) and
+[dependencies.md](./dependencies.md), and the remaining follow-ups (the upstream issue, production migration and
+the changelog condition) are recorded in
+[dependencies.md](./dependencies.md#follow-ups-outside-this-spec-2026-12-14).
 
 **Input**: User description: "An ASP.NET Core consumer uses SharpCorePDF 1.10.0 and ClosedXML 0.105.1 for three
 XLSX export paths and ClosedXML brings SixLabors.Fonts for `AdjustToContents()`. Reuse SharpCorePDF's managed

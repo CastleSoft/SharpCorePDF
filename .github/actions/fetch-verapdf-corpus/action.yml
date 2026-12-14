@@ -1,0 +1,48 @@
+# The veraPDF corpus checkout that the corpora and preflight jobs of robustness.yml both need, in one place.
+#
+# Both jobs cloned veraPDF-corpus with the same clone, sparse-checkout and pinned-commit sequence; only the
+# sparse path list differed. The sequence lives once here, and the commit stays a caller input (from the
+# workflow env) because the pin is the workflow's statement of which corpus it judged. The HEAD check is the
+# same guard the workflow already applied to pdf.js: a checkout that did not land on the pin fails the job.
+#
+# The sparse paths are one per line so a path may contain a space ("ISO 32000-1", "Isartor test files"); the
+# script reads them line by line instead of splitting the string on spaces.
+
+name: Fetch the veraPDF corpus
+description: Clone the pinned veraPDF corpus with a caller-supplied sparse-checkout set.
+
+inputs:
+  commit:
+    description: The veraPDF-corpus commit to check out.
+    required: true
+  sparse-paths:
+    description: The sparse-checkout paths, one per line.
+    required: true
+  destination:
+    description: The directory the corpus is cloned into.
+    required: true
+
+runs:
+  using: composite
+
+  steps:
+    - name: Check out the veraPDF corpus
+      shell: bash
+      env:
+        CORPUS_COMMIT: ${{ inputs.commit }}
+        CORPUS_SPARSE_PATHS: ${{ inputs.sparse-paths }}
+        CORPUS_DIR: ${{ inputs.destination }}
+      run: |
+        set -euo pipefail
+        git clone -q --filter=blob:none --sparse https://github.com/veraPDF/veraPDF-corpus.git "$CORPUS_DIR"
+
+        patterns=()
+        while IFS= read -r pattern; do
+          if [ -n "$pattern" ]; then
+            patterns+=("$pattern")
+          fi
+        done <<< "$CORPUS_SPARSE_PATHS"
+        git -C "$CORPUS_DIR" sparse-checkout set "${patterns[@]}"
+
+        git -C "$CORPUS_DIR" -c advice.detachedHead=false checkout -q "$CORPUS_COMMIT"
+        test "$(git -C "$CORPUS_DIR" rev-parse HEAD)" = "$CORPUS_COMMIT"
