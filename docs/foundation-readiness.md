@@ -61,9 +61,12 @@ of it — activity — has moved, and the gap is no longer "never published a pa
 | Stars / watches / forks | 0 / 0 / 0 | unchanged, and the honest read of "activity" for a Foundation application |
 
 The three documents still exist, and now so does `docs/release-checklist.md`'s per-version record through
-`1.7.0`. What is still missing is two settings and one outside commit: **GitHub Discussions**, **private
-vulnerability reporting**, and a commit from someone other than the owner. A stable release has not aged
-ninety days yet either — `1.0.0` landed 2026-10-17, so it reaches that mark on 2027-01-15.
+`1.7.0`. On 2026-11-14 what was still missing was two settings and one outside commit: **GitHub Discussions**,
+**private vulnerability reporting**, and a commit from someone other than the owner. Verified 2026-12-14:
+GitHub Discussions and private vulnerability reporting are enabled, as are Dependabot alerts and security
+updates; issue #6 (enijburg) and merged pull requests #32 and #37 (CastleSoft, 17 commits) supply the outside
+contribution. A stable release has not aged ninety days yet — `1.0.0` landed 2026-10-17, so it reaches that
+mark on 2027-01-15.
 
 ## Eligibility criteria, one row each
 
@@ -83,8 +86,8 @@ ninety days yet either — `1.0.0` landed 2026-10-17, so it reaches that mark on
 | --- | --- | --- |
 | Open and honest about the quality of its code | **Met** | `docs/measurements.md` records measured numbers *and* what they do not prove; README lists what the library refuses to do |
 | Public issue tracker where a defect's status is obtainable | **Met** — Issues enabled | `github.com/MPCoreDeveloper/SharpCorePDF/issues` |
-| High priority on producing secure software | **Partly** — no third-party runtime dependency in Domain, no network, no logging, secrets used once and never stored; the policy exists and `.github/dependabot.yml` now schedules version updates for the packages and the actions, but alerts and security updates are a repository setting rather than a file | Settings → Code security: Dependabot alerts and security updates, or CodeQL |
-| Published Security Policy | **Met** — `SECURITY.md`, 2026-10-17 | scope, two private channels, a 7-day acknowledgement and a safe-harbour paragraph. One switch still to flip: private vulnerability reporting, so the first channel resolves |
+| High priority on producing secure software | **Met** — no third-party runtime dependency in Domain, no network, no logging, secrets used once and never stored; `.github/dependabot.yml` schedules version updates, Dependabot alerts and security updates are enabled, and `.github/workflows/codeql.yml` runs `security-extended` analysis (verified 2026-12-14) | `SECURITY.md`, `.github/dependabot.yml`, `.github/workflows/codeql.yml`, repository security settings |
+| Published Security Policy | **Met** — `SECURITY.md`, 2026-10-17 | scope, two private channels, a 7-day acknowledgement and a safe-harbour paragraph. Private vulnerability reporting is enabled (verified 2026-12-14), so the first channel resolves |
 
 ### Community
 
@@ -92,8 +95,8 @@ ninety days yet either — `1.0.0` landed 2026-10-17, so it reaches that mark on
 | --- | --- | --- |
 | Home page with status and purpose | **Met** — the repository description states purpose in one sentence, and the README is the page: status, install, measured numbers | README, plus the GitHub repository description. `homepage` is still empty, which costs nothing |
 | Welcomes contributions and embraces diversity | **Met** — `CONTRIBUTING.md` invites them explicitly and says what a change must clear; `CODE_OF_CONDUCT.md` says who is welcome | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`. The Code of Conduct carries the diversity clause verbatim |
-| Grants more rights to contributors who add value | **Met on paper** — the ladder is published (contributor → triage → reviewer → committer, with the evidence each step needs) | `CONTRIBUTING.md`. Nobody has climbed it yet; the ladder is what the criterion asks for, and no outside contribution has arrived to test it |
-| Public communication channel | **No** — Discussions is **disabled**, no chat, no mailing list | enable GitHub Discussions, or name the Discord server. One settings toggle |
+| Grants more rights to contributors who add value | **Met** — the ladder is published (contributor → triage → reviewer → committer, with the evidence each step needs) | `CONTRIBUTING.md`. CastleSoft's merged pull requests #32 and #37 (17 commits) are the first outside contribution; nobody has climbed the ladder yet |
+| Public communication channel | **Met** — GitHub Discussions is enabled (verified 2026-12-14); no chat, no mailing list | GitHub Discussions |
 | Adheres to and enforces the Foundation Code of Conduct | **Met** — Contributor Covenant 2.1, and an enforcement section with two private channels and a stated response time | `CODE_OF_CONDUCT.md`. The enforcement paragraph is the part that counts, and it names GitHub's abuse reporting for a report *about* the maintainer |
 | Public documentation location | **Met** | README, `examples/README.md`, `docs/`. Note that the planning notes are gitignored, so the planning chain is *not* part of the public documentation and cannot be cited as one |
 
@@ -116,7 +119,7 @@ The entries that apply here, with this repository's answer:
 | public issue tracker | **Met** | Issues enabled |
 | published Security Policy | **Met** | `SECURITY.md`, 2026-10-17 |
 | home page describing status and purpose | **Met** | README; the repository description states the purpose in one sentence |
-| public communication channel | **No** | Discussions disabled |
+| public communication channel | **Met** | GitHub Discussions enabled (verified 2026-12-14) |
 | public location to review and contribute documentation | **Met** | README, `examples/`, `docs/` |
 
 ## The five decisions only the owner can make
@@ -165,12 +168,11 @@ The owner's decision, taken 2026-10-17: **the application is filed as soon as th
 That document holds the checklist, the state of each condition, and the answers to the form, so that filing
 costs an hour rather than a week of reconstruction.
 
-As of 2026-11-14 the picture is: the three documents exist; the five ids are published at `1.7.0`, but no
-stable release has aged 90 days yet (`1.0.0` reaches that mark on 2027-01-15); no outside *commit* exists,
-though issue #6 was a real outside report; Discussions is still off; and the package id and account shape
-were decided on 2026-10-17. Two of the false conditions cost nothing but a settings toggle, and neither
-needs anybody else's time: **GitHub Discussions**, and **private vulnerability reporting**, without which
-the first channel in `SECURITY.md` does not resolve.
+As of 2026-12-14 the picture is: the three documents exist; the five ids are published, and Dependabot
+alerts and security updates, GitHub Discussions and private vulnerability reporting are enabled; merged
+pull requests #32 and #37 from CastleSoft (17 commits) and issue #6 from enijburg supply the outside
+contribution. The package id and account shape were decided on 2026-10-17; the CLA, the three remaining
+owner decisions and the 90-day mark (`1.0.0` reaches it on 2027-01-15) are what remain before filing.
 
 ## What to do now, in the order that also serves the release
 
@@ -192,7 +194,7 @@ needs whether or not an application is ever filed:
    warnings), and the published ladder from contributor to committer.
 5. **Enable GitHub Discussions** — the cheapest public communication channel available, and the one a
    NuGet consumer already has an account for. It is condition 3, and `CONTRIBUTING.md` promises to reword
-   itself on the day it happens.
+   itself on the day it happens. **Done, verified 2026-12-14:** Discussions is enabled.
 6. **Dependabot alerts, or CodeQL** — the half of "high priority on producing secure software" that a
    document cannot supply. A policy describes the process; a scanner watches the dependencies.
    **Partly done, 2026-10-17:** `.github/dependabot.yml` schedules version updates for the NuGet packages
@@ -200,8 +202,8 @@ needs whether or not an application is ever filed:
    a `.slnx`. **CodeQL added, 2026-11-14:** `.github/workflows/codeql.yml` runs the C# extractor over the
    real Release build (both target frameworks) on every push to `main`, on pull requests, and once a week,
    and uploads SARIF to the Security tab; the `security-extended` query pack is the reason a byte parser is
-   worth a second engine. Dependabot's *security* updates and Code scanning alerts are still repository
-   settings (Settings → Code security), and no file in this repository can switch them on.
+   worth a second engine. **Verified 2026-12-14:** Dependabot alerts and security updates are enabled on
+   the repository as well.
 
 ## What not to do
 

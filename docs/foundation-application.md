@@ -9,17 +9,18 @@ This document says when it is ready to file, and holds the answers, so that fili
 
 ## Definition of ready
 
-All eight, checked in this order. The state column is what the repository said on 2026-10-17.
+All eight, checked in this order. The state column is what the repository said on 2026-10-17; rows that
+changed later say so and carry the 2026-12-14 verification.
 
 | # | Condition | State | Closed by |
 | --- | --- | --- | --- |
 | 1 | The three documents every criterion asks for exist at the repository root: `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` | **true** | done 2026-10-17 |
-| 2 | No row of the eligibility table in `docs/foundation-readiness.md` sits below "Met" | **false** — three do (the CLA, automated dependency scanning, the public channel) | root-cause each: see that table |
-| 3 | GitHub Discussions is enabled, or another public channel is named in the README | **false** — Discussions is off (`has_discussions: false`) | Settings → Features → Discussions |
-| 4 | Private vulnerability reporting is enabled, so `SECURITY.md`'s first channel resolves | **unknown** — a settings switch, not a file | Settings → Code security |
+| 2 | No row of the eligibility table in `docs/foundation-readiness.md` sits below "Met" | **false** — one does (the CLA: no CLA today, the Foundation configures it after acceptance) | root-cause each: see that table |
+| 3 | GitHub Discussions is enabled, or another public channel is named in the README | **true** — Discussions is enabled (verified 2026-12-14) | done 2026-12-14 |
+| 4 | Private vulnerability reporting is enabled, so `SECURITY.md`'s first channel resolves | **true** — private vulnerability reporting is enabled (verified 2026-12-14) | done 2026-12-14 |
 | 5 | At least one **stable** release is on nuget.org, not a preview only | **true** — `1.0.0` is stable, listed since 2026-10-17, all five ids | done 2026-10-17 |
 | 6 | 90 days have passed since that first stable release | **false** — the clock started 2026-10-17, so 2027-01-15 | clock |
-| 7 | At least one issue or pull request exists from someone other than the maintainer | **false** — 0 / 0, one contributor | time, and a project people can find |
+| 7 | At least one issue or pull request exists from someone other than the maintainer | **true** — issue #6 (enijburg) and merged pull requests #32/#37 (CastleSoft, 17 commits) | done |
 | 8 | The five owner decisions in `docs/foundation-readiness.md` are answered in writing, in this repository | **false** — two answered on 2026-10-17 (package id, account shape); three remain | the owner |
 
 Why 5, 6 and 7 are in the list even though no criterion names a number: the Foundation's Activity metrics
@@ -85,7 +86,7 @@ The form's checklist, answered from evidence rather than intent.
 | Code signs its artifacts | **no** | nothing is signed. This is one of the two things worth asking the Foundation for |
 | The organization has 2FA enabled | **owner**, see below — there is no organization to point at | decided 2026-10-17 that this stays a personal User account, so the item resolves to the personal switch (Settings → Password and authentication). Only the owner can read that setting, and this document does not claim it on their behalf |
 | A home page with status and purpose | **yes** | README (status, install, measured numbers) plus the repository description |
-| A public communication channel | **not yet** | Issues is the only one; Discussions is off. Condition 3 in the definition of ready |
+| A public communication channel | **yes** | GitHub Discussions is enabled (verified 2026-12-14); Issues remains the tracker. Condition 3 in the definition of ready |
 | A public location for documentation | **yes** | `README.md`, `docs/` (measurements, release gates, readiness), `examples/`, and the XML documentation file every package ships |
 
 Two items are the owner's answer and cannot be written from here: whether 2FA is already on the account,
@@ -142,7 +143,8 @@ Draft, for the owner to edit rather than to paste blind:
   rather than by comparing two machines. Symbol packages ship since 1.8.0, but the symbols and packages are
   unsigned. Both remaining gaps are gates in `docs/release-checklist.md`, not aspirations.
 - **Bus factor of one.** The contribution ladder in `CONTRIBUTING.md` exists so that this number can move;
-  today it has not moved yet.
+  CastleSoft's merged pull requests #32 and #37 (17 commits) are the first outside contribution, but no
+  second committer has climbed the ladder yet.
 
 ## Before pressing submit
 
