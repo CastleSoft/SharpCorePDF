@@ -40,20 +40,24 @@ the planning deliverables are checked.
 
 ## Phase 3 — text and font support
 
-- [ ] **T011** Text case table: Dutch/English, digits, spaces, diacritics, euro, multiline, missing glyphs,
-  combining marks (`A\u0301`); each case pins its outcome (normalise, fall back, or named error).
+- [x] **T011** Text case table: Dutch/English, digits, spaces, diacritics, euro, multiline, missing glyphs,
+  combining marks (`A\u0301`); each case pins its outcome (normalise, fall back, or named error). Pinned in
+  `Verify.cs` and recorded in [measurements.md](./measurements.md).
 - [ ] **T012** Font-format support/refusal cases: TrueType accepted; PostScript outlines/unsupported containers
-  refused by name; no silent system fallback.
+  refused by name; no silent system fallback. Empty and malformed font bytes are pinned; a PostScript-outline
+  (CFF) fixture is still open.
 
 ## Phase 4 — XLSX export proof
 
-- [ ] **T013** Three export shapes in the example (table download, registration data, demo) preserving sheet
+- [x] **T013** Three export shapes in the example (table download, registration data, demo) preserving sheet
   names, typed values, date/number formats, header styling, borders, tables and safe filenames.
-- [ ] **T014** Retain the 5,000-cell auto-fit cap; test above and below the cap; measure time and allocation for
-  the representative workload.
-- [ ] **T015** `docs/tools/validate-xlsx.py` (openpyxl or DocumentFormat.OpenXml) reads the produced workbooks and
+- [x] **T014** Retain the 5,000-cell auto-fit cap; test above and below the cap; measure time and allocation for
+  the representative workload. Demo 5,400 cells skipped; 2 below-cap workbooks fitted.
+- [x] **T015** `docs/tools/validate-xlsx.py` (openpyxl or DocumentFormat.OpenXml) reads the produced workbooks and
   checks data, types, styles, tables, names, bounds and column/row sizes; clipping is checked in supported cases.
-- [ ] **T016** Shared-font cache and thread-safety test (concurrent measurements over one `PdfTypeface` set).
+  23 independent checks pass.
+- [x] **T016** Shared-font cache and thread-safety test (concurrent measurements over one `PdfTypeface` set):
+  8 parallel measurements equal.
 
 ## Phase 5 — public API decision
 

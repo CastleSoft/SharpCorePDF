@@ -46,11 +46,13 @@ metric-only embedded one.
 | regular | 0.8809 | 1.1011 | 1.3213 | 1.7617 | `Café` |
 | bold | 1.7904 | 2.2380 | 2.6855 | 3.5807 | `Hello world` |
 | italic | 1.7617 | 2.2021 | 2.6426 | 3.5234 | `Resume` |
-| bold-italic | 1.1315 | 1.4144 | 1.6973 | 2.2630 | `Hello world` |
+| bold-italic | 2.3132 | 2.8914 | 3.4697 | 4.6263 | `Registration` |
 
 Tolerances for this fixture: regular widths agree within **0.88 px at 96 dpi** and **1.32 px at 144 dpi** (the
 same band the issue measured); bold and italic are wider apart, up to **3.58 px at 192 dpi** for
-`Hello world`. These are fixture results, not general Excel equivalence.
+`Hello world`, and bold-italic reaches **4.63 px at 192 dpi** for `Registration`. The pinned checks in
+`Verify.cs` therefore allow 1.0 px at 96 dpi and 2.0 px above for regular, and 5.0 px for bold/italic faces.
+These are fixture results, not general Excel equivalence.
 
 ## Multiline
 
@@ -82,6 +84,25 @@ metrics API; matching Excel's Windows convention for such fonts would need `OS/2
 - Pictures are refused with `NotSupportedException`; the adapter never delegates to the SixLabors engine.
 - A style without its own face falls back to the regular face; the font name is not used to discover a system
   font.
+
+## Phase 4 — workbooks, cap and independent reader
+
+The example writes three workbooks with the adapter as the workbook's `IXLGraphicEngine`:
+
+| Workbook | Sheet | Cells | Auto-fit | ms | Allocated bytes |
+| --- | --- | ---: | --- | ---: | ---: |
+| `table-download.xlsx` | `Overzicht` | 8 | yes | 17.37 | 43,128 |
+| `registration-export.xlsx` | `Inschrijvingen` | 20 | yes | 0.73 | 90,896 |
+| `demo-export.xlsx` | `Demo` | 5,400 | no (cap 5,000) | 0 | 40 |
+
+Times and allocations are one run on this workstation, not a budget; the cap decision is deterministic (cells
+≤ 5,000). `docs/tools/validate-xlsx.py` (openpyxl via `uv run --with openpyxl`) reads the files independently
+and checks 23 items: sheet names, typed values, date/number formats, bold/filled header with borders, tables,
+bounds, adjusted column widths on the below-cap workbooks and no explicit widths on the capped demo. All pass.
+
+The proof also exposed a consequence of the missing-glyph policy: an em dash (U+2014) is not in the committed
+Carlito subset, and `AdjustToContents` raised the named `ArgumentException` from `GetGlyphBox`. The fixture text
+uses `-` instead; a consumer must supply a font whose cmap covers its workbook text, or pre-validate characters.
 
 ## What these results do not claim
 
