@@ -20,6 +20,7 @@
   <Folder Name="/examples/">
     <Project Path="examples/SharpCorePDF.AotSmoke/SharpCorePDF.AotSmoke.csproj" />
     <Project Path="examples/SharpCorePDF.Examples/SharpCorePDF.Examples.csproj" />
+    <Project Path="examples/SharpCorePDF.XlsxFontAdapter/SharpCorePDF.XlsxFontAdapter.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/SharpCorePDF.Application/SharpCorePDF.Application.csproj" />

@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The consumer-side proof that SharpCorePDF's managed font metrics can carry ClosedXML 0.105.1 XLSX
+    auto-fit (specs/008-xlsx-font-metrics, ADR-006).
+
+    It is not packed and nothing references it. ClosedXML/SixLabors live only here; no src/ project gains
+    that dependency, and the adapter refuses pictures rather than delegating to the SixLabors-backed engine.
+    The example follows the SharpCorePDF.Examples settings so the build bar is the same.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <RootNamespace>SharpCorePDF.XlsxFontAdapter</RootNamespace>
+    <AssemblyName>SharpCorePDF.XlsxFontAdapter</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <WarningsAsErrors>nullable</WarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SharpCorePDF.Domain\SharpCorePDF.Domain.csproj" />
+    <ProjectReference Include="..\..\src\SharpCorePDF.Application\SharpCorePDF.Application.csproj" />
+    <ProjectReference Include="..\..\src\SharpCorePDF.Infrastructure\SharpCorePDF.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\SharpCorePDF.DependencyInjection\SharpCorePDF.DependencyInjection.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same committed fixture the authoring example embeds; no system font is read. -->
+    <None Include="..\SharpCorePDF.Examples\Assets\DejaVuSans-subset.ttf" Link="Assets\DejaVuSans-subset.ttf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
