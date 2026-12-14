@@ -51,11 +51,7 @@ jobs:
       # The same two SDKs ci.yml installs: the 11.0 SDK alone cannot produce the net10.0 app host the
       # test project and the smoke app need (MSB3030).
       - name: Install the .NET SDKs
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: |
-            11.0.x
-            10.0.x
+        uses: ./.github/actions/dotnet-sdks
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v3

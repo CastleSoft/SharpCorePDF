@@ -18,7 +18,9 @@ The veraPDF installation that `compliance.yml` and `robustness.yml` both need is
 [`.github/actions/install-verapdf/action.yml`](../.github/actions/install-verapdf/action.yml): the JDK, the
 cached installer and the CLI launcher live there once, so the two workflows judge with the same validator and
 a change to the unattended-install XML is one edit. The version stays in each workflow's `env`, because its
-`validate-pdfa` invocation quotes it with `--require-version`.
+`validate-pdfa` invocation quotes it with `--require-version`. The two SDK bands every job installs are the
+other shared action, [`.github/actions/dotnet-sdks/action.yml`](../.github/actions/dotnet-sdks/action.yml):
+thirteen jobs carried the same six lines and the same `net10.0` app-host reason, and the pair is now one edit.
 
 ## Running the same gates locally
 

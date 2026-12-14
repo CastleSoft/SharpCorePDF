@@ -105,11 +105,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install the .NET SDKs
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: |
-            11.0.x
-            10.0.x
+        uses: ./.github/actions/dotnet-sdks
 
       # Two packs of the same commit, compared entry by entry. The script also asserts that every
       # package has a symbol package beside it, which is the other half of G4.
@@ -150,11 +146,7 @@ jobs:
       # the image, and the 11.0 SDK on its own cannot produce the net10.0 app host the test project needs
       # (MSB3030).
       - name: Install the .NET SDKs
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: |
-            11.0.x
-            10.0.x
+        uses: ./.github/actions/dotnet-sdks
 
       # The scanner engine is a Java process. The hosted image happens to carry a JDK; pinning one is what
       # keeps the scan from depending on that. `zulu` and a 17 toolchain are still first-class in v5; what
@@ -326,11 +318,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install the .NET SDKs
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: |
-            11.0.x
-            10.0.x
+        uses: ./.github/actions/dotnet-sdks
 
       # The compiler toolchain Native AOT links with. The hosted image carries clang, and the step is what
       # makes the job independent of the image's contents rather than lucky with it.
@@ -365,11 +353,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install the .NET SDKs
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: |
-            11.0.x
-            10.0.x
+        uses: ./.github/actions/dotnet-sdks
 
       - name: Run the suite on arm64
         run: dotnet test ./tests/SharpCorePDF.Tests/SharpCorePDF.Tests.csproj -c Release -p:TargetFramework=net11.0

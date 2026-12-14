@@ -73,11 +73,7 @@ jobs:
       # Both SDKs, for the reason ci.yml records: the 11.0 SDK on its own cannot produce the net10.0 app
       # host the solution's tests need (MSB3030), and the example builds the solution's packages.
       - name: Install the .NET SDKs
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: |
-            11.0.x
-            10.0.x
+        uses: ./.github/actions/dotnet-sdks
 
       # The install (JDK, cached installer and CLI) is one composite action shared by the archival
       # workflows, so both judge with the same validator.

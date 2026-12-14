@@ -140,19 +140,14 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # The "11.0.x" form takes the latest patch on the .NET 11 channel, so this job installs the GA SDK
-      # that shipped on 2026-11-10 and follows its patches without the version being spelled out here. The
-      # SDK is installed rather than assumed because the hosted images can lag a release.
-      # The .NET 10 SDK is installed with it because the SDK layout is what carries a net10.0 host
-      # pack and runtime: with the 11.0 SDK alone, the solution's RID-less net10.0 leg dies with
-      # MSB3030 (obj/Release/net10.0/apphost not found) and the net10.0 test run has nothing to start
-      # on. global.json pins no SDK version, so the newest SDK still does the building.
+      # The shared action installs the two bands. The "11.0.x" form it names takes the latest patch on the
+      # .NET 11 channel, so a job follows the GA SDK's patches without a version being spelled out. The SDKs
+      # are installed rather than assumed because the hosted images can lag a release, and the .NET 10 band
+      # is there because the SDK layout carries the net10.0 host pack and runtime: with 11.0 alone the
+      # solution's RID-less net10.0 leg dies with MSB3030 (obj/Release/net10.0/apphost not found) and the
+      # net10.0 test run has nothing to start on. global.json pins no SDK version, so the newest SDK builds.
       - name: Install the .NET SDKs
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: |
-            11.0.x
-            10.0.x
+        uses: ./.github/actions/dotnet-sdks
 
       - name: Build
         run: dotnet build ./SharpCorePDF.slnx -c Release

@@ -1,0 +1,20 @@
+# The two SDK bands every job installs, in one place.
+#
+# The test project is an executable that multi-targets, and the 11.0 SDK alone cannot produce the net10.0
+# app host it needs (MSB3030), so both bands are installed rather than taken from the image. Thirteen jobs
+# carried the same six lines and the same reason; the bands are now one edit, and a change to the pair
+# cannot leave one workflow behind.
+
+name: Install the .NET SDKs
+description: Install the two SDK bands the solution builds and tests with.
+
+runs:
+  using: composite
+
+  steps:
+    - name: Install the .NET SDKs
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      with:
+        dotnet-version: |
+          11.0.x
+          10.0.x
