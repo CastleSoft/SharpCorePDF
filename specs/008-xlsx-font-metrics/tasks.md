@@ -17,10 +17,11 @@ the planning deliverables are checked.
 
 ## Phase 1 — adapter spike over the existing API
 
-- [ ] **T004** `examples/SharpCorePDF.XlsxFontAdapter` (non-packed, `net11.0`) referencing the shipped projects and
+- [x] **T004** `examples/SharpCorePDF.XlsxFontAdapter` (non-packed, `net11.0`) referencing the shipped projects and
   ClosedXML 0.105.1; no `src/` project references ClosedXML or SixLabors.
-- [ ] **T005** Inspect `IXLGraphicEngine` at 0.105.1 (every member, not only the issue's list) and record the
-  contract; pictures are refused explicitly.
+- [x] **T005** Inspect `IXLGraphicEngine` at 0.105.1 (every member, not only the issue's list) and record the
+  contract; pictures are refused explicitly. Six members: `GetPictureInfo`, `GetTextHeight`, `GetTextWidth`,
+  `GetMaxDigitWidth`, `GetDescent`, `GetGlyphBox`; the probe matches `DefaultGraphicEngine`'s formulas.
 - [ ] **T006** Licensed TTF fixture set (regular/bold/italic/bold-italic) committed with its licence; no system
   fonts; `FontSet` loads `PdfTypeface` from caller-supplied bytes.
 - [ ] **T007** Adapter implementation over the existing API: width, height, max digit width, descent, grapheme
