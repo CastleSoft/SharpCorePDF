@@ -35,7 +35,7 @@ internal static class JpxContextLabels
     /// <returns>A context in <c>0..8</c>.</returns>
     public static int ZeroCodingContext(int orientation, int horizontal, int vertical, int diagonal)
     {
-        if (orientation == 2)
+        if (orientation == 1)
         {
             (horizontal, vertical) = (vertical, horizontal);
             orientation = 0;

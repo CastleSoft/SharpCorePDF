@@ -8,8 +8,9 @@ pixels Pillow's OpenJPEG decode produced for them, because `opj_decompress` is n
 environment.
 
 **Split**: Phase A (framing and recognition) is delivered. Phase B's entropy layers (tier-1 and tier-2) and its
-reversible 5/3 inverse lifting are delivered and pinned bit-exactly; inverse quantization, the 9/7 path, the
-inverse RCT/ICT and the variants T013b names are still open — a task is checked only when its evidence exists.
+reversible 5/3 inverse lifting and the reversible colour transform (RCT) are delivered and pinned bit-exactly;
+inverse quantization, the 9/7 path, the irreversible colour transform (ICT) and the variants T013b names are
+still open — a task is checked only when its evidence exists.
 
 ## Phase A — framing and recognition (delivered)
 
@@ -78,12 +79,23 @@ inverse RCT/ICT and the variants T013b names are still open — a task is checke
   walks LRCP across resolutions and components. Pinned by three new fixtures (`jpx-gray-wavelet.jp2` 19 × 13 at
   two levels, `jpx-rgb-wavelet.jp2` 16 × 16 at two levels, `jpx-rgb-tiled-wavelet.jp2` in 8 × 8 tiles), all
   bit-exact against the committed Pillow/OpenJPEG pixels, by `PdfContentReaderTests` through the read model, by
-  `JpxWaveletTests` for even/odd origins and a single sample, and by `validate-jpx.py` naming all eight fixtures.
+  `JpxWaveletTests` for even/odd origins and a single sample, and by `validate-jpx.py` naming every fixture
+  (nine with T016a).
   `ImagePixels.Of` no longer treats a `JPXDecode` payload as raw samples when its length equals the pixel count.
   A `COD`/`QCD` exponent-count mismatch and `COC`/`QCC`/`RGN`/`POC` overrides are refused as variants.
 - [ ] **T015** same file — inverse 9/7 lifting (port `dwt.c`); within two levels against the reference on the
   irreversible fixtures.
-- [ ] **T016** same file — inverse RCT/ICT when `COD` states a component transform.
+- [x] **T016a** `JpxColourTransform.cs` and `JpxSamples.cs` — the inverse reversible colour transform (RCT)
+  when `COD` states a component transform on a reversible three-component codestream: `G = Y - ((Cb + Cr) >> 2)`,
+  `R = Cr + G`, `B = Cb + G` with the arithmetic floor the standard states, applied after the inverse wavelet and
+  before the level shift; a component transform on one component or an irreversible codestream stays a variant.
+  `jpx-rgb-wavelet-rct.jp2` (16 × 16 RGB, two levels, `mct=1`) decodes byte for byte, and the new fixture exposed
+  and pinned the zero-coding orientation mapping: OpenJPEG's generated LUT gives orientation 1 (HL) the swapped
+  horizontal/vertical counts and orientation 2 (LH) the unswapped ones. `JpxContextLabelsTests` now has asymmetric
+  neighbour counts for both orientations. The irreversible colour transform (ICT) stays with T015's 9/7 path.
+- [ ] **T016b** `JpxColourTransform.cs` — the inverse irreversible colour transform (ICT) when `COD` states a
+  component transform on an irreversible codestream; it runs on the floating-point values T015's inverse 9/7
+  lifting produces.
 - [x] **T017** `src/SharpCorePDF.Infrastructure/PdfImageFilters.cs` + `PdfPageContentReader.Images.cs` — the decoded
   samples are interleaved by `JpxSamples.Interleave` and reach `PdfImageInfo.DecodedPixels`/`PixelFormat` under
   the inline budget, with `Data` still the stored codestream. The same slice adds

@@ -37,6 +37,7 @@ FIXTURES = [
     ("jpx-rgb-tiled.jp2", 0),
     ("jpx-gray-wavelet.jp2", 0),
     ("jpx-rgb-wavelet.jp2", 0),
+    ("jpx-rgb-wavelet-rct.jp2", 0),
     ("jpx-rgb-tiled-wavelet.jp2", 0),
     ("jpx-rgb-lossy.jp2", 2),
 ]

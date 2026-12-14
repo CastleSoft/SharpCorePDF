@@ -48,6 +48,7 @@ public sealed class JpxSamplesTests
     [Theory]
     [InlineData("jpx-gray-wavelet.jp2", 1, 19, 13)]
     [InlineData("jpx-rgb-wavelet.jp2", 3, 16, 16)]
+    [InlineData("jpx-rgb-wavelet-rct.jp2", 3, 16, 16)]
     [InlineData("jpx-rgb-tiled-wavelet.jp2", 3, 16, 16)]
     public void Decodes_a_reversible_fixture_with_a_wavelet_decomposition(
         string name,
@@ -74,6 +75,28 @@ public sealed class JpxSamplesTests
 
         Assert.Equal(2, layout.DecompositionLevels);
         Assert.Equal([8, 9, 9, 10, 9, 9, 10], layout.SubBandExponents);
+    }
+
+    /// <summary>A colour codestream that states the reversible component transform is recorded and applied.</summary>
+    [Fact]
+    public void Reads_the_reversible_component_transform_a_colour_codestream_states()
+    {
+        Assert.True(JpxCodestream.TryReadLayout(File.ReadAllBytes(Fixture("jpx-rgb-wavelet-rct.jp2")), out var layout));
+
+        Assert.True(layout.ComponentTransform);
+        Assert.True(layout.Reversible);
+        Assert.Equal(3, layout.Components.Length);
+    }
+
+    /// <summary>A component transform over anything but three components is refused rather than guessed at.</summary>
+    [Fact]
+    public void Refuses_a_component_transform_outside_three_components()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
+        payload[CodSegment(payload) + 4] = 1;
+
+        Assert.False(JpxSamples.TryDecode(payload, Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
     }
 
     /// <summary>The interleaving the read model ships agrees with the one this file compares against.</summary>

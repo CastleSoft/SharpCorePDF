@@ -85,6 +85,7 @@ def main() -> None:
     # transform (mct=0) and with 8 x 8 tiles, so the lift runs per tile.
     write(build_gray(19, 13), args.out, "jpx-gray-wavelet.jp2", irreversible=False, num_resolutions=3)
     write(colour, args.out, "jpx-rgb-wavelet.jp2", irreversible=False, num_resolutions=3, mct=0)
+    write(colour, args.out, "jpx-rgb-wavelet-rct.jp2", irreversible=False, num_resolutions=3, mct=1)
     write(
         colour,
         args.out,

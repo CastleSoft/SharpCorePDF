@@ -55,9 +55,22 @@ version that was published on 2026-12-11.
   byte; `docs/tools/validate-jpx.py` names all eight fixtures. A lossy codestream, inverse quantization, the
   inverse 9/7 path and the inverse RCT/ICT remain refused with `ImageFilterVariantUnsupported` until their slices
   land. No public member is added.
+- **A JPEG 2000 codestream that states the reversible colour transform now decodes to RGB pixels, bit-exactly.**
+  `JPXDecode` previously refused a `COD` component transform as a variant; `JpxColourTransform` now applies the
+  inverse RCT of ISO/IEC 15444-1 Annex G (`G = Y - ((Cb + Cr) >> 2)`, `R = Cr + G`, `B = Cb + G`, with the
+  arithmetic floor) over three same-length planes after the inverse wavelet and before the level shift. A
+  component transform on anything other than three reversible components is still refused with
+  `ImageFilterVariantUnsupported`, as is the irreversible colour transform until the 9/7 slice. An OpenJPEG-written
+  `mct=1` fixture, `jpx-rgb-wavelet-rct.jp2`, is committed with Pillow's pixels beside it and decodes byte for
+  byte; `docs/tools/validate-jpx.py` now names nine fixtures. No public member is added.
 
 ### Fixed
 
+- **The tier-1 zero-coding context mapping had the HL and LH sub-band orientations swapped.** OpenJPEG's generated
+  LUT gives orientation 1 (HL) the horizontal/vertical-swapped context and orientation 2 (LH) the unswapped one;
+  `JpxContextLabels.ZeroCodingContext` did the opposite, which the committed wavelet fixtures happened not to
+  distinguish and the new reversible-colour-transform fixture did, in the HL and LH bands only. The mapping now
+  matches the reference and `JpxContextLabelsTests` pins asymmetric neighbour counts for both orientations.
 - **A `JPXDecode` payload whose stored codestream length happened to equal `width × height` was exposed as raw
   pixels instead of being decoded.** `ImagePixels.Of` treated the compressed bytes as uncompressed eight-bit
   samples when their length matched the declared geometry; it now excludes `JPXDecode` the way it already

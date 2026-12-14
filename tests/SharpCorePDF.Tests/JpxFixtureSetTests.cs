@@ -16,7 +16,7 @@ public sealed class JpxFixtureSetTests
 
     /// <summary>Every codestream has its reference pixels, every reference belongs to a codestream, and nothing else is there.</summary>
     [Fact]
-    public void Holds_eight_codestreams_each_with_its_reference_pixels()
+    public void Holds_nine_codestreams_each_with_its_reference_pixels()
     {
         var folder = Path.Combine(TestAssets.Folder, "jpx");
         var files = Directory
@@ -28,7 +28,7 @@ public sealed class JpxFixtureSetTests
         var codestreams = files.Where(IsCodestream).ToArray();
         var references = files.Where(file => file.EndsWith(ReferenceSuffix, StringComparison.Ordinal)).ToArray();
 
-        Assert.Equal(8, codestreams.Length);
+        Assert.Equal(9, codestreams.Length);
         Assert.Equal(codestreams.Length * 2, files.Length);
 
         foreach (var codestream in codestreams)

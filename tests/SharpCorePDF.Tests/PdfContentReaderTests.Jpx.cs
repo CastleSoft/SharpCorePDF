@@ -97,6 +97,19 @@ public sealed partial class PdfContentReaderTests
         Assert.Equal(JpxReference("jpx-rgb-tiled-wavelet.jp2"), image.DecodedPixels!.Value.ToArray());
     }
 
+    /// <summary>A colour JP2 with the reversible colour transform is exposed as RGB pixels.</summary>
+    [Fact]
+    public async Task Exposes_the_samples_of_a_colour_jp2_with_the_reversible_transform()
+    {
+        var (image, _) = await ReadJpxImage(
+            PdfContentFixtures.JpxImage(JpxFixture("jpx-rgb-wavelet-rct.jp2"), 16, 16, "/DeviceRGB"),
+            "rct.jp2");
+
+        Assert.True(image.IsDecodable);
+        Assert.Equal("Rgb24", image.PixelFormat);
+        Assert.Equal(JpxReference("jpx-rgb-wavelet-rct.jp2"), image.DecodedPixels!.Value.ToArray());
+    }
+
     /// <summary>
     /// A codestream the port does not reconstruct yet is a variant, not damage: the payload is kept, no pixels
     /// are claimed, and the warning is the kind a caller can tell apart from both other answers.

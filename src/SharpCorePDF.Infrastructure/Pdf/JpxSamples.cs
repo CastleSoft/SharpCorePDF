@@ -30,10 +30,10 @@ internal enum JpxSampleOutcome
 
     /// <summary>
     /// The payload is JPEG 2000, and its codestream states a form this build does not reconstruct: a lossy
-    /// quantization or 9/7 wavelet, precinct subdivision, a progression order other than LRCP, a code-block
-    /// style beyond the default, a component transform, subsampled components, a second tile-part for one
-    /// tile, per-component overrides, or a component count other than one, three or four. It is not damaged;
-    /// it is outside the ported subset.
+    /// quantization or 9/7 wavelet, the irreversible component transform or a component transform outside three
+    /// components, precinct subdivision, a progression order other than LRCP, a code-block style beyond the
+    /// default, subsampled components, a second tile-part for one tile, per-component overrides, or a component
+    /// count other than one, three or four. It is not damaged; it is outside the ported subset.
     /// </summary>
     Variant,
 
@@ -52,11 +52,12 @@ internal enum JpxSampleOutcome
 /// <para>
 /// This is the slice <see cref="JpxCodestream"/> leaves for later, and it states its own boundary rather than
 /// guessing outside it. What it reads is a reversible codestream with the default code-block style, no precinct
-/// subdivision, one tile-part per tile, the LRCP progression order, no multiple-component transform and unit
-/// subsampling. The inverse 5/3 wavelet is applied for every decomposition level the <c>COD</c> marker states.
-/// Anything else — including a lossy codestream, where inverse quantization and the 9/7 wavelet are still
-/// missing, and a component transform, where the inverse RCT/ICT is — is refused with <see langword="false"/>,
-/// so the caller keeps reporting the pipeline as undecoded rather than as pixels.
+/// subdivision, one tile-part per tile, the LRCP progression order, unit subsampling and, where the codestream
+/// states a multiple-component transform, the reversible colour transform over three components. The inverse
+/// 5/3 wavelet is applied for every decomposition level the <c>COD</c> marker states. Anything else — including
+/// a lossy codestream, where inverse quantization, the 9/7 wavelet and the irreversible colour transform are
+/// still missing — is refused with <see langword="false"/>, so the caller keeps reporting the pipeline as
+/// undecoded rather than as pixels.
 /// </para>
 /// <para>
 /// The tier-1 values arrive in the doubled domain the coder reconstructs in, and are halved as they are copied
@@ -167,7 +168,7 @@ internal static class JpxSamples
             || layout.ProgressionOrder != 0
             || layout.CodeBlockStyle != 0
             || layout.QuantizationStyle != 0
-            || layout.ComponentTransform
+            || (layout.ComponentTransform && (!layout.Reversible || layout.Components.Length != 3))
             || layout.HasComponentOverrides
             || layout.Layers < 1
             || layout.TilePartOffset < 0
@@ -352,6 +353,11 @@ internal static class JpxSamples
         }
 
         if (!sawEnd || decodedCount != decoded.Length)
+        {
+            return JpxSampleOutcome.Damaged;
+        }
+
+        if (layout.ComponentTransform && !JpxColourTransform.InverseRct(planes))
         {
             return JpxSampleOutcome.Damaged;
         }
