@@ -169,6 +169,7 @@ jobs:
       - name: XLSX font adapter proof
         run: |
           set -euo pipefail
+          dotnet restore ./SharpCorePDF.slnx
           dotnet run --project ./examples/SharpCorePDF.XlsxFontAdapter -c Release -- "$RUNNER_TEMP/xlsx"
           python docs/tools/validate-xlsx.py "$RUNNER_TEMP/xlsx"
           dotnet run --project ./examples/SharpCorePDF.XlsxOpenXmlPrototype -c Release -- "$RUNNER_TEMP/xlsx-openxml"

@@ -32,7 +32,7 @@ def libraries(project: str) -> list[str]:
     """Return the library keys of a project's restore graph."""
     assets = Path(project) / "obj" / "project.assets.json"
     if not assets.exists():
-        raise SystemExit(f"missing {assets}; run dotnet restore first")
+        raise SystemExit(f"missing {assets}; run 'dotnet restore SharpCorePDF.slnx' first")
     data = json.loads(assets.read_text(encoding="utf-8"))
     return sorted(data.get("libraries", {}))
 

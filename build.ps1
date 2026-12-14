@@ -129,6 +129,11 @@ function Invoke-Xlsx {
     $output = Join-Path $root 'artifacts/xlsx'
     $prototype = Join-Path $root 'artifacts/xlsx-openxml'
 
+    # The dependency guard reads every shipped project's obj/project.assets.json, including the entry point
+    # package the examples do not reference; restore the solution first so the target works on a clean checkout.
+    & dotnet restore $solution
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
+
     & dotnet run --project (Join-Path $root 'examples/SharpCorePDF.XlsxFontAdapter') -c $Configuration -- $output
     if ($LASTEXITCODE -ne 0) { throw 'the XLSX adapter verification failed' }
 
