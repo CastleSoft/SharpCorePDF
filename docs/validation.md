@@ -27,7 +27,7 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 12 | Documents nobody here wrote are read, or refused with a `PdfException`, never broken on | the probe, one process per file, under a time and a managed-heap limit | `corpus-robustness.py` | `robustness.yml` (veraPDF and pdf.js corpora); `validation.yml` (four synthesized hostile documents) |
 | 13 | Every committed JPEG 2000 fixture still decodes to the pixels committed beside it | OpenJPEG's own `opj_decompress`, or Pillow's OpenJPEG build when it is absent | `validate-jpx.py` | `validation.yml` |
 | 14 | Every committed JBIG2 fixture still decodes to the bitmap committed beside it | `jbig2dec` | `validate-jbig2.py` | `validation.yml` |
-| 15 | The three XLSX exports written with the SharpCorePDF font adapter keep their contract | openpyxl | `validate-xlsx.py` | `validation.yml` |
+| 15 | The three XLSX exports written with the SharpCorePDF font adapter (ClosedXML) and with the `DocumentFormat.OpenXml` prototype keep their contract | openpyxl | `validate-xlsx.py` | `validation.yml` |
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
@@ -98,6 +98,11 @@ docker compose -f docker-compose.validation.yml run --rm --entrypoint python dec
 # The three XLSX font-adapter workbooks, read back by openpyxl (specs/008-xlsx-font-metrics)
 dotnet run --project .\examples\SharpCorePDF.XlsxFontAdapter -c Release -- artifacts\xlsx
 uv run --with openpyxl python docs/tools/validate-xlsx.py artifacts\xlsx
+
+# The same contract written with DocumentFormat.OpenXml, and the M2 dependency claim
+dotnet run --project .\examples\SharpCorePDF.XlsxOpenXmlPrototype -c Release -- artifacts\xlsx-openxml
+uv run --with openpyxl python docs/tools/validate-xlsx.py artifacts\xlsx-openxml
+python docs/tools/check-xlsx-dependencies.py --m2
 
 # One document, every read use case, then a merge and an edit read back: 0 read, 2 refused, 3 engine fault
 dotnet run --project .\tools\SharpCorePDF.Validation -c Release -- probe <file.pdf>

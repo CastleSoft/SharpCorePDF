@@ -79,10 +79,13 @@ the planning deliverables are checked.
   extension point; prototype a local patched build or file an upstream issue/PR; record feasibility, effort and
   the decision. 0.105.1 is the latest NuGet release; `develop` still declares `SixLabors.Fonts` unconditionally;
   no optional backend or upstream issue exists ([dependencies.md](./dependencies.md)).
-- [ ] **T022** M2b — OpenXML SDK replacement: prototype the three export shapes with `DocumentFormat.OpenXml` and
-  SharpCorePDF measurement; verify with the independent reader; record effort, gaps and the decision.
-- [ ] **T023** M2 decision gate: one path chosen with the evidence (no `SixLabors.*` in restore, publish and
-  SBOM without hiding assets); M1 is not reported as removal.
+- [x] **T022** M2b — OpenXML SDK replacement: prototype the three export shapes with `DocumentFormat.OpenXml` and
+  SharpCorePDF measurement; verify with the independent reader; record effort, gaps and the decision. See
+  `examples/SharpCorePDF.XlsxOpenXmlPrototype` and [dependencies.md](./dependencies.md): 23 independent checks
+  pass, the graph and publish output are clean, the cap is retained.
+- [x] **T023** M2 decision gate: one path chosen with the evidence (no `SixLabors.*` in restore, publish and
+  SBOM without hiding assets); M1 is not reported as removal. M2b is the recommended path; M2a is unavailable
+  upstream; production migration stays outside this spec and M1 is not reported as removal.
 
 ## Phase 7 — docs and gates
 

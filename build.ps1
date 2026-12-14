@@ -127,12 +127,26 @@ function Invoke-Measure {
 function Invoke-Xlsx {
     Write-Host '== xlsx font adapter ==' -ForegroundColor Cyan
     $output = Join-Path $root 'artifacts/xlsx'
+    $prototype = Join-Path $root 'artifacts/xlsx-openxml'
 
     & dotnet run --project (Join-Path $root 'examples/SharpCorePDF.XlsxFontAdapter') -c $Configuration -- $output
     if ($LASTEXITCODE -ne 0) { throw 'the XLSX adapter verification failed' }
 
     & uv run --with openpyxl python (Join-Path $root 'docs/tools/validate-xlsx.py') $output
     if ($LASTEXITCODE -ne 0) { throw 'the XLSX independent reader failed' }
+
+    Write-Host '== xlsx openxml prototype ==' -ForegroundColor Cyan
+    & dotnet run --project (Join-Path $root 'examples/SharpCorePDF.XlsxOpenXmlPrototype') -c $Configuration -- $prototype
+    if ($LASTEXITCODE -ne 0) { throw 'the OpenXML prototype failed' }
+
+    & uv run --with openpyxl python (Join-Path $root 'docs/tools/validate-xlsx.py') $prototype
+    if ($LASTEXITCODE -ne 0) { throw 'the OpenXML prototype independent reader failed' }
+
+    & python (Join-Path $root 'docs/tools/check-xlsx-dependencies.py')
+    if ($LASTEXITCODE -ne 0) { throw 'the dependency guard failed' }
+
+    & python (Join-Path $root 'docs/tools/check-xlsx-dependencies.py') --m2
+    if ($LASTEXITCODE -ne 0) { throw 'the M2 dependency claim failed' }
 }
 
 Write-Host "SharpCorePDF gate: $Target" -ForegroundColor Cyan

@@ -171,6 +171,10 @@ jobs:
           set -euo pipefail
           dotnet run --project ./examples/SharpCorePDF.XlsxFontAdapter -c Release -- "$RUNNER_TEMP/xlsx"
           python docs/tools/validate-xlsx.py "$RUNNER_TEMP/xlsx"
+          dotnet run --project ./examples/SharpCorePDF.XlsxOpenXmlPrototype -c Release -- "$RUNNER_TEMP/xlsx-openxml"
+          python docs/tools/validate-xlsx.py "$RUNNER_TEMP/xlsx-openxml"
+          python docs/tools/check-xlsx-dependencies.py
+          python docs/tools/check-xlsx-dependencies.py --m2
 
       - name: Upload the documents and the reports
         if: always()

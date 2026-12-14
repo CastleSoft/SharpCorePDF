@@ -187,6 +187,16 @@ three workbooks — a table download, a registration export and a demo export of
 `SixLabors.Fonts`; the removal path (M2a upstream ClosedXML, M2b `DocumentFormat.OpenXml`) is recorded in the
 spec.
 
+The removal path's prototype is [`SharpCorePDF.XlsxOpenXmlPrototype`](SharpCorePDF.XlsxOpenXmlPrototype): the
+same three workbooks written with `DocumentFormat.OpenXml` 3.1.1, using SharpCorePDF only for the column-width
+measurements and referencing no ClosedXML or SixLabors.
+
+```powershell
+dotnet run --project .\examples\SharpCorePDF.XlsxOpenXmlPrototype -c Release -- artifacts\xlsx-openxml
+uv run --with openpyxl python .\docs\tools\validate-xlsx.py artifacts\xlsx-openxml
+python .\docs\tools\check-xlsx-dependencies.py --m2
+```
+
 ## Where to go next
 
 * [`docs/measurements.md`](../docs/measurements.md) — what a merge costs in time, allocations and peak memory,

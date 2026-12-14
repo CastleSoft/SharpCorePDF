@@ -5,7 +5,7 @@ specs/008-xlsx-font-metrics keeps M1 (the adapter proof; ClosedXML still brings 
 M2 (removal). This reads the restore graphs and project files:
 
     python docs/tools/check-xlsx-dependencies.py        # M1: shipped packages clean; the example reports its graph
-    python docs/tools/check-xlsx-dependencies.py --m2   # M2 claim: the example graph is clean too
+    python docs/tools/check-xlsx-dependencies.py --m2   # M2 claim: the OpenXML prototype graph is clean too
 
 Run after a restore/build, because it reads obj/project.assets.json.
 """
@@ -24,6 +24,7 @@ SHIPPED = [
     "src/SharpCorePDF",
 ]
 EXAMPLE = "examples/SharpCorePDF.XlsxFontAdapter"
+PROTOTYPE = "examples/SharpCorePDF.XlsxOpenXmlPrototype"
 FORBIDDEN = ("ClosedXML/", "SixLabors.")
 
 
@@ -49,7 +50,7 @@ def package_references(project: str) -> list[str]:
 def main(argv: list[str]) -> int:
     """Runs the dependency checks and returns the process exit code."""
     parser = argparse.ArgumentParser(description="Guard the shipped packages against ClosedXML/SixLabors.")
-    parser.add_argument("--m2", action="store_true", help="require the example graph to be clean too")
+    parser.add_argument("--m2", action="store_true", help="require the OpenXML prototype graph to be clean")
     args = parser.parse_args(argv)
 
     failures = 0
@@ -69,17 +70,28 @@ def main(argv: list[str]) -> int:
     print("example:")
     print(f"  {EXAMPLE}: {', '.join(example_hits) if example_hits else 'no ClosedXML/SixLabors'}")
 
-    if args.m2:
-        clean = not example_hits
-        print(f"  {'PASS' if clean else 'FAIL'} M2 claim: no ClosedXML/SixLabors in the example graph")
-        if not clean:
-            failures += 1
-    else:
+    if not args.m2:
         has_closedxml = any(name.startswith("ClosedXML/") for name in example)
         has_fonts = any(name.startswith("SixLabors.Fonts/") for name in example)
         present = has_closedxml and has_fonts
         print(f"  {'PASS' if present else 'FAIL'} M1: ClosedXML and SixLabors.Fonts are present through the example")
         if not present:
+            failures += 1
+
+    prototype = libraries(PROTOTYPE)
+    prototype_hits = [name for name in prototype if name.startswith(FORBIDDEN)]
+    print("openxml prototype:")
+    print(f"  {PROTOTYPE}: {', '.join(prototype_hits) if prototype_hits else 'no ClosedXML/SixLabors'}")
+
+    if args.m2:
+        clean = not prototype_hits
+        print(f"  {'PASS' if clean else 'FAIL'} M2 claim: no ClosedXML/SixLabors in the OpenXML prototype graph")
+        if not clean:
+            failures += 1
+    else:
+        clean = not prototype_hits
+        print(f"  {'PASS' if clean else 'FAIL'} the OpenXML prototype graph is free of ClosedXML/SixLabors")
+        if not clean:
             failures += 1
 
     if failures:

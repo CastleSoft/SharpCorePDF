@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The M2b prototype of specs/008-xlsx-font-metrics: the same three XLSX export shapes written with
+    DocumentFormat.OpenXml instead of ClosedXML, using SharpCorePDF only for the column-width measurements.
+    It references no ClosedXML and no SixLabors, so its restore and publish graphs are the clean graph an M2
+    claim needs. It is not packed and nothing references it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <RootNamespace>SharpCorePDF.XlsxOpenXmlPrototype</RootNamespace>
+    <AssemblyName>SharpCorePDF.XlsxOpenXmlPrototype</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <WarningsAsErrors>nullable</WarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SharpCorePDF.Domain\SharpCorePDF.Domain.csproj" />
+    <ProjectReference Include="..\..\src\SharpCorePDF.Infrastructure\SharpCorePDF.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same OFL subset the ClosedXML example uses; see its Assets/NOTICE.md. -->
+    <None Include="..\SharpCorePDF.XlsxFontAdapter\Assets\Carlito-*.ttf" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

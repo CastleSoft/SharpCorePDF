@@ -46,12 +46,29 @@ package or making the font backend pluggable — would touch the public `Default
 package layout, and needs a maintainer conversation before any PR. **Decision: not available today; M2a stays
 an open upstream option, not a committed deliverable of this proof.**
 
-## M2b — `DocumentFormat.OpenXml` replacement (not started)
+## M2b — `DocumentFormat.OpenXml` prototype (T022/T023)
 
-The second path replaces the bounded ClosedXML XLSX writer with `DocumentFormat.OpenXml`, keeping SharpCorePDF
-only for measurement. It needs its own prototype of the three export shapes, the independent reader and the
-5,000-cell cap, and is T022/T023 in [tasks.md](./tasks.md), still open. Until one path is proven, no removal
-claim is made.
+`examples/SharpCorePDF.XlsxOpenXmlPrototype` writes the same three export shapes with `DocumentFormat.OpenXml`
+3.1.1 and uses SharpCorePDF only for column-width measurement (`MeasureFonts` measures `PdfTypeface` at 11 pt,
+96 dpi). It references no ClosedXML and no SixLabors.
+
+Evidence (2026-12-13):
+
+- **Same contract**: `docs/tools/validate-xlsx.py` reads the prototype's workbooks with openpyxl; all 23 checks
+  pass (sheet names, typed values, number/date formats, styled headers, borders, tables, bounds, widths and the
+  skipped demo auto-fit).
+- **Clean graph**: `check-xlsx-dependencies.py --m2` passes: the prototype's restore graph contains
+  `DocumentFormat.OpenXml/3.1.1`, `DocumentFormat.OpenXml.Framework/3.1.1` and `System.IO.Packaging/8.0.1`, and no
+  `ClosedXML`/`SixLabors.*`; the five shipped packages are clean too.
+- **Clean publish**: `dotnet publish examples/SharpCorePDF.XlsxOpenXmlPrototype -c Release` writes no
+  `SixLabors`/`ClosedXML` file and no such entry in `.deps.json`.
+- **Cap retained**: the demo sheet (5,400 cells) skips the widths; the two below-cap workbooks get them.
+
+**Decision gate (T023)**: M2a is unavailable upstream, and the M2b prototype shows that a clean consumer graph
+is achievable with the same observable contract for the three shapes. **M2b is the recommended removal path**;
+a production migration of the consumer is real regression work (the full XLSX feature set, not only these
+three shapes) and stays outside this spec. No production removal claim is made here: the ClosedXML adapter
+example still brings `SixLabors.Fonts` (M1), and the OpenXML prototype is an example, not a published package.
 
 ## Claim status
 
@@ -59,4 +76,4 @@ claim is made.
 | --- | --- |
 | M1: the adapter measures with SharpCorePDF over caller-supplied fonts; the shipped packages stay dependency-free | **Demonstrated** (`Verify`, `measurements.md`, this report, CI green). |
 | M1: ClosedXML still brings `SixLabors.Fonts` | **Reported above**; the restore graph is the evidence. |
-| M2: no `SixLabors.*` in the consumer's restore/publish/SBOM | **Not claimed**; M2a is unavailable upstream, M2b is not prototyped. |
+| M2: no `SixLabors.*` in the consumer's restore/publish/SBOM | **Prototype evidence only**: M2a is unavailable upstream; the M2b prototype passes `--m2` and publishes clean. Production migration is not part of this spec. |
