@@ -166,6 +166,27 @@ services.AddSharpCorePDF(config);    // or from the "SharpCorePDF" configuration
 The app targets `net11.0`. The packages multi-target `net10.0;net11.0`, and changing `TargetFramework` in the
 project file to `net10.0` runs exactly the same examples on the older target.
 
+## The XLSX font adapter example
+
+[`SharpCorePDF.XlsxFontAdapter`](SharpCorePDF.XlsxFontAdapter) is a separate, non-packed console project that
+proves SharpCorePDF's managed font metrics can carry ClosedXML 0.105.1 XLSX auto-fit
+([`specs/008-xlsx-font-metrics`](../specs/008-xlsx-font-metrics/spec.md),
+[`ADR-006`](../docs/adr/0006-font-metrics-consumers.md)). It uses caller-supplied fonts only — Carlito and Lato,
+OFL subsets under `Assets` with their licences and `NOTICE.md` — never a system font, and it is the only
+project in the repository that references ClosedXML; no `src/` package does.
+
+```powershell
+dotnet run --project .\examples\SharpCorePDF.XlsxFontAdapter -c Release -- artifacts\xlsx
+uv run --with openpyxl python .\docs\tools\validate-xlsx.py artifacts\xlsx
+```
+
+The run pins the measurement checks (exact max digit width, descent and height; width tolerances per style and
+dpi; multiline; combining marks; named errors and picture refusal; shared-font thread safety), then writes
+three workbooks — a table download, a registration export and a demo export of 5,400 cells above the
+5,000-cell auto-fit cap — for `openpyxl` to read independently. M1 reports that ClosedXML still brings
+`SixLabors.Fonts`; the removal path (M2a upstream ClosedXML, M2b `DocumentFormat.OpenXml`) is recorded in the
+spec.
+
 ## Where to go next
 
 * [`docs/measurements.md`](../docs/measurements.md) — what a merge costs in time, allocations and peak memory,

@@ -8,7 +8,8 @@
     (net11.0, and net10.0 with a runtime identifier the app host needs), and runs the examples. `Mutate` runs a
     changed-only Stryker reading over the files you name and prints the same summary mutation.yml writes.
     `Measure` writes the default merge table as JSON, for the before/after comparison docs/measurements.md
-    describes.
+    describes. `Xlsx` runs the XLSX font-adapter proof (specs/008-xlsx-font-metrics) and its independent
+    openpyxl reader.
 
     SonarCloud and CodeQL are not here on purpose: they need tokens and a server, and a local skip proves nothing.
 
@@ -17,10 +18,11 @@
     ./build.ps1 -Target Test
     ./build.ps1 -Target Mutate -Scope "**/Jbig2Segments.cs"
     ./build.ps1 -Target Measure
+    ./build.ps1 -Target Xlsx
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Verify', 'Build', 'Test', 'Mutate', 'Measure')]
+    [ValidateSet('Verify', 'Build', 'Test', 'Mutate', 'Measure', 'Xlsx')]
     [string]$Target = 'Verify',
 
     [string]$Configuration = 'Release',
@@ -122,6 +124,17 @@ function Invoke-Measure {
     Write-Host "  python docs/tools/compare-measurements.py <baseline>.json $output"
 }
 
+function Invoke-Xlsx {
+    Write-Host '== xlsx font adapter ==' -ForegroundColor Cyan
+    $output = Join-Path $root 'artifacts/xlsx'
+
+    & dotnet run --project (Join-Path $root 'examples/SharpCorePDF.XlsxFontAdapter') -c $Configuration -- $output
+    if ($LASTEXITCODE -ne 0) { throw 'the XLSX adapter verification failed' }
+
+    & uv run --with openpyxl python (Join-Path $root 'docs/tools/validate-xlsx.py') $output
+    if ($LASTEXITCODE -ne 0) { throw 'the XLSX independent reader failed' }
+}
+
 Write-Host "SharpCorePDF gate: $Target" -ForegroundColor Cyan
 
 Push-Location $root
@@ -139,6 +152,7 @@ try {
         'Test' { Invoke-Test }
         'Verify' { Invoke-Build; Invoke-Test; Invoke-Examples }
         'Measure' { Invoke-Measure }
+        'Xlsx' { Invoke-Xlsx }
     }
 
     Write-Host "gate passed: $Target" -ForegroundColor Green

@@ -126,6 +126,7 @@ page, running footer and bookmarks stay in step.
 | [`tools/compare-measurements.py`](tools/compare-measurements.py) | Compares two `SharpCorePDF.Measure` runs (`--json` or captured text) and fails when the output bytes change or the allocation ratio regresses by more than ten percent; the workflow is in [`measurements.md`](measurements.md) → How the numbers were taken. |
 | [`tools/test-inventory.py`](tools/test-inventory.py) | Prints the test tree's files, families and duplication candidates (a repeated `[InlineData]`, two identical bodies, a test without an assertion); [`test-inventory.md`](test-inventory.md) records the run and the decision. |
 | [`tools/validate-xlsx.py`](tools/validate-xlsx.py) | openpyxl reads the three workbooks written by `examples/SharpCorePDF.XlsxFontAdapter` and checks sheet names, typed values, formats, header styling, tables, bounds and widths (run with `uv run --with openpyxl`). |
+| [`tools/check-xlsx-dependencies.py`](tools/check-xlsx-dependencies.py) | Reads the restore graphs and project files: the five shipped packages must name no `ClosedXML` or `SixLabors` (guard), and the XLSX example reports its graph (M1) or proves it clean under `--m2`. |
 | [`tools/verify-reproducible.ps1`](tools/verify-reproducible.ps1) | Packs the solution twice with the CI build property and fails when any entry of any package differs, and checks that every package has a symbol package beside it; the `reproducible` CI job runs it and the release checklist's G4 cites it. |
 
 Both tools run through `uv`, as shown in the repository README:

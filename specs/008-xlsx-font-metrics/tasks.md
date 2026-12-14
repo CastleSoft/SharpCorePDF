@@ -61,20 +61,24 @@ the planning deliverables are checked.
 
 ## Phase 5 — public API decision
 
-- [ ] **T017** For each row of the API-gap table, record "existing API is enough" or the additive proposal with
-  its rationale.
-- [ ] **T018** If an additive member is accepted: additive implementation, `PublicAPI.Unshipped.txt`, tests,
-  coverage, a scoped mutation reading, and the documentation updates.
+- [x] **T017** For each row of the API-gap table, record "existing API is enough" or the additive proposal with
+  its rationale. See [api-decision.md](./api-decision.md): every gap is met by the existing API or refused.
+- [x] **T018** If an additive member is accepted: additive implementation, `PublicAPI.Unshipped.txt`, tests,
+  coverage, a scoped mutation reading, and the documentation updates. Not applicable — no additive member is
+  accepted; the decision is recorded in [api-decision.md](./api-decision.md).
 
 ## Phase 6 — dependency outcome
 
-- [ ] **T019** M1 dependency report from the restore graph (`dotnet list package --include-transitive` /
-  `project.assets.json`): `SixLabors.Fonts` present through ClosedXML, reported as expected.
-- [ ] **T020** Shipped-package guard: no `SixLabors.*` or `ClosedXML` in the five packages' restore, publish or
-  SBOM output; no `ExcludeAssets`, no suppressed dependency checks.
-- [ ] **T021** M2a — upstream ClosedXML: inspect 0.105.1 and the latest release for an optional font backend or
+- [x] **T019** M1 dependency report from the restore graph (`dotnet list package --include-transitive` /
+  `project.assets.json`): `SixLabors.Fonts` present through ClosedXML, reported as expected. See
+  [dependencies.md](./dependencies.md).
+- [x] **T020** Shipped-package guard: no `SixLabors.*` or `ClosedXML` in the five packages' restore, publish or
+  SBOM output; no `ExcludeAssets`, no suppressed dependency checks. `check-xlsx-dependencies.py` passes;
+  `--m2` fails until removal is proven.
+- [x] **T021** M2a — upstream ClosedXML: inspect 0.105.1 and the latest release for an optional font backend or
   extension point; prototype a local patched build or file an upstream issue/PR; record feasibility, effort and
-  the decision.
+  the decision. 0.105.1 is the latest NuGet release; `develop` still declares `SixLabors.Fonts` unconditionally;
+  no optional backend or upstream issue exists ([dependencies.md](./dependencies.md)).
 - [ ] **T022** M2b — OpenXML SDK replacement: prototype the three export shapes with `DocumentFormat.OpenXml` and
   SharpCorePDF measurement; verify with the independent reader; record effort, gaps and the decision.
 - [ ] **T023** M2 decision gate: one path chosen with the evidence (no `SixLabors.*` in restore, publish and
