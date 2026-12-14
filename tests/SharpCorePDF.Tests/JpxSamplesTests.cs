@@ -37,6 +37,45 @@ public sealed class JpxSamplesTests
         Assert.Equal(expected, Interleave(image, components));
     }
 
+    /// <summary>
+    /// A reversible fixture with a wavelet decomposition decodes to exactly the samples the reference
+    /// committed beside it.
+    /// </summary>
+    /// <param name="name">The fixture file name.</param>
+    /// <param name="components">The number of components the image interleaves.</param>
+    /// <param name="width">The image width in samples.</param>
+    /// <param name="height">The image height in samples.</param>
+    [Theory]
+    [InlineData("jpx-gray-wavelet.jp2", 1, 19, 13)]
+    [InlineData("jpx-rgb-wavelet.jp2", 3, 16, 16)]
+    [InlineData("jpx-rgb-tiled-wavelet.jp2", 3, 16, 16)]
+    public void Decodes_a_reversible_fixture_with_a_wavelet_decomposition(
+        string name,
+        int components,
+        int width,
+        int height)
+    {
+        var payload = File.ReadAllBytes(Fixture(name));
+        var expected = File.ReadAllBytes(Fixture(name + ".expected.bin"));
+
+        Assert.True(JpxSamples.TryDecode(payload, Budget, out var image, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Decoded, outcome);
+        Assert.Equal(width, image.Width);
+        Assert.Equal(height, image.Height);
+        Assert.Equal(components, image.Planes.Length);
+        Assert.Equal(expected, Interleave(image, components));
+    }
+
+    /// <summary>The quantization marker's exponents are read for every sub-band, in the marker's order.</summary>
+    [Fact]
+    public void Reads_every_sub_band_exponent_a_wavelet_codestream_states()
+    {
+        Assert.True(JpxCodestream.TryReadLayout(File.ReadAllBytes(Fixture("jpx-gray-wavelet.jp2")), out var layout));
+
+        Assert.Equal(2, layout.DecompositionLevels);
+        Assert.Equal([8, 9, 9, 10, 9, 9, 10], layout.SubBandExponents);
+    }
+
     /// <summary>The interleaving the read model ships agrees with the one this file compares against.</summary>
     [Fact]
     public void Interleaves_the_planes_the_way_the_read_model_states_them()
@@ -87,6 +126,28 @@ public sealed class JpxSamplesTests
         Assert.Equal(JpxSampleOutcome.Damaged, outcome);
     }
 
+    /// <summary>A per-component override marker is refused rather than read as the shared markers.</summary>
+    [Fact]
+    public void Refuses_a_codestream_with_a_component_override()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-raw.j2k"));
+        var start = 0;
+
+        while (start + 1 < payload.Length && !(payload[start] == 0xFF && payload[start + 1] == 0x90))
+        {
+            start++;
+        }
+
+        Assert.True(start + 1 < payload.Length);
+
+        // A QCC marker segment before the first tile-part: Cqcc 0, one exponent byte.
+        byte[] overrideMarker = [0xFF, 0x5D, 0x00, 0x05, 0x00, 0x01, 0x00];
+        var withOverride = payload[..start].Concat(overrideMarker).Concat(payload[start..]).ToArray();
+
+        Assert.False(JpxSamples.TryDecode(withOverride, Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+    }
+
     /// <summary>A codestream whose coding style marker states the irreversible wavelet is refused.</summary>
     [Fact]
     public void Refuses_a_codestream_that_states_the_irreversible_wavelet()
@@ -98,9 +159,12 @@ public sealed class JpxSamplesTests
         Assert.Equal(JpxSampleOutcome.Variant, outcome);
     }
 
-    /// <summary>A codestream that states a wavelet decomposition is refused: the lifting steps are not ported.</summary>
+    /// <summary>
+    /// A codestream whose <c>COD</c> states a decomposition level the <c>QCD</c> has no exponents for is
+    /// refused rather than read against the wrong bands.
+    /// </summary>
     [Fact]
-    public void Refuses_a_codestream_that_states_a_decomposition_level()
+    public void Refuses_a_decomposition_the_quantization_does_not_cover()
     {
         var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
         payload[CodSegment(payload) + 5] = 1;

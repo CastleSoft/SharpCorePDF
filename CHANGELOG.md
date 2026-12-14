@@ -44,6 +44,24 @@ version that was published on 2026-12-11.
   templates 1–3) — are decoded by `jbig2dec` to the bitmaps committed beside them, byte for byte, and
   `docs/tools/validate-jbig2.py` repeats that reading on every push (`docs/validation.md` check 14). No public member
   is added; the samples land in the read model the other filters already fill.
+- **A JPEG 2000 codestream with a wavelet decomposition now decodes to pixels, bit-exactly.** `JPXDecode`
+  reconstructed the samples of a reversible codestream without a decomposition since `1.10.0`; the inverse 5/3
+  lifting of ISO/IEC 15444-1 Annex F is now ported in `JpxWavelet` and runs over every decomposition level the
+  `COD` marker states, including tiled codestreams and multi-component images, with the sub-band exponents `QCD`
+  states for each band. The tier-1 decoder uses each sub-band's orientation (HL, LH, HH), and the packet walk
+  follows LRCP across resolutions and components with the per-band bit-plane count. Three OpenJPEG-written
+  fixtures are committed with the pixels Pillow decodes from them beside them — a 19 × 13 grayscale image at two
+  levels, a 16 × 16 RGB image at two levels, and the same image in 8 × 8 tiles at one level — and decode byte for
+  byte; `docs/tools/validate-jpx.py` names all eight fixtures. A lossy codestream, inverse quantization, the
+  inverse 9/7 path and the inverse RCT/ICT remain refused with `ImageFilterVariantUnsupported` until their slices
+  land. No public member is added.
+
+### Fixed
+
+- **A `JPXDecode` payload whose stored codestream length happened to equal `width × height` was exposed as raw
+  pixels instead of being decoded.** `ImagePixels.Of` treated the compressed bytes as uncompressed eight-bit
+  samples when their length matched the declared geometry; it now excludes `JPXDecode` the way it already
+  excluded `DCTDecode`, so the samples the reader reconstructed are what a caller receives.
 
 ## [1.10.0] - 2026-12-11
 

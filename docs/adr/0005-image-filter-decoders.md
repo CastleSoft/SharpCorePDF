@@ -3,7 +3,8 @@
 - **Status**: **Accepted** (2026-11-14) — `RunLengthDecode` (2026-11-14), `CCITTFaxDecode` (2026-11-15) and
   `DCTDecode` (baseline 2026-11-15, progressive 2026-11-15) implemented; `JPXDecode` framing read
   (2026-11-28), its tier-1 and tier-2 layers decode the samples internally (2026-12-11) and `1.10.0` hands the
-  reversible 5/3 codestream back as pixels (2026-12-11); `JBIG2Decode`'s generic region — MMR (G4), and the
+  reversible 5/3 codestream back as pixels (2026-12-11), with the inverse 5/3 lifting over every decomposition
+  level bit-exact since 2026-12-14; `JBIG2Decode`'s generic region — MMR (G4), and the
   arithmetic (MQ) path for all four templates, with or without typical prediction — reaches a caller as pixels
   (2026-12-13), with symbol dictionary and text region the remaining slices
 - **Date**: 2026-11-14
@@ -272,6 +273,37 @@ path (T015), RCT/ICT (T016), and the variants `ImageFilterVariantUnsupported` no
 fixtures that carry a decomposition, which is why the next slice starts with `make_jpx_fixtures.py` rather than
 with `dwt.c`.
 
+## The inverse 5/3 wavelet lands (2026-12-14)
+
+The reversible path now lifts a codestream whose `COD` states a decomposition. `JpxWavelet` is a port of
+OpenJPEG's two-pass `opj_dwt_decode_1_` form of the 5/3 inverse lifting: the resolution's parity selects the
+interleaving, the update step divides by four with a rounding of two, and the prediction step halves, with the
+signal's edge samples repeated. It runs over each tile component after the tier-1 coefficients are halved into
+the band layout and before the level shift, for every level the main header states. The geometry follows the
+same reference (`tcd.c`): the HL, LH and HH bands sit beside, below and diagonally from the previous resolution,
+each with its own `QCD` exponent and orientation, and the packet walk is LRCP across resolutions and components
+one precinct per band wide.
+
+Three fixtures were added to the set, written by the same generator (Pillow 13.0.0) and committed with the
+pixels Pillow decodes beside them:
+
+| Fixture | What it states |
+| --- | --- |
+| `jpx-gray-wavelet.jp2` | 19 × 13, one component, 8-bit, 5/3 reversible, two decomposition levels — odd and even line lengths |
+| `jpx-rgb-wavelet.jp2` | 16 × 16, three components, 8-bit, 5/3 reversible, two decomposition levels, no component transform (`mct=0`) |
+| `jpx-rgb-tiled-wavelet.jp2` | 16 × 16 in 8 × 8 tiles, three components, 8-bit, 5/3 reversible, one decomposition level (`mct=0`) |
+
+`JpxSamplesTests` compares all three byte for byte with `*.expected.bin`, `PdfContentReaderTests` (the `Jpx`
+partial) takes the grayscale and the tiled colour fixture through the read model, and `docs/tools/validate-jpx.py`
+names all eight fixtures so the container run over `opj_decompress` covers the new ones too. `JpxWaveletTests`
+pins the even-origin, odd-origin and single-sample lines the fixtures do not isolate.
+
+The remaining JPX slices are unchanged: inverse quantization and the 9/7 lifting (T015), the inverse RCT/ICT when
+`COD` states a component transform (T016), and the variants T013b names (precincts, another progression order,
+code-block styles beyond the default, a second tile-part per tile, non-unit subsampling or tile origin). A
+reversible codestream whose `COD` and `QCD` disagree about the number of sub-bands is refused as a variant, and
+the main header's `COC`/`QCC`/`RGN`/`POC` overrides are refused the same way rather than silently ignored.
+
 ## Fixtures for the JBIG2 slice (2026-12-13)
 
 The first JBIG2 slice reconstructs the shape a scanned page most often has: a page coded as one MMR (CCITT
@@ -345,5 +377,5 @@ TPGD at bit 4 and the template at bits 2–3, which decodes the wrong context.
 | `RunLengthDecode` | **Implemented** (2026-11-14) |
 | `CCITTFaxDecode` | **Implemented** (2026-11-15) |
 | `DCTDecode` | **Baseline (SOF0/SOF1) and progressive (SOF2) implemented, fancy upsampling** (2026-11-15); `JPXDecode` next |
-| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11), and the forms it does not reconstruct are named by `ImageFilterVariantUnsupported`; the wavelet, inverse quantization and the 9/7 path are the remaining slice |
+| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11); **the inverse 5/3 lifting over any decomposition level, in tiles and across components, is bit-exact against OpenJPEG since 2026-12-14**, and the forms it does not reconstruct are named by `ImageFilterVariantUnsupported`; inverse quantization, the 9/7 path and the inverse RCT/ICT are the remaining slices |
 | `JBIG2Decode` | **A page coded as one generic region — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction — covering it is decoded to `Gray8`** (2026-12-13), bit-exact against `jbig2dec` on committed fixtures; symbol dictionaries, text regions and generic refinement are the remaining slices, and a page that needs one is named by `ImageFilterVariantUnsupported` |

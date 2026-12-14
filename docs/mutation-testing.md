@@ -1106,3 +1106,40 @@ classification changes an answer a test asserts rather than a line that merely r
 here — the tests that drive them through `PdfImageFilters` pin them, and `mutation.yml` reads the layer on its
 weekly run, the same gap named for the JPX slice above.
 
+## The inverse 5/3 wavelet (2026-12-14)
+
+The slice adds `Pdf/JpxWavelet.cs` and changes `Pdf/JpxSamples.cs` (per-resolution bands, the LRCP walk across
+resolutions and components, per-band bit-planes and orientation), `Pdf/JpxCodestream.cs` (every `QCD` sub-band
+exponent, the `COC`/`QCC`/`RGN`/`POC` override flag) and `Pdf/ImagePixels.cs` (the `JPXDecode` exclusion). Read
+in solution context with the pinned tool:
+
+```powershell
+dotnet stryker --config-file stryker-config.json --solution SharpCorePDF.slnx `
+  --mutate "**/JpxWavelet.cs" --mutate "**/JpxSamples.cs" --mutate "**/JpxCodestream.cs" --mutate "**/ImagePixels.cs" `
+  --output artifacts/mutation/jpx-wavelet
+```
+
+| File | Score | Killed | Timeout | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `Pdf/JpxWavelet.cs` | **100.00%** | 138 | 38 | 0 | 0 | 198 |
+| `Pdf/JpxSamples.cs` | **100.00%** | 405 | 165 | 0 | 0 | 662 |
+| `Pdf/JpxCodestream.cs` | **100.00%** | 185 | 80 | 0 | 0 | 318 |
+| `Pdf/ImagePixels.cs` | **100.00%** | 75 | 5 | 0 | 0 | 100 |
+
+**No survivor and no uncovered mutant, so there is nothing to explain.** The 152 ignored mutants (22, 77, 46 and
+7 per file in table order) sit outside what `Standard` mutates and the 35 compile errors (0, 15, 7 and 13) are
+mutants a loop header, initialiser or `switch` arm cannot be built from; neither takes part in the score. The run
+took **1 hour 5 minutes 40 seconds** for the 1.091 detected mutants. The per-test coverage capture reported a
+`MtpRunner` timeout per project as Dubious, yet completed and the run finished; the warning is stated here so a
+later reader does not mistake it for a killed run.
+
+That the score is 100% is the fixture comparison's doing for the fourth time. `JpxSamplesTests` holds the seven
+reversible fixtures — the four original ones and the three wavelet decompositions, one of them 19 × 13 so the
+lifting sees odd and even line lengths — against the pixels Pillow/OpenJPEG decodes from them byte for byte, and
+`PdfContentReaderTests` (the `Jpx` partial) takes the grayscale and tiled wavelet fixtures through
+`PdfImageInfo`. `JpxWaveletTests` pins the even-origin, odd-origin and single-sample lines. The `ImagePixels` line
+is pinned by the gray wavelet fixture itself: its stored codestream is 247 bytes and the image is 19 × 13 = 247
+samples, so treating the compressed bytes as raw samples fails the integration test exactly when the exclusion is
+removed. A change to a lifting coefficient, the parity, the band offset, an exponent index, the orientation or the
+packet order therefore changes a decoded sample a test asserts rather than a line that merely runs.
+

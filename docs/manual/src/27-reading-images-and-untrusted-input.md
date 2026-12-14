@@ -30,7 +30,7 @@ Which filters reach pixels:
 | `RunLengthDecode` | PackBits runs, stopping at the end-of-data byte or the end of the stream | as the samples state |
 | `CCITTFaxDecode` | Group 3 (one- and two-dimensional) and Group 4 bilevel fax; `K`, `Columns`, `Rows`, `BlackIs1`, `EncodedByteAlign` and `EndOfLine` are honoured | `Gray8` |
 | `DCTDecode` | baseline and extended sequential, and progressive JPEG; a subsampled component is upsampled with libjpeg's 3:1 fancy filter | `Gray8`, `Rgb24` (YCbCr converted), `Cmyk32` (Adobe YCCK) |
-| `JPXDecode`, `JPX` | the reversible 5/3 codestream: the JP2 container or the main header, the tile-parts, the packets and the tier-1 bit planes below them | `Gray8`, `Rgb24`, `Cmyk32` (see below for the forms this edition does not reconstruct) |
+| `JPXDecode`, `JPX` | the reversible 5/3 codestream, with or without a wavelet decomposition: the JP2 container or the main header, the tile-parts, the packets, the tier-1 bit planes below them and the inverse 5/3 lifting over every decomposition level | `Gray8`, `Rgb24`, `Cmyk32` (see below for the forms this edition does not reconstruct) |
 | `JBIG2Decode`, `JBIG2` | a page coded as one generic region covering it — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction; a symbol dictionary, a text region, a generic refinement, or typical prediction over non-standard adaptive template pixels for template 0 is named by `ImageFilterVariantUnsupported` | `Gray8` for the generic region |
 
 An image behind a filter the reader does not decode is not an error. `Data` still carries the stored
@@ -42,16 +42,17 @@ bytes rather than folding the two together.
 
 A JPEG 2000 payload is reconstructed, not merely framed. The reader walks the JP2 boxes (`jP  `, `ftyp`,
 `jp2h`/`ihdr`, `jp2c`) or a bare codestream's main header up to `SOT`, then decodes the tile-parts, the packets
-and the code-blocks below them, and level-shifts the result: the samples come back as `Gray8`, `Rgb24` or
-`Cmyk32`, exactly as a PNG or a JPEG's pixels do. The codestream itself stays in `Data`, so a caller that wants
-the JPEG 2000 file still has it — the same contract `DCTDecode` keeps with the JPEG.
+and the code-blocks below them, applies the inverse 5/3 lifting over every decomposition level the `COD` marker
+states, and level-shifts the result: the samples come back as `Gray8`, `Rgb24` or `Cmyk32`, exactly as a PNG or a
+JPEG's pixels do. The codestream itself stays in `Data`, so a caller that wants the JPEG 2000 file still has it —
+the same contract `DCTDecode` keeps with the JPEG.
 
 The subset this edition reconstructs is deliberately narrow, and the record says which answer a payload gets:
 
 | The codestream | The answer |
 | --- | --- |
-| reversible 5/3, one resolution, one precinct per band, LRCP progression, the default code-block style, no component transform, unit subsampling, one tile-part per tile, one, three or four components | pixels, in the format the component count states |
-| outside that subset — a wavelet decomposition, precincts, another progression order, a code-block style beyond the default, a component transform, subsampled components, a second tile-part for one tile | `IsDecodable` false, no pixels, and `ImageFilterVariantUnsupported`, whose remark names the form |
+| reversible 5/3 (with any decomposition level), one precinct per band, LRCP progression, the default code-block style, no component transform, unit subsampling, one tile-part per tile, one, three or four components | pixels, in the format the component count states |
+| outside that subset — a lossy (9/7) codestream, inverse quantization, a component transform, precincts, another progression order, a code-block style beyond the default, subsampled components, a second tile-part for one tile | `IsDecodable` false, no pixels, and `ImageFilterVariantUnsupported`, whose remark names the form |
 | identifies itself as JPEG 2000 and cannot be read — no tile data, a broken packet, a stream cut short | `IsDecodable` false, no pixels, and `ImageDataUnreadable`: this is damage |
 | not recognisably JPEG 2000 at all | the older, safer answer: an unsupported filter |
 
@@ -61,8 +62,8 @@ of this filter", and each is a `PdfWarningKind` rather than a sentence to match 
 
 The decoder is written here, against ISO/IEC 15444-1 Annexes B.10, C and D, with no package and no native
 library, and it is held to an independent one: reversible codestreams must decode bit-exactly against
-OpenJPEG's own `opj_decompress`, which `docs/validation.md` check 13 repeats on every push. The wavelet lifting
-steps, inverse quantization and the irreversible 9/7 path are the next slice;
+OpenJPEG's own `opj_decompress`, which `docs/validation.md` check 13 repeats on every push. The inverse 5/3
+lifting is ported; inverse quantization, the irreversible 9/7 path and the inverse RCT/ICT are the next slice;
 [`docs/adr/0005-image-filter-decoders.md`](../../adr/0005-image-filter-decoders.md) records the acceptance they
 will be judged by, and `docs/parity.md` row 14 states where the row stands.
 

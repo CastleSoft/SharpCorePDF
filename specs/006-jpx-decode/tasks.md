@@ -7,9 +7,9 @@ change. Phase A's tests are runnable here; Phase B's comparison runs against the
 pixels Pillow's OpenJPEG decode produced for them, because `opj_decompress` is not installed in this
 environment.
 
-**Split**: Phase A (framing and recognition) is delivered. Phase B's entropy layers (tier-1 and tier-2) are
-delivered and pinned bit-exactly; its wavelet, its inverse quantization and its routing into the reader are
-still open — a task is checked only when its evidence exists.
+**Split**: Phase A (framing and recognition) is delivered. Phase B's entropy layers (tier-1 and tier-2) and its
+reversible 5/3 inverse lifting are delivered and pinned bit-exactly; inverse quantization, the 9/7 path, the
+inverse RCT/ICT and the variants T013b names are still open — a task is checked only when its evidence exists.
 
 ## Phase A — framing and recognition (delivered)
 
@@ -71,8 +71,16 @@ still open — a task is checked only when its evidence exists.
   (`DecompositionLevels > 0`), precinct subdivision, a progression order other than LRCP, a code-block style other
   than the default (bypass, reset, termination, vertical-causal, segmentation symbol), more than one tile-part per
   tile, and a non-unit subsampling or tile origin.
-- [ ] **T014** same file — inverse quantization and inverse 5/3 lifting (port `dwt.c`); bit-exact against the
-  reference on the reversible fixtures.
+- [x] **T014** `JpxWavelet.cs` — the inverse 5/3 lifting (port of OpenJPEG `dwt.c`'s two-pass
+  `opj_dwt_decode_1_`): interleaving by the resolution origin's parity, the update and prediction steps with
+  repeated edge samples, run over every level per tile component. `JpxCodestream` reads every `QCD` sub-band
+  exponent, `JpxSamples` builds the per-resolution HL/LH/HH bands with their own bit-planes and orientation and
+  walks LRCP across resolutions and components. Pinned by three new fixtures (`jpx-gray-wavelet.jp2` 19 × 13 at
+  two levels, `jpx-rgb-wavelet.jp2` 16 × 16 at two levels, `jpx-rgb-tiled-wavelet.jp2` in 8 × 8 tiles), all
+  bit-exact against the committed Pillow/OpenJPEG pixels, by `PdfContentReaderTests` through the read model, by
+  `JpxWaveletTests` for even/odd origins and a single sample, and by `validate-jpx.py` naming all eight fixtures.
+  `ImagePixels.Of` no longer treats a `JPXDecode` payload as raw samples when its length equals the pixel count.
+  A `COD`/`QCD` exponent-count mismatch and `COC`/`QCC`/`RGN`/`POC` overrides are refused as variants.
 - [ ] **T015** same file — inverse 9/7 lifting (port `dwt.c`); within two levels against the reference on the
   irreversible fixtures.
 - [ ] **T016** same file — inverse RCT/ICT when `COD` states a component transform.

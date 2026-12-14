@@ -59,8 +59,15 @@ internal readonly record struct JpxImageInfo(
 /// <param name="ComponentTransform">Whether a multiple-component transform is stated.</param>
 /// <param name="QuantizationStyle">The quantization style <c>QCD</c> states, or <c>-1</c> when it states none.</param>
 /// <param name="GuardBits">The number of guard bits <c>QCD</c> states.</param>
-/// <param name="Exponent">The first sub-band's exponent, which is the LL band's when there is no wavelet.</param>
+/// <param name="SubBandExponents">
+/// The exponent <c>QCD</c> states for each sub-band, in the marker's order: the LL band once, then HL, LH and HH
+/// for each resolution above it. Empty for a quantization style whose exponents are not read yet.
+/// </param>
 /// <param name="IsJp2Container">Whether the codestream arrived inside a JP2 <c>jp2c</c> box.</param>
+/// <param name="HasComponentOverrides">
+/// Whether the main header carried a <c>COC</c>, <c>QCC</c>, <c>RGN</c> or <c>POC</c> marker that overrides one
+/// component's coding, quantization, region or progression; this build reads the shared <c>COD</c> and <c>QCD</c>.
+/// </param>
 internal sealed record JpxLayout(
     int CodestreamOffset,
     int CodestreamLength,
@@ -85,8 +92,9 @@ internal sealed record JpxLayout(
     bool ComponentTransform,
     int QuantizationStyle,
     int GuardBits,
-    int Exponent,
-    bool IsJp2Container);
+    int[] SubBandExponents,
+    bool IsJp2Container,
+    bool HasComponentOverrides);
 
 /// <summary>One component's precision and subsampling, as <c>SIZ</c> states them.</summary>
 /// <param name="Precision">The sample precision in bits.</param>
@@ -119,7 +127,11 @@ internal static class JpxCodestream
     private const ushort SocMarker = 0xFF4F;
     private const byte SizMarker = 0x51;
     private const byte CodMarker = 0x52;
+    private const byte CocMarker = 0x53;
     private const byte QcdMarker = 0x5C;
+    private const byte QccMarker = 0x5D;
+    private const byte RgnMarker = 0x5E;
+    private const byte PocMarker = 0x5F;
     private const byte SotMarker = 0x90;
     private const byte SodMarker = 0x93;
     private const byte EocMarker = 0xD9;
@@ -317,6 +329,7 @@ internal static class JpxCodestream
         var sawSiz = false;
         var sawCod = false;
         var sawQcd = false;
+        var hasComponentOverrides = false;
         var tilePartOffset = -1;
         var position = 2;
 
@@ -338,10 +351,10 @@ internal static class JpxCodestream
                     return false;
                 case SotMarker:
                     tilePartOffset = position;
-                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, out layout);
+                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, hasComponentOverrides, out layout);
                 case SodMarker:
                 case EocMarker:
-                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, out layout);
+                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, hasComponentOverrides, out layout);
                 case TemMarker:
                 case >= 0xD0 and <= 0xD7:
                     position += 2;
@@ -389,6 +402,12 @@ internal static class JpxCodestream
 
                 sawQcd = true;
             }
+            else if (marker is CocMarker or QccMarker or RgnMarker or PocMarker)
+            {
+                // The marker's segment is skipped here; its effect is per-component or per-order, which the
+                // sample decoder refuses rather than silently ignoring.
+                hasComponentOverrides = true;
+            }
 
             position += 2 + segmentLength;
         }
@@ -405,6 +424,7 @@ internal static class JpxCodestream
     /// <param name="length">The codestream's length in bytes.</param>
     /// <param name="tilePartOffset">Where the first tile-part's <c>SOT</c> sits, or <c>-1</c> when none was read.</param>
     /// <param name="isJp2">Whether the codestream came from a JP2 container.</param>
+    /// <param name="hasComponentOverrides">Whether a per-component or per-order marker was present.</param>
     /// <param name="layout">The layout.</param>
     /// <returns><see langword="true"/>, because the markers were already validated.</returns>
     private static bool Build(
@@ -416,6 +436,7 @@ internal static class JpxCodestream
         int length,
         int tilePartOffset,
         bool isJp2,
+        bool hasComponentOverrides,
         [NotNullWhen(true)] out JpxLayout? layout)
     {
         layout = new JpxLayout(
@@ -442,8 +463,9 @@ internal static class JpxCodestream
             cod.ComponentTransform,
             hasQuantization ? qcd.Style : -1,
             qcd.GuardBits,
-            qcd.Exponent,
-            isJp2);
+            hasQuantization ? qcd.Exponents : [],
+            isJp2,
+            hasComponentOverrides);
 
         return true;
     }
@@ -566,10 +588,10 @@ internal static class JpxCodestream
         return true;
     }
 
-    /// <summary>Reads the quantization style and the LL band's exponent a <c>QCD</c> segment states.</summary>
+    /// <summary>Reads the quantization style and the sub-band exponents a <c>QCD</c> segment states.</summary>
     /// <param name="segment">The segment's payload, after its length field.</param>
     /// <param name="qcd">The quantization, when the segment is well formed.</param>
-    /// <returns><see langword="true"/> when the segment states at least one exponent.</returns>
+    /// <returns><see langword="true"/> when the segment states a defined style.</returns>
     private static bool TryReadQcd(ReadOnlySpan<byte> segment, out QcdFields qcd)
     {
         qcd = default;
@@ -582,8 +604,20 @@ internal static class JpxCodestream
         // A guarded, no-quantization segment states one byte for every sub-band: the exponent in the top
         // five bits and a zero mantissa below them.
         var style = segment[0] & 0x1F;
+        var guardBits = (segment[0] >> 5) & 0x07;
+        int[] exponents = [];
 
-        qcd = new QcdFields(style, (segment[0] >> 5) & 0x07, style == 0 ? segment[1] >> 3 : 0);
+        if (style == 0)
+        {
+            exponents = new int[segment.Length - 1];
+
+            for (var index = 0; index < exponents.Length; index++)
+            {
+                exponents[index] = segment[index + 1] >> 3;
+            }
+        }
+
+        qcd = new QcdFields(style, guardBits, exponents);
         return true;
     }
 
@@ -654,6 +688,6 @@ internal static class JpxCodestream
     /// <summary>The fields a <c>QCD</c> segment carries that this type answers with.</summary>
     /// <param name="Style">The quantization style: <c>0</c> states no quantization at all.</param>
     /// <param name="GuardBits">The number of guard bits.</param>
-    /// <param name="Exponent">The first sub-band's exponent.</param>
-    private readonly record struct QcdFields(int Style, int GuardBits, int Exponent);
+    /// <param name="Exponents">The exponent of each sub-band, in the marker's order.</param>
+    private readonly record struct QcdFields(int Style, int GuardBits, int[] Exponents);
 }

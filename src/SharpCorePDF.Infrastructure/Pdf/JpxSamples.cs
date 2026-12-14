@@ -29,10 +29,11 @@ internal enum JpxSampleOutcome
     TooLarge,
 
     /// <summary>
-    /// The payload is JPEG 2000, and its codestream states a form this build does not reconstruct: a wavelet
-    /// decomposition, precinct subdivision, a progression order other than LRCP, a code-block style beyond
-    /// the default, a component transform, subsampled components, a second tile-part for one tile, or a
-    /// component count other than one, three or four. It is not damaged; it is outside the ported subset.
+    /// The payload is JPEG 2000, and its codestream states a form this build does not reconstruct: a lossy
+    /// quantization or 9/7 wavelet, precinct subdivision, a progression order other than LRCP, a code-block
+    /// style beyond the default, a component transform, subsampled components, a second tile-part for one
+    /// tile, per-component overrides, or a component count other than one, three or four. It is not damaged;
+    /// it is outside the ported subset.
     /// </summary>
     Variant,
 
@@ -44,21 +45,24 @@ internal enum JpxSampleOutcome
 
 /// <summary>
 /// Reconstructs the samples of a JPEG 2000 payload: the tile-parts, the packets and the code-blocks below them,
-/// decoded by <see cref="JpxTier1"/> and level-shifted into each component's sample range.
+/// decoded by <see cref="JpxTier1"/>, lifted by <see cref="JpxWavelet"/> and level-shifted into each component's
+/// sample range.
 /// </summary>
 /// <remarks>
 /// <para>
 /// This is the slice <see cref="JpxCodestream"/> leaves for later, and it states its own boundary rather than
-/// guessing outside it. What it reads is a codestream with a single resolution (so no wavelet), the default
-/// code-block style, the reversible transform, no precinct subdivision, one tile-part per tile, the LRCP
-/// progression order and no multiple-component transform. Anything else — including a lossy codestream, where
-/// inverse quantization and the 9/7 wavelet are still missing — is refused with <see langword="false"/>, so the
-/// caller keeps reporting the filter as undecoded rather than as pixels.
+/// guessing outside it. What it reads is a reversible codestream with the default code-block style, no precinct
+/// subdivision, one tile-part per tile, the LRCP progression order, no multiple-component transform and unit
+/// subsampling. The inverse 5/3 wavelet is applied for every decomposition level the <c>COD</c> marker states.
+/// Anything else — including a lossy codestream, where inverse quantization and the 9/7 wavelet are still
+/// missing, and a component transform, where the inverse RCT/ICT is — is refused with <see langword="false"/>,
+/// so the caller keeps reporting the pipeline as undecoded rather than as pixels.
 /// </para>
 /// <para>
 /// The tier-1 values arrive in the doubled domain the coder reconstructs in, and are halved as they are copied
-/// into the component, which is what the reference decoder does for the reversible transform. The level shift
-/// follows that copy, and clamps to the range the component's precision and sign allow.
+/// into the tile hierarchy, which is what the reference decoder does for the reversible transform. The inverse
+/// wavelet runs over the tile component, then the samples are copied to their place, level-shifted, and clamped
+/// to the range the component's precision and sign allow.
 /// </para>
 /// </remarks>
 internal static class JpxSamples
@@ -158,20 +162,39 @@ internal static class JpxSamples
     private static bool Supports(JpxLayout layout)
     {
         if (!layout.Reversible
-            || layout.DecompositionLevels != 0
+            || layout.DecompositionLevels is < 0 or > 30
             || layout.CodingStyle != 0
             || layout.ProgressionOrder != 0
             || layout.CodeBlockStyle != 0
             || layout.QuantizationStyle != 0
             || layout.ComponentTransform
+            || layout.HasComponentOverrides
             || layout.Layers < 1
             || layout.TilePartOffset < 0
-            || layout.Exponent < 1
             || layout.CodeBlockWidthExponent is < 0 or > 8
             || layout.CodeBlockHeightExponent is < 0 or > 8
-            || layout.Components.Length is not (1 or 3 or 4))
+            || layout.Components.Length is not (1 or 3 or 4)
+            || layout.SubBandExponents.Length != 1 + (3 * layout.DecompositionLevels))
         {
             return false;
+        }
+
+        // The packet walk reads one default precinct of 2^15 samples per resolution; a tile wider or taller
+        // than that would carry more than one.
+        if (Math.Min(layout.TileWidth, layout.Width) > (1 << 15)
+            || Math.Min(layout.TileHeight, layout.Height) > (1 << 15))
+        {
+            return false;
+        }
+
+        foreach (var exponent in layout.SubBandExponents)
+        {
+            var bitPlanes = exponent + layout.GuardBits - 1;
+
+            if (exponent < 1 || bitPlanes is < 1 or > 30)
+            {
+                return false;
+            }
         }
 
         // One sample per pixel per component is what the read model can interleave; a subsampled component
@@ -368,9 +391,7 @@ internal static class JpxSamples
         var tileTop = Math.Max(layout.TileOriginY + ((long)tileY * layout.TileHeight), layout.OriginY);
         var tileBottom = Math.Min(layout.TileOriginY + ((long)(tileY + 1) * layout.TileHeight), imageBottom);
 
-        var states = new BandState?[planes.Length];
-        var blockWidth = 1 << (layout.CodeBlockWidthExponent + 2);
-        var blockHeight = 1 << (layout.CodeBlockHeightExponent + 2);
+        var tiles = new TileComponent?[planes.Length];
 
         for (var index = 0; index < planes.Length; index++)
         {
@@ -387,22 +408,29 @@ internal static class JpxSamples
                 continue;
             }
 
-            var across = CeilDiv(width, blockWidth);
-            var down = CeilDiv(height, blockHeight);
+            if ((long)width * height > MaximumSamples)
+            {
+                return false;
+            }
 
-            states[index] = new BandState(x0, y0, width, height, blockWidth, blockHeight, across, down);
+            tiles[index] = BuildTileComponent(layout, x0, y0, x1, y1);
         }
 
-        var bitPlanes = layout.Exponent + layout.GuardBits - 1;
         var position = 0;
 
         for (var layer = 0; layer < layout.Layers; layer++)
         {
-            for (var index = 0; index < states.Length; index++)
+            // LRCP: layer, resolution, component, position. With one precinct per band the position is fixed,
+            // so every resolution of every component carries exactly one packet in this order.
+            for (var resolutionIndex = 0; resolutionIndex <= layout.DecompositionLevels; resolutionIndex++)
             {
-                if (states[index] is { } state && !ReadPacket(data, ref position, state, bitPlanes, layer))
+                for (var index = 0; index < tiles.Length; index++)
                 {
-                    return false;
+                    if (tiles[index] is { } tile
+                        && !ReadPacket(data, ref position, tile.Resolutions[resolutionIndex], layer))
+                    {
+                        return false;
+                    }
                 }
             }
         }
@@ -412,9 +440,9 @@ internal static class JpxSamples
             return false;
         }
 
-        for (var index = 0; index < states.Length; index++)
+        for (var index = 0; index < tiles.Length; index++)
         {
-            if (states[index] is { } state && !WriteSamples(state, bounds[index], planes[index]))
+            if (tiles[index] is { } tile && !WriteTile(tile, bounds[index], planes[index]))
             {
                 return false;
             }
@@ -423,18 +451,179 @@ internal static class JpxSamples
         return true;
     }
 
+    /// <summary>Builds one tile component's resolution and band states and its full-resolution buffer.</summary>
+    /// <param name="layout">The main header's layout.</param>
+    /// <param name="x0">The tile component's horizontal origin.</param>
+    /// <param name="y0">The tile component's vertical origin.</param>
+    /// <param name="x1">The tile component's horizontal end.</param>
+    /// <param name="y1">The tile component's vertical end.</param>
+    /// <returns>The tile component, with every band's code-block grid and tag trees ready to read.</returns>
+    private static TileComponent BuildTileComponent(JpxLayout layout, int x0, int y0, int x1, int y1)
+    {
+        var levels = layout.DecompositionLevels;
+        var blockWidth = 1 << (layout.CodeBlockWidthExponent + 2);
+        var blockHeight = 1 << (layout.CodeBlockHeightExponent + 2);
+        var resolutions = new ResolutionState[levels + 1];
+
+        for (var resolution = 0; resolution <= levels; resolution++)
+        {
+            var levelNo = levels - resolution;
+            var bands = new List<BandState>(3);
+
+            if (resolution == 0)
+            {
+                AddBand(bands, BuildBand(
+                    layout,
+                    CeilDivPow2(x0, levelNo), CeilDivPow2(y0, levelNo),
+                    CeilDivPow2(x1, levelNo), CeilDivPow2(y1, levelNo),
+                    0, 0, 0, 0, blockWidth, blockHeight));
+            }
+            else
+            {
+                var previousX0 = CeilDivPow2(x0, levelNo + 1);
+                var previousY0 = CeilDivPow2(y0, levelNo + 1);
+                var previousWidth = CeilDivPow2(x1, levelNo + 1) - previousX0;
+                var previousHeight = CeilDivPow2(y1, levelNo + 1) - previousY0;
+                var shift = 1L << levelNo;
+                var exponentBase = 1 + (3 * (resolution - 1));
+
+                // HL: horizontal high, vertical low — to the right of the previous resolution.
+                AddBand(bands, BuildBand(
+                    layout,
+                    CeilDivPow2(x0 - shift, levelNo + 1), previousY0,
+                    CeilDivPow2(x1 - shift, levelNo + 1), CeilDivPow2(y1, levelNo + 1),
+                    previousWidth, 0, exponentBase, 1, blockWidth, blockHeight));
+
+                // LH: horizontal low, vertical high — below the previous resolution.
+                AddBand(bands, BuildBand(
+                    layout,
+                    previousX0, CeilDivPow2(y0 - shift, levelNo + 1),
+                    CeilDivPow2(x1, levelNo + 1), CeilDivPow2(y1 - shift, levelNo + 1),
+                    0, previousHeight, exponentBase + 1, 2, blockWidth, blockHeight));
+
+                // HH: high in both directions — the bottom-right corner.
+                AddBand(bands, BuildBand(
+                    layout,
+                    CeilDivPow2(x0 - shift, levelNo + 1), CeilDivPow2(y0 - shift, levelNo + 1),
+                    CeilDivPow2(x1 - shift, levelNo + 1), CeilDivPow2(y1 - shift, levelNo + 1),
+                    previousWidth, previousHeight, exponentBase + 2, 3, blockWidth, blockHeight));
+            }
+
+            resolutions[resolution] = new ResolutionState([.. bands]);
+        }
+
+        return new TileComponent(x0, y0, x1 - x0, y1 - y0, levels, resolutions);
+    }
+
+    /// <summary>Adds a band when it covers at least one coefficient, which a degenerate tile may not.</summary>
+    /// <param name="bands">The resolution's list of bands.</param>
+    /// <param name="band">The band, or <see langword="null"/> when it is empty.</param>
+    private static void AddBand(List<BandState> bands, BandState? band)
+    {
+        if (band is not null)
+        {
+            bands.Add(band);
+        }
+    }
+
+    /// <summary>Builds one band's code-block grid and its tag trees.</summary>
+    /// <param name="layout">The main header's layout.</param>
+    /// <param name="x0">The band's horizontal origin.</param>
+    /// <param name="y0">The band's vertical origin.</param>
+    /// <param name="x1">The band's horizontal end.</param>
+    /// <param name="y1">The band's vertical end.</param>
+    /// <param name="bufferX">Where the band starts horizontally in the tile component's buffer.</param>
+    /// <param name="bufferY">Where the band starts vertically in the tile component's buffer.</param>
+    /// <param name="exponentIndex">The band's index in the <c>QCD</c> exponent list.</param>
+    /// <param name="orientation">The sub-band orientation: <c>0</c> LL, <c>1</c> HL, <c>2</c> LH, <c>3</c> HH.</param>
+    /// <param name="blockWidth">The code-block width.</param>
+    /// <param name="blockHeight">The code-block height.</param>
+    /// <returns>The band, or <see langword="null"/> when it is empty.</returns>
+    private static BandState? BuildBand(
+        JpxLayout layout,
+        int x0,
+        int y0,
+        int x1,
+        int y1,
+        int bufferX,
+        int bufferY,
+        int exponentIndex,
+        int orientation,
+        int blockWidth,
+        int blockHeight)
+    {
+        var width = x1 - x0;
+        var height = y1 - y0;
+
+        if (width <= 0 || height <= 0)
+        {
+            return null;
+        }
+
+        var gridX0 = (x0 / blockWidth) * blockWidth;
+        var gridY0 = (y0 / blockHeight) * blockHeight;
+        var gridX1 = ((x1 + blockWidth - 1) / blockWidth) * blockWidth;
+        var gridY1 = ((y1 + blockHeight - 1) / blockHeight) * blockHeight;
+        var across = (gridX1 - gridX0) / blockWidth;
+        var down = (gridY1 - gridY0) / blockHeight;
+        var bitPlanes = layout.SubBandExponents[exponentIndex] + layout.GuardBits - 1;
+
+        return new BandState(
+            x0, y0, width, height,
+            gridX0, gridY0, blockWidth, blockHeight, across, down,
+            bufferX, bufferY, bitPlanes, orientation);
+    }
+
+    /// <summary>Decodes every band of a tile component, lifts it, and copies it into the component's plane.</summary>
+    /// <param name="tile">The tile component to finish.</param>
+    /// <param name="bounds">The component's plane origin and size in the image.</param>
+    /// <param name="plane">The component's sample buffer.</param>
+    /// <returns><see langword="true"/> when every band decoded and the result fits the plane.</returns>
+    private static bool WriteTile(TileComponent tile, in PlaneBounds bounds, JpxPlane plane)
+    {
+        if (tile.Resolutions.Any(resolution => resolution.Bands.Any(band => !WriteSamples(band, tile))))
+        {
+            return false;
+        }
+
+        if (!JpxWavelet.Inverse53(tile.Samples, tile.Width, tile.Height, tile.Levels, tile.X0, tile.Y0))
+        {
+            return false;
+        }
+
+        var left = tile.X0 - bounds.X0;
+        var top = tile.Y0 - bounds.Y0;
+
+        if (left < 0 || top < 0 || left + tile.Width > plane.Width || top + tile.Height > plane.Height)
+        {
+            return false;
+        }
+
+        for (var row = 0; row < tile.Height; row++)
+        {
+            Array.Copy(tile.Samples, row * tile.Width, plane.Samples, ((top + row) * plane.Width) + left, tile.Width);
+        }
+
+        return true;
+    }
+
+    /// <summary>Divides by a power of two, rounding towards positive infinity.</summary>
+    /// <param name="value">The value to divide.</param>
+    /// <param name="power">The exponent of the divisor, at most 30.</param>
+    /// <returns>The ceiling of the quotient.</returns>
+    private static int CeilDivPow2(long value, int power) =>
+        (int)((value + (1L << power) - 1) >> power);
+
     /// <summary>Reads one packet's header and the code-block data that follows it.</summary>
     /// <param name="data">The tile-part's bytes.</param>
     /// <param name="position">How far the previous packet reached; advanced over this one.</param>
-    /// <param name="state">The band whose precinct the packet covers.</param>
-    /// <param name="bitPlanes">The number of bit-planes the quantization states for the band.</param>
+    /// <param name="resolution">The resolution whose precinct the packet covers, with its bands in marker order.</param>
     /// <param name="layer">The quality layer being read.</param>
     /// <returns><see langword="true"/> when the packet was read and its data sits inside the tile-part.</returns>
     private static bool ReadPacket(
         ReadOnlySpan<byte> data,
         ref int position,
-        BandState state,
-        int bitPlanes,
+        ResolutionState resolution,
         int layer)
     {
         var reader = new JpxBitReader(data.Slice(position));
@@ -446,55 +635,63 @@ internal static class JpxSamples
             return !reader.EndOfData;
         }
 
-        var blocks = state.Blocks;
-        var allocations = new PacketAllocation[blocks.Length];
+        var bands = resolution.Bands;
+        var allocations = new PacketAllocation[bands.Length][];
 
-        for (var leaf = 0; leaf < blocks.Length; leaf++)
+        for (var bandIndex = 0; bandIndex < bands.Length; bandIndex++)
         {
-            var block = blocks[leaf];
+            var state = bands[bandIndex];
+            var blocks = state.Blocks;
+            var bandAllocations = new PacketAllocation[blocks.Length];
+            allocations[bandIndex] = bandAllocations;
 
-            var included = block.Passes == 0
-                ? state.Inclusion.Decode(ref reader, leaf, layer + 1)
-                : reader.ReadBit() != 0;
-
-            if (!included)
+            for (var leaf = 0; leaf < blocks.Length; leaf++)
             {
-                continue;
-            }
+                var block = blocks[leaf];
 
-            if (block.Passes == 0)
-            {
-                var missing = 0;
+                var included = block.Passes == 0
+                    ? state.Inclusion.Decode(ref reader, leaf, layer + 1)
+                    : reader.ReadBit() != 0;
 
-                while (!state.ZeroPlanes.Decode(ref reader, leaf, missing))
+                if (!included)
                 {
-                    missing++;
-
-                    if (missing > bitPlanes)
-                    {
-                        return false;
-                    }
+                    continue;
                 }
 
-                block.BitPlanes = bitPlanes - missing + 1;
-                block.LengthBits = 3;
+                if (block.Passes == 0)
+                {
+                    var missing = 0;
+
+                    while (!state.ZeroPlanes.Decode(ref reader, leaf, missing))
+                    {
+                        missing++;
+
+                        if (missing > state.BitPlanes)
+                        {
+                            return false;
+                        }
+                    }
+
+                    block.BitPlanes = state.BitPlanes - missing + 1;
+                    block.LengthBits = 3;
+                }
+
+                var passes = ReadPassCount(ref reader);
+
+                if (passes > PassesPerSegment - block.Passes)
+                {
+                    return false;
+                }
+
+                block.LengthBits += ReadCommaCode(ref reader);
+
+                if (block.LengthBits > 32)
+                {
+                    return false;
+                }
+
+                bandAllocations[leaf] = new PacketAllocation(passes, reader.Read(block.LengthBits + FloorLog2(passes)));
             }
-
-            var passes = ReadPassCount(ref reader);
-
-            if (passes > PassesPerSegment - block.Passes)
-            {
-                return false;
-            }
-
-            block.LengthBits += ReadCommaCode(ref reader);
-
-            if (block.LengthBits > 32)
-            {
-                return false;
-            }
-
-            allocations[leaf] = new PacketAllocation(passes, reader.Read(block.LengthBits + FloorLog2(passes)));
         }
 
         var body = position + reader.Align();
@@ -504,75 +701,96 @@ internal static class JpxSamples
             return false;
         }
 
-        for (var leaf = 0; leaf < blocks.Length; leaf++)
+        for (var bandIndex = 0; bandIndex < bands.Length; bandIndex++)
         {
-            var allocation = allocations[leaf];
+            var state = bands[bandIndex];
+            var bandAllocations = allocations[bandIndex];
 
-            if (allocation.Passes == 0)
+            for (var leaf = 0; leaf < state.Blocks.Length; leaf++)
             {
-                continue;
-            }
+                var allocation = bandAllocations[leaf];
 
-            if (body + allocation.Length > data.Length)
-            {
-                return false;
-            }
+                if (allocation.Passes == 0)
+                {
+                    continue;
+                }
 
-            blocks[leaf].Append(data.Slice(body, allocation.Length));
-            blocks[leaf].Passes += allocation.Passes;
-            body += allocation.Length;
+                if (body + allocation.Length > data.Length)
+                {
+                    return false;
+                }
+
+                state.Blocks[leaf].Append(data.Slice(body, allocation.Length));
+                state.Blocks[leaf].Passes += allocation.Passes;
+                body += allocation.Length;
+            }
         }
 
         position = body;
         return true;
     }
 
-    /// <summary>Decodes every code-block of one band and copies its samples into the component's plane.</summary>
+    /// <summary>Decodes every code-block of one band and copies its samples into the tile component's buffer.</summary>
     /// <param name="state">The band to decode.</param>
-    /// <param name="bounds">The component's plane origin in the image.</param>
-    /// <param name="plane">The component's sample buffer.</param>
+    /// <param name="tile">The tile component whose buffer receives the coefficients.</param>
     /// <returns><see langword="true"/> when every included code-block could be decoded.</returns>
-    private static bool WriteSamples(BandState state, in PlaneBounds bounds, JpxPlane plane)
+    private static bool WriteSamples(BandState state, TileComponent tile)
     {
-        var across = state.BlocksAcross;
-        var down = state.Blocks.Length / across;
-
-        for (var row = 0; row < down; row++)
+        for (var row = 0; row < state.BlocksDown; row++)
         {
-            for (var column = 0; column < across; column++)
+            for (var column = 0; column < state.BlocksAcross; column++)
             {
-                var block = state.Blocks[(row * across) + column];
+                var block = state.Blocks[(row * state.BlocksAcross) + column];
 
                 if (block.Passes == 0)
                 {
                     continue;
                 }
 
-                var width = Math.Min(state.BlockWidth, state.Width - (column * state.BlockWidth));
-                var height = Math.Min(state.BlockHeight, state.Height - (row * state.BlockHeight));
+                var cellLeft = state.GridX0 + (column * state.BlockWidth);
+                var cellTop = state.GridY0 + (row * state.BlockHeight);
+                var left = Math.Max(cellLeft, state.X0);
+                var top = Math.Max(cellTop, state.Y0);
+                var width = Math.Min(cellLeft + state.BlockWidth, state.X0 + state.Width) - left;
+                var height = Math.Min(cellTop + state.BlockHeight, state.Y0 + state.Height) - top;
 
-                if (!JpxTier1.TryDecode([.. block.Data], width, height, 0, block.BitPlanes, block.Passes, 0, out var coefficients))
+                if (width <= 0 || height <= 0)
+                {
+                    continue;
+                }
+
+                if (!JpxTier1.TryDecode(
+                        [.. block.Data],
+                        width,
+                        height,
+                        state.Orientation,
+                        block.BitPlanes,
+                        block.Passes,
+                        0,
+                        out var coefficients))
                 {
                     return false;
                 }
 
-                var left = state.X0 - bounds.X0 + (column * state.BlockWidth);
-                var top = state.Y0 - bounds.Y0 + (row * state.BlockHeight);
+                var targetLeft = state.BufferX + (left - state.X0);
+                var targetTop = state.BufferY + (top - state.Y0);
 
-                if (left < 0 || top < 0 || left + width > plane.Width || top + height > plane.Height)
+                if (targetLeft < 0 || targetTop < 0
+                    || targetLeft + width > tile.Width
+                    || targetTop + height > tile.Height)
                 {
                     return false;
                 }
 
                 for (var y = 0; y < height; y++)
                 {
-                    var target = ((top + y) * plane.Width) + left;
+                    var target = ((targetTop + y) * tile.Width) + targetLeft;
                     var source = y * width;
 
                     for (var x = 0; x < width; x++)
                     {
                         // The tier-1 values are in the doubled domain; the reversible transform halves them.
-                        plane.Samples[target + x] = coefficients[source + x] / 2;
+                        tile.Samples[target + x] = coefficients[source + x] / 2;
                     }
                 }
             }
@@ -702,6 +920,60 @@ internal static class JpxSamples
         }
     }
 
+    /// <summary>One component's bands inside one tile, with the state its packets share across the layers.</summary>
+    private sealed class TileComponent
+    {
+        /// <summary>Initializes one tile component and its full-resolution coefficient buffer.</summary>
+        /// <param name="x0">The tile component's horizontal origin in component coordinates.</param>
+        /// <param name="y0">The tile component's vertical origin in component coordinates.</param>
+        /// <param name="width">The tile component's full-resolution width.</param>
+        /// <param name="height">The tile component's full-resolution height.</param>
+        /// <param name="levels">The wavelet decomposition levels.</param>
+        /// <param name="resolutions">The resolution states, lowest first.</param>
+        public TileComponent(int x0, int y0, int width, int height, int levels, ResolutionState[] resolutions)
+        {
+            X0 = x0;
+            Y0 = y0;
+            Width = width;
+            Height = height;
+            Levels = levels;
+            Resolutions = resolutions;
+            Samples = new int[width * height];
+        }
+
+        /// <summary>The tile component's horizontal origin in component coordinates.</summary>
+        public int X0 { get; }
+
+        /// <summary>The tile component's vertical origin in component coordinates.</summary>
+        public int Y0 { get; }
+
+        /// <summary>The tile component's full-resolution width.</summary>
+        public int Width { get; }
+
+        /// <summary>The tile component's full-resolution height.</summary>
+        public int Height { get; }
+
+        /// <summary>The wavelet decomposition levels.</summary>
+        public int Levels { get; }
+
+        /// <summary>The resolution states, lowest first.</summary>
+        public ResolutionState[] Resolutions { get; }
+
+        /// <summary>The full-resolution coefficient buffer, row-major.</summary>
+        public int[] Samples { get; }
+    }
+
+    /// <summary>One resolution's bands, in the order the packet header names them.</summary>
+    private sealed class ResolutionState
+    {
+        /// <summary>Initializes one resolution.</summary>
+        /// <param name="bands">The bands of the resolution, empty for a degenerate tile.</param>
+        public ResolutionState(BandState[] bands) => Bands = bands;
+
+        /// <summary>The bands the packet header and body carry.</summary>
+        public BandState[] Bands { get; }
+    }
+
     /// <summary>One component's band inside one tile, with the state its packets share across the layers.</summary>
     private sealed class BandState
     {
@@ -710,27 +982,46 @@ internal static class JpxSamples
         /// <param name="y0">The band's vertical origin in component coordinates.</param>
         /// <param name="width">The band's width in coefficients.</param>
         /// <param name="height">The band's height in coefficients.</param>
+        /// <param name="gridX0">The code-block grid's horizontal origin, aligned to the block width.</param>
+        /// <param name="gridY0">The code-block grid's vertical origin, aligned to the block height.</param>
         /// <param name="blockWidth">The code-block width.</param>
         /// <param name="blockHeight">The code-block height.</param>
         /// <param name="blocksAcross">How many code-blocks the band states across.</param>
         /// <param name="blocksDown">How many code-block rows the band states.</param>
+        /// <param name="bufferX">Where the band starts horizontally in the tile component's buffer.</param>
+        /// <param name="bufferY">Where the band starts vertically in the tile component's buffer.</param>
+        /// <param name="bitPlanes">The number of bit-planes the band's exponent and guard bits state.</param>
+        /// <param name="orientation">The sub-band orientation: <c>0</c> LL, <c>1</c> HL, <c>2</c> LH, <c>3</c> HH.</param>
         public BandState(
             int x0,
             int y0,
             int width,
             int height,
+            int gridX0,
+            int gridY0,
             int blockWidth,
             int blockHeight,
             int blocksAcross,
-            int blocksDown)
+            int blocksDown,
+            int bufferX,
+            int bufferY,
+            int bitPlanes,
+            int orientation)
         {
             X0 = x0;
             Y0 = y0;
             Width = width;
             Height = height;
+            GridX0 = gridX0;
+            GridY0 = gridY0;
             BlockWidth = blockWidth;
             BlockHeight = blockHeight;
             BlocksAcross = blocksAcross;
+            BlocksDown = blocksDown;
+            BufferX = bufferX;
+            BufferY = bufferY;
+            BitPlanes = bitPlanes;
+            Orientation = orientation;
             Inclusion = new JpxTagTree(blocksAcross, blocksDown);
             ZeroPlanes = new JpxTagTree(blocksAcross, blocksDown);
             Blocks = new CodeBlock[blocksAcross * blocksDown];
@@ -753,6 +1044,12 @@ internal static class JpxSamples
         /// <summary>The band's height in coefficients.</summary>
         public int Height { get; }
 
+        /// <summary>The code-block grid's horizontal origin, aligned to the block width.</summary>
+        public int GridX0 { get; }
+
+        /// <summary>The code-block grid's vertical origin, aligned to the block height.</summary>
+        public int GridY0 { get; }
+
         /// <summary>The code-block width.</summary>
         public int BlockWidth { get; }
 
@@ -761,6 +1058,21 @@ internal static class JpxSamples
 
         /// <summary>How many code-blocks the band states across.</summary>
         public int BlocksAcross { get; }
+
+        /// <summary>How many code-block rows the band states.</summary>
+        public int BlocksDown { get; }
+
+        /// <summary>Where the band starts horizontally in the tile component's buffer.</summary>
+        public int BufferX { get; }
+
+        /// <summary>Where the band starts vertically in the tile component's buffer.</summary>
+        public int BufferY { get; }
+
+        /// <summary>The number of bit-planes the band's exponent and guard bits state.</summary>
+        public int BitPlanes { get; }
+
+        /// <summary>The sub-band orientation: <c>0</c> LL, <c>1</c> HL, <c>2</c> LH, <c>3</c> HH.</summary>
+        public int Orientation { get; }
 
         /// <summary>The code-blocks, in the order the packet header names them.</summary>
         public CodeBlock[] Blocks { get; }

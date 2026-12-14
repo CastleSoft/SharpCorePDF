@@ -1,11 +1,11 @@
 # What the test suite covers — inventory and duplication record
 
 This is the per-area inventory the maintenance plan asked for before any test was removed (P9). It
-answers two questions: what the 122 files under `tests/SharpCorePDF.Tests` hold, and whether any of it is
+answers two questions: what the 123 files under `tests/SharpCorePDF.Tests` hold, and whether any of it is
 duplication worth pruning. The second answer is no, and this record says how that was checked, so a later
 pass can be held to the same reading rather than to a feeling.
 
-Recorded: 2026-12-13, `Release`, 1,559 tests executed on each of `net10.0` and `net11.0`.
+Recorded: 2026-12-14, `Release`, 1,570 tests executed on each of `net10.0` and `net11.0`.
 
 ## How the numbers were taken
 
@@ -23,14 +23,14 @@ verdict — the run below shows why that distinction matters.
 
 | Measure | Value |
 | --- | --- |
-| Test files | 122 |
-| Test methods | 1,153 (1,057 `[Fact]`, 96 `[Theory]`) |
-| `[InlineData]` cases | 456 |
+| Test files | 123 |
+| Test methods | 1,162 (1,065 `[Fact]`, 97 `[Theory]`) |
+| `[InlineData]` cases | 459 |
 | Cases fed by `[MemberData]`/`[ClassData]` | 46, from three theories |
-| Executable tests per target framework | 1,559 |
+| Executable tests per target framework | 1,570 |
 | Helper and fixture files with no tests | 9 |
 
-The 1,559 is 1,057 facts + 456 inline cases + 46 member-data cases. The same count runs on `net10.0` and
+The 1,570 is 1,065 facts + 459 inline cases + 46 member-data cases. The same count runs on `net10.0` and
 `net11.0`. The nine helper files — `PdfContentFixtures`, `SigningFixtures`, `TestAssets`, `PdfBuilder`,
 `TestPng`, `TestGif`, `TestBmp`, `TestJpeg` and `TestLzw` — hold no tests and are outside the count.
 
@@ -41,7 +41,7 @@ with the most tests:
 
 | Family | Test methods |
 | --- | ---: |
-| `PdfContentReader` | 122 |
+| `PdfContentReader` | 124 |
 | `PdfDocumentBuilder` | 103 |
 | `PdfDocumentEditor` | 75 |
 | `PdfLayoutReader` | 50 |
@@ -57,7 +57,7 @@ with the most tests:
 | `PdfJbig2Filter` | 20 |
 | `PdfImage` | 19 |
 
-The remaining 521 methods are spread over the smaller families — the filters, the parser, encryption and
+The remaining 528 methods are spread over the smaller families — the filters, the parser, encryption and
 signing, the form editor, the metadata and diagnostics surfaces, and the JPX and JBIG2 slices beside
 `PdfJpxFilter` and `PdfJbig2Filter`.
 

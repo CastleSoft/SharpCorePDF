@@ -1,0 +1,218 @@
+namespace SharpCorePDF.Infrastructure.Pdf;
+
+/// <summary>
+/// The inverse discrete wavelet transforms of ISO/IEC 15444-1 Annex F, one resolution level at a time over a
+/// tile component's coefficient buffer.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The reversible 5/3 lifting is a port of OpenJPEG's <c>dwt.c</c> two-pass form (<c>opj_dwt_decode_1_</c>):
+/// the low-pass and high-pass coefficients are interleaved by the parity of the resolution's origin, the
+/// low-pass samples are updated from their high-pass neighbours, and the high-pass samples are predicted from
+/// the updated low-pass ones. Signal boundaries repeat the nearest sample, which is what the macros in the
+/// reference do.
+/// </para>
+/// <para>
+/// The buffer holds one tile component at full resolution, row-major, with the lowest resolution in its top-left
+/// corner. Each higher resolution is laid out as the previous resolution beside the HL band, above the LH band,
+/// and the HH band in the bottom-right corner, which is the layout the tier-1 copy already writes.
+/// </para>
+/// </remarks>
+internal static class JpxWavelet
+{
+    /// <summary>Applies the inverse 5/3 lifting to every resolution level above the lowest.</summary>
+    /// <param name="samples">The tile component's full-resolution buffer, row-major.</param>
+    /// <param name="width">The full-resolution width of the tile component.</param>
+    /// <param name="height">The full-resolution height of the tile component.</param>
+    /// <param name="decompositionLevels">The wavelet decomposition levels <c>COD</c> states.</param>
+    /// <param name="originX">The tile component's horizontal origin in component coordinates.</param>
+    /// <param name="originY">The tile component's vertical origin in component coordinates.</param>
+    /// <returns>
+    /// <see langword="true"/> when every level was transformed, or there was none; <see langword="false"/> when
+    /// the geometry cannot hold the levels the codestream states.
+    /// </returns>
+    public static bool Inverse53(
+        int[] samples,
+        int width,
+        int height,
+        int decompositionLevels,
+        int originX,
+        int originY)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+
+        if (width <= 0 || height <= 0 || decompositionLevels < 0 || samples.Length < (long)width * height)
+        {
+            return false;
+        }
+
+        if (decompositionLevels == 0)
+        {
+            return true;
+        }
+
+        var line = new int[Math.Max(width, height)];
+        var output = new int[Math.Max(width, height)];
+        var work = new int[Math.Max(width, height)];
+        var levels = decompositionLevels + 1;
+        var previousWidth = ResolutionExtent(originX, width, decompositionLevels);
+        var previousHeight = ResolutionExtent(originY, height, decompositionLevels);
+
+        if (previousWidth <= 0 || previousHeight <= 0)
+        {
+            return false;
+        }
+
+        for (var resolution = 1; resolution < levels; resolution++)
+        {
+            var levelNo = decompositionLevels - resolution;
+            var left = CeilDivPow2(originX, levelNo);
+            var top = CeilDivPow2(originY, levelNo);
+            var resolutionWidth = ResolutionExtent(originX, width, levelNo);
+            var resolutionHeight = ResolutionExtent(originY, height, levelNo);
+
+            if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+            {
+                return false;
+            }
+
+            var horizontalCas = left & 1;
+            var horizontalSn = previousWidth;
+            var horizontalDn = resolutionWidth - previousWidth;
+
+            for (var row = 0; row < resolutionHeight; row++)
+            {
+                var span = samples.AsSpan(row * width, resolutionWidth);
+
+                Inverse53Line(span, output, work, horizontalSn, horizontalDn, horizontalCas);
+                output.AsSpan(0, resolutionWidth).CopyTo(span);
+            }
+
+            var verticalCas = top & 1;
+            var verticalSn = previousHeight;
+            var verticalDn = resolutionHeight - previousHeight;
+
+            for (var column = 0; column < resolutionWidth; column++)
+            {
+                for (var row = 0; row < resolutionHeight; row++)
+                {
+                    line[row] = samples[(row * width) + column];
+                }
+
+                Inverse53Line(line, output, work, verticalSn, verticalDn, verticalCas);
+
+                for (var row = 0; row < resolutionHeight; row++)
+                {
+                    samples[(row * width) + column] = output[row];
+                }
+            }
+
+            previousWidth = resolutionWidth;
+            previousHeight = resolutionHeight;
+        }
+
+        return true;
+    }
+
+    /// <summary>The width or height of a resolution level, from the tile component's extent and origin.</summary>
+    /// <param name="origin">The tile component's origin on that axis.</param>
+    /// <param name="extent">The tile component's full-resolution extent on that axis.</param>
+    /// <param name="power">The resolution level's power of two.</param>
+    /// <returns>The number of samples the resolution level covers.</returns>
+    private static int ResolutionExtent(int origin, int extent, int power) =>
+        CeilDivPow2((long)origin + extent, power) - CeilDivPow2(origin, power);
+
+    /// <summary>Inverse 5/3 lifting along one line of a tile component.</summary>
+    /// <param name="source">The line's coefficients: low-pass samples first, then high-pass samples.</param>
+    /// <param name="destination">The line after the transform, which must not overlap <paramref name="source"/>.</param>
+    /// <param name="interleaved">Scratch space for the interleaved line.</param>
+    /// <param name="sn">The number of low-pass samples.</param>
+    /// <param name="dn">The number of high-pass samples.</param>
+    /// <param name="cas">The parity of the line's first coordinate: <c>0</c> even, <c>1</c> odd.</param>
+    private static void Inverse53Line(
+        ReadOnlySpan<int> source,
+        Span<int> destination,
+        Span<int> interleaved,
+        int sn,
+        int dn,
+        int cas)
+    {
+        var length = sn + dn;
+
+        for (var index = 0; index < sn; index++)
+        {
+            interleaved[cas + (index << 1)] = source[index];
+        }
+
+        for (var index = 0; index < dn; index++)
+        {
+            interleaved[1 - cas + (index << 1)] = source[sn + index];
+        }
+
+        if (cas == 0)
+        {
+            if (dn > 0 || sn > 1)
+            {
+                for (var index = 0; index < sn; index++)
+                {
+                    var previous = interleaved[1 + (Clamp(index - 1, dn) << 1)];
+                    var current = interleaved[1 + (Clamp(index, dn) << 1)];
+                    interleaved[index << 1] -= (previous + current + 2) >> 2;
+                }
+
+                for (var index = 0; index < dn; index++)
+                {
+                    var current = interleaved[Clamp(index, sn) << 1];
+                    var next = interleaved[Clamp(index + 1, sn) << 1];
+                    interleaved[1 + (index << 1)] += (current + next) >> 1;
+                }
+            }
+        }
+        else if (sn == 0 && dn == 1)
+        {
+            interleaved[0] /= 2;
+        }
+        else
+        {
+            for (var index = 0; index < sn; index++)
+            {
+                var first = interleaved[Clamp(index, dn) << 1];
+                var second = interleaved[Clamp(index + 1, dn) << 1];
+                interleaved[1 + (index << 1)] -= (first + second + 2) >> 2;
+            }
+
+            for (var index = 0; index < dn; index++)
+            {
+                var current = interleaved[1 + (Clamp(index, sn) << 1)];
+                var previous = interleaved[1 + (Clamp(index - 1, sn) << 1)];
+                interleaved[index << 1] += (current + previous) >> 1;
+            }
+        }
+
+        for (var index = 0; index < length; index++)
+        {
+            destination[index] = interleaved[index];
+        }
+    }
+
+    /// <summary>Clamps an index to the range of a count, repeating the nearest edge.</summary>
+    /// <param name="index">The index to clamp.</param>
+    /// <param name="count">The number of entries, at least one.</param>
+    /// <returns>An index in <c>0..count-1</c>.</returns>
+    private static int Clamp(int index, int count)
+    {
+        if (index < 0)
+        {
+            return 0;
+        }
+
+        return index >= count ? count - 1 : index;
+    }
+
+    /// <summary>Divides by a power of two, rounding towards positive infinity.</summary>
+    /// <param name="value">The value to divide.</param>
+    /// <param name="power">The exponent of the divisor, at most 30.</param>
+    /// <returns>The ceiling of the quotient.</returns>
+    private static int CeilDivPow2(long value, int power) =>
+        (int)((value + (1L << power) - 1) >> power);
+}

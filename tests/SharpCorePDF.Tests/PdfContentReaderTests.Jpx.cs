@@ -71,6 +71,32 @@ public sealed partial class PdfContentReaderTests
         Assert.Equal(JpxReference("jpx-rgb-tiled.jp2"), image.DecodedPixels!.Value.ToArray());
     }
 
+    /// <summary>A grayscale JP2 with a wavelet decomposition is exposed as its reference pixels.</summary>
+    [Fact]
+    public async Task Exposes_the_samples_of_a_wavelet_jp2_as_gray_pixels()
+    {
+        var (image, _) = await ReadJpxImage(
+            PdfContentFixtures.JpxImage(JpxFixture("jpx-gray-wavelet.jp2"), 19, 13),
+            "wavelet.jp2");
+
+        Assert.True(image.IsDecodable);
+        Assert.Equal("Gray8", image.PixelFormat);
+        Assert.Equal(JpxReference("jpx-gray-wavelet.jp2"), image.DecodedPixels!.Value.ToArray());
+    }
+
+    /// <summary>A tiled colour JP2 with a wavelet decomposition is assembled and lifted before it is handed back.</summary>
+    [Fact]
+    public async Task Exposes_the_samples_of_a_tiled_wavelet_jp2()
+    {
+        var (image, _) = await ReadJpxImage(
+            PdfContentFixtures.JpxImage(JpxFixture("jpx-rgb-tiled-wavelet.jp2"), 16, 16, "/DeviceRGB"),
+            "tiled-wavelet.jp2");
+
+        Assert.True(image.IsDecodable);
+        Assert.Equal("Rgb24", image.PixelFormat);
+        Assert.Equal(JpxReference("jpx-rgb-tiled-wavelet.jp2"), image.DecodedPixels!.Value.ToArray());
+    }
+
     /// <summary>
     /// A codestream the port does not reconstruct yet is a variant, not damage: the payload is kept, no pixels
     /// are claimed, and the warning is the kind a caller can tell apart from both other answers.

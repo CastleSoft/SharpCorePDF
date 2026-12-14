@@ -33,20 +33,20 @@ def rgb(x: int, y: int) -> tuple[int, int, int]:
     return ((x * 17) % 256, (y * 13) % 256, (x * y) % 256)
 
 
-def build_gray() -> Image.Image:
-    image = Image.new("L", (16, 16))
+def build_gray(width: int = 16, height: int = 16) -> Image.Image:
+    image = Image.new("L", (width, height))
     pixels = image.load()
-    for y in range(16):
-        for x in range(16):
+    for y in range(height):
+        for x in range(width):
             pixels[x, y] = gray(x, y)
     return image
 
 
-def build_rgb() -> Image.Image:
-    image = Image.new("RGB", (16, 16))
+def build_rgb(width: int = 16, height: int = 16) -> Image.Image:
+    image = Image.new("RGB", (width, height))
     pixels = image.load()
-    for y in range(16):
-        for x in range(16):
+    for y in range(height):
+        for x in range(width):
             pixels[x, y] = rgb(x, y)
     return image
 
@@ -79,6 +79,21 @@ def main() -> None:
     write(colour, args.out, "jpx-rgb-lossy.jp2", irreversible=True, quality_mode="rates", quality_layers=[20])
     write(grayscale, args.out, "jpx-gray-raw.j2k", irreversible=False, num_resolutions=1, no_jp2=True)
     write(colour, args.out, "jpx-rgb-tiled.jp2", irreversible=False, num_resolutions=1, tile_size=(8, 8))
+
+    # Decomposition fixtures: a 19 x 13 grayscale image exercises odd and even line lengths at two levels,
+    # and a colour image at two levels exercises the three higher-orientation bands without a colour
+    # transform (mct=0) and with 8 x 8 tiles, so the lift runs per tile.
+    write(build_gray(19, 13), args.out, "jpx-gray-wavelet.jp2", irreversible=False, num_resolutions=3)
+    write(colour, args.out, "jpx-rgb-wavelet.jp2", irreversible=False, num_resolutions=3, mct=0)
+    write(
+        colour,
+        args.out,
+        "jpx-rgb-tiled-wavelet.jp2",
+        irreversible=False,
+        num_resolutions=2,
+        tile_size=(8, 8),
+        mct=0,
+    )
 
 
 if __name__ == "__main__":

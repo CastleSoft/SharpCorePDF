@@ -8,7 +8,8 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// interpret — a colour space whose samples are its channels, a palette the samples can be looked up
 /// in, a geometry that agrees with the payload's length, and a bit depth this library can widen without
 /// losing anything. A sixteen-bit image needs a rounding decision, a <c>Separation</c> image needs a
-/// function evaluated, and a JPEG needs a decoder this library does not ship, so each stays a payload.
+/// function evaluated, and a JPEG or JPEG 2000 payload is compressed bytes whose samples travel in their own
+/// path, so each stays a payload here.
 /// </remarks>
 internal static class ImagePixels
 {
@@ -44,6 +45,7 @@ internal static class ImagePixels
         if (!decoded
             || data is not { } payload
             || filter?.Contains("DCTDecode", StringComparison.Ordinal) == true
+            || filter?.Contains("JPXDecode", StringComparison.Ordinal) == true
             || colorSpace.Kind == PdfSampleKind.None
             || width is not > 0
             || height is not > 0

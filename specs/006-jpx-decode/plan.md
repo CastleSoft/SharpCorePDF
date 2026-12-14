@@ -20,10 +20,11 @@ two phases:
   (`ImageFilterUnsupported`) — the same damage-versus-unsupported distinction `1.4.0` established for unknown
   filter names. A well-formed codestream still returns its stored bytes with `IsDecodable` cleared until
   Phase B fills the pixels.
-- **Phase B — sample reconstruction (planned, not delivered).** The tier-1 entropy decoder (MQ arithmetic
-  coder, context modelling, bit-plane passes), the inverse 5/3 and 9/7 wavelet, and the inverse RCT/ICT
-  component transform, verified bit-exact against `opj_decompress` on committed fixtures. Its tasks are named
-  in [`tasks.md`](./tasks.md) and are **open**; nothing in this increment claims a pixel it did not produce.
+- **Phase B — sample reconstruction (partially delivered).** The tier-1 entropy decoder (MQ arithmetic
+  coder, context modelling, bit-plane passes) and the inverse 5/3 wavelet over any decomposition level are
+  delivered and verified bit-exact against `opj_decompress` on committed fixtures; inverse quantization, the
+  inverse 9/7 path and the inverse RCT/ICT component transform remain open. The tasks are named in
+  [`tasks.md`](./tasks.md); nothing here claims a pixel it did not produce.
 
 The split is honest rather than convenient: Phase A is the part a reviewer can verify tonight with
 hand-constructed marker bytes and no external tool, and it is the foundation Phase B cannot be written
