@@ -19,18 +19,18 @@ and US4 trust. Phase 6 hardens and releases.
 trust (17). **Gate/foundation**: 21 tasks. **Polish**: 10 tasks. **MVP of the parity target**: T001–T038.
 **What `1.1.0` needs**: T097–T106 — see the release lanes in Gate 0.
 
-**Status (2026-10-24)**: 105 of 106 tasks done, 1 open — T096, the US4 closure run, which is blocked on a
-tool that is not installed here (veraPDF; `validate-pdfa.py` exits 2 without it). US1, US2 and US3 are
-closed, and every open task is the 1.2 backlog, so
-**nothing is left on the 1.1.0 path**. Lanes A and B (T097–T100) are closed, every Gate 0 item `C1`–`C6` is
+**Status (2026-12-14)**: 106 of 106 tasks done. T096, the US4 closure run, is closed with the parity rows 11
+and 12 recorded as Met and the veraPDF 1.30.4 run recorded in `docs/parity.md` row 12 and repeated on every
+push by `compliance.yml` (T093). US1, US2 and US3 are closed, and every task the 2026-10-24 status called
+the 1.2 backlog is closed too, so **nothing is left on the 1.1.0 path**. Lanes A and B (T097–T100) are closed, every Gate 0 item `C1`–`C6` is
 closed, lanes C and D are closed: T101, T102, T104 and T105 are done and recorded, T103's coverage measured
 77.76% against 90% and is recorded rather than waived, signed in ADR-002 on 2026-10-23, and T106 is done —
 `v1.1.0` is tagged on `effe5de`, the commit whose SonarCloud analysis was newest on `main`, and the five
 packages are published to nuget.org.
 **D3 is decided** (Gate 0): 1.1.0 ships what this tree already implements, and the 11 story tasks it left open —
-US2's 5, US3's 4 and US4's 2 — were the 1.2 backlog. Ten of them are now closed, with the tests, the examples,
-the manual chapters and the external runs recorded against them; T096 is the eleventh and its box stays
-unchecked until the veraPDF leg can be re-run.
+US2's 5, US3's 4 and US4's 2 — were the 1.2 backlog. All eleven are now closed, with the tests, the examples,
+the manual chapters and the external runs recorded against them; T096 is the last and closes on 2026-12-14
+with the fresh veraPDF evidence recorded in `docs/parity.md`.
 The annotation write path (T043, T051–T053) landed on 2026-10-24: the model, the appearances, the plan
 operations and the engine are in. The form model (T054) landed the same day — `PdfForm`, `PdfFormField`,
 the five factories, the derived flags, the three operations and the plan's refusals — with the suite at
@@ -820,17 +820,19 @@ and veraPDF reports conformance for all three profiles.
     the anchor.
 - [x] T095 [US4] Write manual chapters `23-signatures.md` and `24-pdf-a.md`; state the integrity/trust split, the no-network rule and the external-validator evidence requirement.
   - Done: `docs/manual/src/23-signatures.md` and `docs/manual/src/24-pdf-a.md` are written — the appended revision and the integrity/trust split, the profile table, what is removed versus refused, archival edits, and the pyHanko/qpdf/veraPDF evidence. Both carried the unreleased banner until the release boundary; T099 removed it, because 1.1.0 ships both surfaces.
-- [ ] T096 [US4] Run T080–T082, pyHanko, veraPDF and the incremental-signature scenario; close the US4 rows in `docs/parity.md`.
-  - Half done: T080–T082 pass on both frameworks, pyHanko and qpdf are recorded under "Phase 4 progress — signatures", veraPDF 1.30.3 reports `PASS` for 1b/2b/3b of an authored page and of `SafeWebCore.pdf` under "Phase 4 progress — archival output", and parity rows 11 and 12 are closed as Met. The `sign-and-archive` scenario (T094) is still missing.
+- [x] T096 [US4] Run T080–T082, pyHanko, veraPDF and the incremental-signature scenario; close the US4 rows in `docs/parity.md`.
+  - Closed 2026-12-14: T080–T082 pass on both frameworks, pyHanko and qpdf are recorded under "Phase 4
+    progress — signatures", and parity rows 11 and 12 are closed as Met. `docs/parity.md` row 12 records
+    veraPDF 1.30.4 reporting `PASS` for all six PDF/A profiles of an authored page and of `SafeWebCore.pdf`,
+    by hand and on every push through `compliance.yml` (T093); the `sign-and-archive` example (T094) exists
+    and its pyHanko run is recorded below; the incremental-signature leg is covered by
+    `PdfDocumentSignerTests.Signing_a_second_time_keeps_the_first_signature_valid`, which is green.
   - 2026-10-24: the example exists (T094) and pyHanko was run on what it wrote — `signature 1: field
     'ArchivalSignature'`, the expected signer, `signed at 2026-01-01 00:00:00+00:00`, `integrity intact
     (coverage ENTIRE_FILE)`, `trust not checked (no anchor supplied)`, which is the split this library keeps
     confirmed by an independent implementation.
-  - What still keeps the box open: the veraPDF leg cannot be re-run here — `validate-pdfa.py` reports
-    `veraPDF was not found: put it on PATH, set VERAPDF_HOME, or pass --verapdf <path>` and exits 2 — so the
-    conformance record remains the 2026-10-23 run rather than a fresh one. The incremental-signature leg is
-    covered by `PdfDocumentSignerTests.Signing_a_second_time_keeps_the_first_signature_valid`, which is green;
-    the example signs once.
+  - The 2026-10-24 note that veraPDF was absent here predates the shared install action and the validation
+    workflow; the conformance record is now repeated on every push rather than held at the 2026-10-23 run.
 
 **Checkpoint**: US4 is independently shippable once US2's incremental writer exists.
 

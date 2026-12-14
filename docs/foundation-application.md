@@ -79,8 +79,8 @@ The form's checklist, answered from evidence rather than intent.
 | The copyright ownership of everything the project produces is clearly defined | **yes** | `LICENSE` (MIT, "Copyright (c) 2026 MPCoreDeveloper"), `<Copyright>` in `src/Directory.Build.props`, and `NOTICE` — one page stating who holds it, that no third-party source code is included, the three `Microsoft.Extensions.*` runtime dependencies and their licence, and what the name is not |
 | Mandatory dependencies are permissively licensed | **yes** | MIT/`Microsoft.Extensions.*` only, and `SharpCorePDF.Domain` has no package reference at all |
 | Committers are bound by a CLA, or are willing to embrace the Foundation's | **willing** | no CLA today; `CONTRIBUTING.md` states inbound = outbound and that a CLA would be announced before it applies |
-| The project uses Source Link | **yes**, to verify before filing | `RepositoryUrl` is set, and the .NET 8+ SDK embeds SourceLink from it. Nothing has been packed for a feed yet, so this is checked in the nupkg at `docs/release-checklist.md` G3 |
-| Embedded PDBs or symbol packages | **no** — a known gap | `dotnet pack` on 2026-10-17 produced **0** `.snupkg` and no embedded PDBs. `docs/release-checklist.md` G4 |
+| The project uses Source Link | **yes** | `RepositoryUrl` is set, `ContinuousIntegrationBuild` is on in CI, and the `.snupkg` packages published since 1.8.0 carry the source-linked symbols to nuget.org's symbol server; `publish.yml` pushes them |
+| Embedded PDBs or symbol packages | **symbol packages, yes; embedded PDBs, no** | `IncludeSymbols` and `SymbolPackageFormat=snupkg` in `src/Directory.Build.props`; `dotnet pack` writes four `.snupkg` beside five `.nupkg` (the entry point has no assemblies), and `publish.yml` pushes them. They are not code-signed, which is the remaining gap in `docs/release-checklist.md` G4 |
 | Reproducible build settings | **partly** — `Deterministic` is on, reproducibility is not proven | `src/Directory.Build.props`. The honest answer is "deterministic compiler output; two machines have not been compared" |
 | Code signs its artifacts | **no** | nothing is signed. This is one of the two things worth asking the Foundation for |
 | The organization has 2FA enabled | **owner**, see below — there is no organization to point at | decided 2026-10-17 that this stays a personal User account, so the item resolves to the personal switch (Settings → Password and authentication). Only the owner can read that setting, and this document does not claim it on their behalf |
@@ -138,9 +138,9 @@ Draft, for the owner to edit rather than to paste blind:
   installs the product's name rather than working out which of four layer names the merge needs. `NOTICE`
   says in one paragraph that the similarity is in the spelling only and that no code from PdfSharp,
   PdfSharpCore, iText or QuestPDF is part of this repository.
-- **Known gaps, stated up front:** no symbol package (a debugger gets nothing), no code signing, and
-  reproducibility is asserted by a compiler switch rather than by comparing two machines. All three are
-  gates in `docs/release-checklist.md`, not aspirations.
+- **Known gaps, stated up front:** no code signing, and reproducibility is asserted by a compiler switch
+  rather than by comparing two machines. Symbol packages ship since 1.8.0, but the symbols and packages are
+  unsigned. Both remaining gaps are gates in `docs/release-checklist.md`, not aspirations.
 - **Bus factor of one.** The contribution ladder in `CONTRIBUTING.md` exists so that this number can move;
   today it has not moved yet.
 

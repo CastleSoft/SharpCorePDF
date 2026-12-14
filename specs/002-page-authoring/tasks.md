@@ -106,4 +106,5 @@ outstanding.
 - [x] T030 [P] Rebuild `docs/SharpCorePDF-Manual-1.0.0.pdf` from the chapters and record the page count
   and heading count in `docs/README.md`.
 - [ ] T031 Second reader accepts the wording of `spec.md` (the same open item every feature spec in this
-  repository carries before its release checklist is signed).
+  repository carries before its release checklist is signed). **Historical human gate, left unchecked:** the
+  feature shipped in 1.0–1.1 and no second reader is recorded; this box is not a code or documentation gap.

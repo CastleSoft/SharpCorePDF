@@ -106,8 +106,8 @@ The entries that apply here, with this repository's answer:
 | Item from the form | State | Notes |
 | --- | --- | --- |
 | reproducible build settings in its toolchain | **Partly** | `<Deterministic>true</Deterministic>` is set; nobody has compared two builds on two machines |
-| uses Source Link | **Probably, unasserted** | the .NET SDK turns it on when `RepositoryUrl` is set, and it is set — no build asserts it, and no `.snupkg` exists to prove it |
-| embedded PDBs, or symbol packages published to NuGet | **No** | `IncludeSymbols` is absent from `src/Directory.Build.props`. Verified by `dotnet pack` on 2026-10-17: five packages, **0** `.snupkg` |
+| uses Source Link | **Yes** | `RepositoryUrl` is set and every package that carries an assembly ships a `.snupkg` (since 1.8.0), pushed by `publish.yml` to nuget.org's symbol server; `ContinuousIntegrationBuild` is on in CI |
+| embedded PDBs, or symbol packages published to NuGet | **Symbol packages published** (not embedded PDBs) | `IncludeSymbols` and `SymbolPackageFormat=snupkg` in `src/Directory.Build.props`; `dotnet pack` writes four `.snupkg` beside five `.nupkg` (the entry point has no assemblies), and `publish.yml` pushes them. Symbols are not code-signed |
 | code signs its artifacts as appropriate | **No** | no Authenticode or strong-name signing; the Foundation treats this as "as appropriate" |
 | the project organization has 2FA enabled | **Owner's to confirm** | the owner account is a **User**, not an Organization, and it stays one (decided 2026-10-17), so there is no organization-wide switch: the item resolves to the account's own 2FA setting. This document does not read that setting and does not claim it |
 | mandatory dependencies under a permissive licence | **Met** | no runtime third-party code in Domain; `Microsoft.Extensions.*` (MIT) only in DependencyInjection |

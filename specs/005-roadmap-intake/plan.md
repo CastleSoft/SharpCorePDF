@@ -17,8 +17,8 @@ which **rejects `System.IO.Pipelines` and the `ReadOnlySequence<byte>` seam for 
 option it recommended: a merge and an edit now read each source once, measured at **2.04× → 1.04×** input on
 a 100 MB document with identical output. `P4` (one-call diagnostics) is implemented in `[Unreleased]`
 (2026-11-14): `IPdfDiagnoser`, `PdfDiagnoserService` and the `tools/SharpCorePDF.Diagnostics` console; the
-remainder of the roadmap text would only add fields to the report. `P5` (PDF/A beyond the current claim) is
-still waiting for a decision.
+remainder of the roadmap text would only add fields to the report. `P5` (PDF/A beyond the current claim) was
+delivered after this plan was written: `PDF/A-2u` and `PDF/A-3u` shipped in 1.6.0, and `PDF/A-4` in 1.8.0.
 
 **Baseline**: this was written against the **working tree**, not the last commit. That tree carries the
 pending `[Unreleased]` change (configuration binding without reflection, the AOT smoke app) and three new
@@ -391,13 +391,14 @@ throw; a PDF/A candidate surfaces the archival requirements; a null source is re
 opened. One test asserts the merged warning list carries no duplicates when two sub-reads report the same
 kind.
 
-### P5 — PDF/A beyond the current claim (decision gate, not scheduled)
+### P5 — PDF/A beyond the current claim (delivered)
 
-Only if the maintainer asks for it. `PDF/A-2u`/`-3u` add a Unicode requirement (`/ToUnicode` on every
-font) and `PDF/A-4` moves the version base; each needs its own member in `PdfAProfile`, its own rules in
-`PdfAProfileRules`/`PdfARequirements`, a veraPDF run recorded in `docs/parity.md`, and a manual section.
-Principle III and the parity matrix are explicit that the library never claims conformance itself — so the
-deliverable is *a file veraPDF accepts*, not a claim. Do not start without that evidence path agreed.
+Delivered after this plan was written: `PDF/A-2u` and `PDF/A-3u` shipped in 1.6.0, and `PDF/A-4` in 1.8.0.
+`PDF/A-2u`/`-3u` added the Unicode requirement (`/ToUnicode` on every font) and `PDF/A-4` moved the version
+base to PDF 2.0; each got its member in `PdfAProfile`, rules in `PdfAProfileRules`/`PdfARequirements`, a
+veraPDF run recorded in `docs/parity.md`, and manual chapter 24. `PDF/A-4f`/`-4u` and level A remain out of
+scope. Principle III and the parity matrix are explicit that the library never claims conformance itself —
+the deliverable is *a file veraPDF accepts*, not a claim.
 
 ---
 
@@ -462,7 +463,7 @@ dotnet stryker --config-file stryker-config.json `
 | R5 | A canvas `SetAlpha` is mistaken for the PDF/A "transparency" fix | P1's test 6 pins the refusal, and the manual says PDF/A-1b forbids transparency |
 | R6 | Manual chapter order drift breaks the built PDF | `docs/README.md` and the constitution both require a rebuild after a chapter is added; the chapter is appended as `26-…`, not inserted |
 | Q1 | The roadmap's category 3 is truncated after `GetEmbeddedFonts()` | Maintainer to paste the remainder; P4 is scoped from what exists today |
-| Q2 | Is PDF/A-2u/-3u/-4 wanted at all? | Maintainer decision; P5 is a gate, not a commitment |
+| Q2 | Is PDF/A-2u/-3u/-4 wanted at all? | Answered by delivery: `PDF/A-2u`/`-3u` shipped in 1.6.0 and `PDF/A-4` in 1.8.0 |
 | Q3 | Does "100 MB+" mean a single document or a batch of documents? | If a batch, P3's budget is about concurrency and pooling and the spec changes shape |
 
 ## 7. Ordering, and the first thing the next AI does
@@ -472,7 +473,7 @@ Ship order, with the release each phase belongs to:
 ```text
 1.6.0   P0 (evidence)  →  P1 (canvas transparency)  →  P2 (font inspection)
 1.7.0   P3 (measure → ADR → implement)  →  P4 (one-call diagnostics)
-2.0     P5, only on a maintainer decision, and only with veraPDF evidence
+1.6.0   P5 in part (PDF/A-2u and PDF/A-3u)  →  1.8.0  P5 completed (PDF/A-4), with veraPDF evidence
 ```
 
 P1 and P2 are independent of each other and of P3, both are additive, and together they answer every item
