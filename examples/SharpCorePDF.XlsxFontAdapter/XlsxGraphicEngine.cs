@@ -10,7 +10,9 @@ namespace SharpCorePDF.XlsxFontAdapter;
 /// The conversions follow ClosedXML 0.105.1's <c>DefaultGraphicEngine</c>: points to pixels is
 /// <c>points / 72 * dpi</c>; height is <c>(Ascender - 2 * Descender)</c>; descent is <c>-Descender</c>;
 /// glyph-box values are rounded away from zero. Pictures have no SharpCorePDF equivalent and are refused
-/// explicitly rather than delegated to the SixLabors-backed engine.
+/// explicitly rather than delegated to the SixLabors-backed engine. Text is measured rune by rune the way
+/// <c>PdfTypeface.Measure</c> sums advances: no shaping and no normalization are applied, a combining mark is
+/// its own rune, and a font without a glyph for a rune raises the named <see cref="ArgumentException"/>.
 /// </remarks>
 internal sealed class XlsxGraphicEngine : IXLGraphicEngine
 {
@@ -33,8 +35,29 @@ internal sealed class XlsxGraphicEngine : IXLGraphicEngine
     }
 
     /// <inheritdoc />
-    public double GetTextWidth(string text, IXLFontBase font, double dpiX) =>
-        Pixels(fonts.For(font).Measure(text, font.FontSize), dpiX);
+    /// <remarks>
+    /// A line break is not passed to <c>PdfTypeface.Measure</c>, which refuses it; the widest line is the
+    /// width, and an empty line contributes nothing.
+    /// </remarks>
+    public double GetTextWidth(string text, IXLFontBase font, double dpiX)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        var face = fonts.For(font);
+        var widest = 0d;
+
+        foreach (var line in text.Split(['\r', '\n']))
+        {
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            widest = Math.Max(widest, face.Measure(line, font.FontSize));
+        }
+
+        return Pixels(widest, dpiX);
+    }
 
     /// <inheritdoc />
     public double GetMaxDigitWidth(IXLFontBase font, double dpiX)

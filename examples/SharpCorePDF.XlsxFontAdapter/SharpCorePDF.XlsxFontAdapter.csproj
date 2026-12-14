@@ -36,8 +36,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The same committed fixture the authoring example embeds; no system font is read. -->
-    <None Include="..\SharpCorePDF.Examples\Assets\DejaVuSans-subset.ttf" Link="Assets\DejaVuSans-subset.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Caller-supplied, redistributable faces; see Assets/NOTICE.md. No system font is read. -->
+    <None Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

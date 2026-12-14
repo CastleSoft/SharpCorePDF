@@ -33,6 +33,9 @@ internal sealed class FontSet
         this.boldItalic = Face(boldItalic) ?? this.regular;
     }
 
+    /// <summary>Gets the family name of the regular face, as the font program states it.</summary>
+    public string Name => regular.Name;
+
     /// <summary>Selects the face for a workbook font style.</summary>
     /// <param name="font">The ClosedXML font.</param>
     /// <returns>The face to measure with.</returns>

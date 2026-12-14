@@ -22,18 +22,21 @@ the planning deliverables are checked.
 - [x] **T005** Inspect `IXLGraphicEngine` at 0.105.1 (every member, not only the issue's list) and record the
   contract; pictures are refused explicitly. Six members: `GetPictureInfo`, `GetTextHeight`, `GetTextWidth`,
   `GetMaxDigitWidth`, `GetDescent`, `GetGlyphBox`; the probe matches `DefaultGraphicEngine`'s formulas.
-- [ ] **T006** Licensed TTF fixture set (regular/bold/italic/bold-italic) committed with its licence; no system
-  fonts; `FontSet` loads `PdfTypeface` from caller-supplied bytes.
-- [ ] **T007** Adapter implementation over the existing API: width, height, max digit width, descent, grapheme
+- [x] **T006** Licensed TTF fixture set (regular/bold/italic/bold-italic) committed with its licence; no system
+  fonts; `FontSet` loads `PdfTypeface` from caller-supplied bytes. Carlito (four styles) and Lato Regular,
+  OFL, subsets with the metrics preserved (`Assets/NOTICE.md`).
+- [x] **T007** Adapter implementation over the existing API: width, height, max digit width, descent, grapheme
   `GlyphBox`, multiline handling, style mapping and DPI conversion.
 
 ## Phase 2 — measurement and vertical metrics
 
-- [ ] **T008** Reproduce the issue's probe at 11 pt and 96 dpi; match the exact cases (max digit width, descent,
-  height formula) and record the string deltas.
-- [ ] **T009** Extend to 120/144/192 dpi and all four styles; state tolerances with justification.
-- [ ] **T010** Add at least one redistributable font whose `hhea` and `OS/2` vertical metrics differ; measure and
-  record the delta; choose the convention (hhea/OS/2) used by the adapter.
+- [x] **T008** Reproduce the issue's probe at 11 pt and 96 dpi; match the exact cases (max digit width, descent,
+  height formula) and record the string deltas. See [measurements.md](./measurements.md).
+- [x] **T009** Extend to 120/144/192 dpi and all four styles; state tolerances with justification. See
+  [measurements.md](./measurements.md).
+- [x] **T010** Add at least one redistributable font whose `hhea` and `OS/2` vertical metrics differ; measure and
+  record the delta; choose the convention (hhea/OS/2) used by the adapter. Lato: ClosedXML 0.105.1 matches
+  `hhea` exactly; `OS/2` win would differ by 4.4367 px height and 1.2687 px descent.
 
 ## Phase 3 — text and font support
 
