@@ -57,6 +57,43 @@ internal static class PdfContentFixtures
     }
 
     /// <summary>
+    /// A one page document whose only image is a JBIG2 page stream, with an optional globals stream its
+    /// <c>/DecodeParms</c> names.
+    /// </summary>
+    /// <param name="page">The JBIG2 page stream.</param>
+    /// <param name="width">The width the image dictionary states.</param>
+    /// <param name="height">The height the image dictionary states.</param>
+    /// <param name="globals">The global segments, or <see langword="null"/> for none.</param>
+    /// <returns>The bytes of the document.</returns>
+    public static byte[] Jbig2Image(byte[] page, int width, int height, byte[]? globals = null)
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        var current = builder.Reserve();
+        var content = builder.Reserve();
+        var parameters = string.Empty;
+
+        if (globals is not null)
+        {
+            var globalObject = builder.AddStream("/Filter /FlateDecode", PdfBuilder.Compress(globals));
+            parameters = $" /DecodeParms << /JBIG2Globals {globalObject} 0 R >>";
+        }
+
+        var image = builder.AddStream(
+            $"/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray "
+            + $"/BitsPerComponent 1 /Filter /JBIG2Decode{parameters}",
+            page);
+
+        builder.Set(content, Content($"q {width * 4} 0 0 {height * 4} 0 0 cm /Im1 Do Q"));
+        builder.Set(current, Page(pages, $"/Im1 {image} 0 R", content));
+        builder.Set(pages, $"<< /Type /Pages /Kids [{current} 0 R] /Count 1 /MediaBox [0 0 400 300] >>");
+        builder.Set(catalog, $"<< /Type /Catalog /Pages {pages} 0 R >>");
+
+        return builder.Build(catalog);
+    }
+
+    /// <summary>
     /// A two page document: page 1 paints a JPEG twice and a Flate image with a soft mask; page 2 paints
     /// the same Flate image, a JPX image, an image reachable only through a form, and an inline image.
     /// </summary>

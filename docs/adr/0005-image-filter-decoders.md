@@ -8,8 +8,9 @@
   inverse 9/7 lifting and inverse ICT decode the lossy fixtures within the two-level tolerance since
   2026-12-14, and the T013b variants are pinned by fixtures and refused as `ImageFilterVariantUnsupported`;
   `JBIG2Decode`'s generic region — MMR (G4), and the
-  arithmetic (MQ) path for all four templates, with or without typical prediction — reaches a caller as pixels
-  (2026-12-13), with symbol dictionary and text region the remaining slices
+  arithmetic (MQ) path for all four templates, with or without typical prediction — symbol dictionaries,
+  text regions, generic refinement, region composition and `JBIG2Globals` reach a caller as pixels
+  (2026-12-14), held to `jbig2dec` on 14 fixtures
 - **Date**: 2026-11-14
 - **Related**: [`docs/parity.md`](../parity.md) row 14,
   [`docs/manual/src/08-inspection.md`](../../manual/src/08-inspection.md),
@@ -460,6 +461,34 @@ TPGDON`, and template 0 states four adaptive template pixels (eight bytes) while
 Both were read from `jbig2dec`'s `jbig2_immediate_generic_region`, not guessed — a first reading of the flag bits put
 TPGD at bit 4 and the template at bits 2–3, which decodes the wrong context.
 
+## JBIG2 symbols, text, refinement, composition and globals (2026-12-14)
+
+Phase B of `specs/007-jbig2-decode` landed as four parts, each pinned by a `jbig2dec` reading:
+
+- **Symbols and text (`Jbig2SymbolCodec`, `Jbig2TextCodec`).** Arithmetic symbol dictionaries decode height
+  classes, arithmetic widths (`IADH`, `IADW`), independent generic-region glyphs sharing one arithmetic state
+  and one generic context pool, and export runs (`IAEX`); a dictionary is decoded on demand by segment number,
+  so a dictionary in a globals stream or earlier in the page stream is found without a second pass. Arithmetic
+  text regions decode strips, symbol IDs (`IAID`), cursor and T deltas, reference corners, transposition and
+  combination operators. `jbig2-symbol.jb2` (two glyphs, four instances, 64 × 32) decodes to the bitmap
+  `jbig2dec` produces, byte for byte.
+- **Generic refinement (`Jbig2Refinement`).** Both refinement templates, adaptive reference pixels, `TPGRON`
+  implicit values and the page-buffer or referred-intermediate reference are ported from `jbig2dec`'s
+  `jbig2_refinement.c`. `docs/tools/make_jbig2_refinement.py` writes template-0 and template-1 fixtures with
+  the in-repo MQ encoder; `jbig2dec` decodes both to the committed bitmaps.
+- **Composition.** Each region keeps its `x`, `y` and external combination operator (OR, AND, XOR, XNOR,
+  replace) and draws onto a page cleared to its default pixel. `jbig2-compose.jb2` composes two halves with OR
+  then XOR; `jbig2-compose-default.jb2` starts from default pixel one.
+- **`JBIG2Globals`.** `PdfImageFilters.Decode` takes the document reader, resolves `/DecodeParms /
+  JBIG2Globals` to a stream, decodes it through `PdfFilters.Decode` (Flate included) and passes its segments
+  with the page stream. A PDF whose globals stream is Flate-compressed exposes the symbol page as `Gray8`;
+  the same page stream without globals is a variant, not damage.
+
+The segment walk now uses the standard's type codes: 39 is the immediate lossless generic region, 40/42/43 the
+intermediate/immediate/lossless generic refinement, 50 end of stripe and 51 end of file. A refinement segment
+whose adaptive pixel and template the standard allows is decoded; the Huffman and refinement/aggregate
+symbol forms, pattern dictionaries, halftone regions and striped pages are refused as variants.
+
 ## Status of the slices
 
 | Slice | State |
@@ -468,4 +497,4 @@ TPGD at bit 4 and the template at bits 2–3, which decodes the wrong context.
 | `CCITTFaxDecode` | **Implemented** (2026-11-15) |
 | `DCTDecode` | **Baseline (SOF0/SOF1) and progressive (SOF2) implemented, fancy upsampling** (2026-11-15); `JPXDecode` next |
 | `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11); **the inverse 5/3 lifting over any decomposition level, in tiles and across components, and the inverse reversible colour transform over three components are bit-exact against OpenJPEG since 2026-12-14**; **inverse quantization (styles 1 and 2), the inverse 9/7 lifting and the inverse ICT decode both lossy fixtures within the two-level tolerance since 2026-12-14**; **the T013b variants are pinned by ten fixtures and named by `ImageFilterVariantUnsupported` since 2026-12-14 — the JPX subset is complete** |
-| `JBIG2Decode` | **A page coded as one generic region — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction — covering it is decoded to `Gray8`** (2026-12-13), bit-exact against `jbig2dec` on committed fixtures; symbol dictionaries, text regions and generic refinement are the remaining slices, and a page that needs one is named by `ImageFilterVariantUnsupported` |
+| `JBIG2Decode` | **MMR and arithmetic generic regions (templates 0–3, with or without typical prediction), arithmetic symbol dictionaries and text regions, generic refinement (both templates, `TPGRON`), composition of several regions with all five operators and the page's default pixel, and `/DecodeParms /JBIG2Globals` are decoded to `Gray8`** (2026-12-14), bit-exact against `jbig2dec` on 14 committed fixtures; Huffman and refinement/aggregate symbol forms, pattern dictionaries, halftone regions and striped pages are named by `ImageFilterVariantUnsupported` |

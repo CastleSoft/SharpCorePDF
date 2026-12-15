@@ -92,19 +92,19 @@ Release cell calls a remainder `1.2`, and that remainder is the colour-space sel
 caller to test. Marking the row `Evidenced` would have claimed an operator set nothing in the public surface
 exercises.
 
-**Row 14 since the JBIG2 slice (2026-12-13).** The last pass-through filter now decodes its most common shape:
-a page coded as one generic region covering it — MMR (G4), read through the CCITT decoder the engine already has,
-or arithmetic (MQ) for templates 0–3, with or without typical prediction, read through the entropy decoder written
-for it — and exposes it as `Gray8`. `PdfJbig2FilterTests` pins the decode against the nine committed fixtures (the
-CCITT G4 strip and the arithmetic streams for templates 0–3 with and without typical prediction), the variant case (a
-symbol dictionary, typical prediction over non-standard pixels) and the damage case (a truncated stream), and the
-scoped mutation reading is in
-[`mutation-testing.md`](mutation-testing.md). The evidence is external: `jbig2dec`, the reader ADR-005 names,
-decodes the same committed fixtures to the bitmaps committed beside them, byte for byte —
+**Row 14 since the JBIG2 slices (2026-12-14).** The last pass-through filter now decodes MMR and arithmetic
+generic regions (templates 0–3, with or without typical prediction), arithmetic symbol dictionaries and text
+regions, generic refinement (both templates, `TPGRON`), several regions composed with their combination operators
+and the page's default pixel, and `/DecodeParms /JBIG2Globals` — exposing the page as `Gray8`. `PdfJbig2FilterTests`
+and `PdfContentReaderTests` pin the decode against 14 committed fixtures (the CCITT G4 strip, the arithmetic
+templates, the G4 plus two-region and default-pixel compositions, the generic refinement fixtures, and the symbol
+page with its globals split out), the variant cases (Huffman/refinement symbol forms, pattern dictionaries,
+halftone regions, typical prediction over non-standard pixels) and the damage cases (truncated streams and headers).
+The evidence is external: `jbig2dec`, the reader ADR-005 names, decodes the same committed fixtures to the bitmaps
+committed beside them, byte for byte —
 `python docs/tools/validate-jbig2.py --require-jbig2dec tests/SharpCorePDF.Tests/Assets/jbig2`, run on every
-push in `validation.yml` (`docs/validation.md` check 14). A page that needs a symbol dictionary, a text region,
-generic refinement, a `JBIG2Globals` stream or typical prediction over non-standard adaptive template pixels is a
-variant named by `ImageFilterVariantUnsupported`, not damage and not pixels.
+push in `validation.yml` (`docs/validation.md` check 14). A form the decoder does not reconstruct is a variant
+named by `ImageFilterVariantUnsupported`, not damage and not pixels.
 
 
 What `1.1.0` delivers, row by row: **1** (page, text, fonts), the path writer of **2**, the PNG half of

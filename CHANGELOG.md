@@ -77,6 +77,16 @@ version that was published on 2026-12-11.
   origin and a three-tile-part tile; each is reported with `ImageFilterVariantUnsupported`, and
   `docs/tools/validate-jpx.py` now names twenty fixtures. `docs/tools/make_jpx_variant_fixtures.py` regenerates
   them through `opj_compress`. No public member is added.
+- **JBIG2 symbol dictionaries and text regions decode to `Gray8`.** Arithmetic symbol dictionaries (independent
+  glyphs, height classes and exported-symbol runs) and arithmetic text regions (strips, symbol IDs, reference
+  corners and combination operators) decode bit-exactly against `jbig2dec` on a committed 64 × 32 symbol page;
+  the page's `/DecodeParms /JBIG2Globals` stream is resolved and decoded through its filters, and a missing globals
+  stream is a variant rather than damage. No public member is added.
+- **JBIG2 generic refinement and multi-region composition decode to `Gray8`.** Both refinement templates and
+  `TPGRON` are decoded against the page or a referred intermediate region, regions compose with all five
+  combination operators onto a page cleared to its default pixel, and segment type codes follow the standard
+  (39 immediate lossless generic, 40/42/43 generic refinement, 50 end of stripe, 51 end of file). `jbig2dec`
+  validates 14 committed JBIG2 fixtures. No public member is added.
 
 ### Fixed
 

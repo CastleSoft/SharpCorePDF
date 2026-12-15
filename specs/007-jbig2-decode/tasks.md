@@ -39,7 +39,7 @@ checked only when its evidence exists.
 - [x] **T010** Build and tests: `dotnet build .\SharpCorePDF.slnx -c Release` zero warnings on both legs, and the
   full suite green on both legs (1552 per leg after this increment).
 
-## Phase B — the remaining forms (open)
+## Phase B — the remaining forms (delivered)
 
 - [x] **T011** the arithmetic (MQ) generic region for **template 0**, without typical prediction: `Jbig2ArithDecoder`
   (a port of `jbig2dec`'s `jbig2_arith.c`; the JBIG2 `C = ~B << 16` initialization and complemented byte-in, sharing
@@ -54,10 +54,22 @@ checked only when its evidence exists.
 - [x] **T011d** typical prediction for templates 1–3: the LTP line loop with each template's pseudo-context
   (`0x0795`, `0x00E5`, `0x0195`), held to `jbig2dec` on `jbig2-arith-t{1,2,3}-tpgd.jb2` (written by the in-repo encoder
   from a bitmap with duplicate rows, so the copy path is exercised).
-- [ ] **T012** symbol dictionaries and text regions: a page a producer coded as symbols and text, decoded
-  bit-exactly against `jbig2dec`, with a fixture that carries a dictionary and a text region.
-- [ ] **T013** generic refinement regions.
-- [ ] **T014** composition of several regions onto the page (the region flags' external combination operator and
-  the page's default), so a page coded as more than one region decodes.
-- [ ] **T015** `JBIG2Globals`: the `/DecodeParms /JBIG2Globals` stream a page stream may refer to, read as the
-  global segments a page needs.
+- [x] **T012** symbol dictionaries and text regions: `Jbig2SymbolCodec` (arithmetic symbol dictionaries with
+  independent generic-region glyphs and exported-symbol runs, glyphs decoded on demand by segment number) and
+  `Jbig2TextCodec` (arithmetic text regions with symbol IDs, strips, corners and combination operators) decode
+  `jbig2-symbol.jb2` (two glyphs, four instances, 64 × 32) bit-exactly against `jbig2dec`; the symbol bitmap and
+  both `jbig2enc`-written segment streams are committed (`jbig2-symbol.jb2`, `-globals.bin`, `-page.bin`).
+- [x] **T013** generic refinement regions: `Jbig2Refinement` ports both refinement templates and `TPGRON`, and
+  `Jbig2PageDecoder` handles intermediate/immediate/lossless refinement segments with the page buffer or a
+  referred intermediate region as the reference. `docs/tools/make_jbig2_refinement.py` writes the template-0
+  and template-1 fixtures with the in-repo MQ encoder; `jbig2dec` decodes both to the committed bitmaps.
+- [x] **T014** composition of several regions: regions keep their geometry and external combination operator
+  (`OR`, `AND`, `XOR`, `XNOR`, replace); `Jbig2Bitmap.Compose` draws them onto a page cleared to its default
+  pixel. `jbig2-compose.jb2` (OR then XOR across two halves) and `jbig2-compose-default.jb2` (default pixel one)
+  are decoded bit-exactly against `jbig2dec`.
+- [x] **T015** `JBIG2Globals`: `PdfImageFilters.Decode` takes the document reader, resolves
+  `/DecodeParms /JBIG2Globals` to its stream, decodes it through `PdfFilters.Decode` (Flate included) and hands
+  the segments to the decoder with the page stream. `PdfContentReaderTests` reads a PDF whose globals stream is
+  Flate-compressed and exposes the decoded bitmap as `Gray8`; the same page without globals is a variant.
+  Segment type codes are now the standard's: 39 is the immediate lossless generic region, 40/42/43 the
+  intermediate/immediate/lossless generic refinement, 50 end of stripe and 51 end of file.

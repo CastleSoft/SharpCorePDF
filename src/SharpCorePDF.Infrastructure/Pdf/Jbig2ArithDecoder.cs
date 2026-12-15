@@ -35,6 +35,13 @@ internal sealed class Jbig2ArithDecoder
     private uint a;
     private int ct;
 
+    /// <summary>Initializes the decoder over one segment's arithmetic-coded bytes, with no model of its own.</summary>
+    /// <param name="data">The arithmetic-coded bytes, without the segment header.</param>
+    public Jbig2ArithDecoder(ReadOnlySpan<byte> data)
+        : this(data, 1)
+    {
+    }
+
     /// <summary>Initializes the decoder over one region's arithmetic-coded bytes.</summary>
     /// <param name="data">The arithmetic-coded bytes, without the region header.</param>
     /// <param name="contextCount">The number of contexts the region's template uses.</param>
@@ -176,14 +183,28 @@ internal sealed class Jbig2ArithDecoder
         while ((a & 0x8000) == 0);
     }
 
-    /// <summary>Decodes one binary decision for a context.</summary>
+    /// <summary>Decodes one binary decision for a context of this decoder's own model.</summary>
     /// <param name="context">The context index the region's template built.</param>
     /// <returns>The decoded symbol, 0 or 1.</returns>
-    public int Decode(int context)
+    public int Decode(int context) => Decode(state, mostProbable, context);
+
+    /// <summary>Decodes one binary decision for a context of a model the caller owns.</summary>
+    /// <param name="states">The state index per context.</param>
+    /// <param name="mostProbable">The most-probable-symbol bit per context.</param>
+    /// <param name="context">The context index.</param>
+    /// <returns>The decoded symbol, 0 or 1.</returns>
+    /// <remarks>
+    /// A JBIG2 segment can code several regions over one arithmetic state while each region pool of
+    /// probability estimates persists across them (a symbol dictionary's height, width, exclusion and
+    /// generic-region contexts, or a text region's strip and symbol contexts). The arithmetic engine is
+    /// therefore separate from the context model, the same split <c>jbig2dec</c> makes between
+    /// <c>Jbig2ArithState</c> and <c>Jbig2ArithCx</c>.
+    /// </remarks>
+    public int Decode(byte[] states, bool[] mostProbable, int context)
     {
         unchecked
         {
-            var index = state[context];
+            var index = states[context];
             var symbol = mostProbable[context];
             var qe = Qe[index];
 
@@ -195,7 +216,7 @@ internal sealed class Jbig2ArithDecoder
                 {
                     if (a < qe)
                     {
-                        state[context] = NextLps[index];
+                        states[context] = NextLps[index];
 
                         if (SwitchMps[index])
                         {
@@ -206,7 +227,7 @@ internal sealed class Jbig2ArithDecoder
                         return symbol ? 0 : 1;
                     }
 
-                    state[context] = NextMps[index];
+                    states[context] = NextMps[index];
                     Renorm();
                     return symbol ? 1 : 0;
                 }
@@ -219,13 +240,13 @@ internal sealed class Jbig2ArithDecoder
             if (a < qe)
             {
                 a = qe;
-                state[context] = NextMps[index];
+                states[context] = NextMps[index];
                 Renorm();
                 return symbol ? 1 : 0;
             }
 
             a = qe;
-            state[context] = NextLps[index];
+            states[context] = NextLps[index];
 
             if (SwitchMps[index])
             {

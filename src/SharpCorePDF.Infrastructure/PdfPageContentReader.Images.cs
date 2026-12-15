@@ -514,7 +514,7 @@ public sealed partial class PdfPageContentReader
             entry.ColorSpaceInfo = PdfSampleSpaces.Resolve(reader, colorSpace, reader.SourceName);
             entry.Filter = PdfImageFilters.DescribeFilter(dictionary);
 
-            var payload = PdfImageFilters.Decode(stream, maxInlineBytes, reader.SourceName);
+            var payload = PdfImageFilters.Decode(stream, maxInlineBytes, reader.SourceName, reader);
 
             entry.IsDecodable = payload.IsDecodable;
             entry.ByteLength = payload.Length;
@@ -618,7 +618,7 @@ public sealed partial class PdfPageContentReader
             PdfReference? reference)
         {
             var dictionary = stream.Dictionary;
-            var payload = PdfImageFilters.Decode(stream, maxInlineBytes, reader.SourceName);
+            var payload = PdfImageFilters.Decode(stream, maxInlineBytes, reader.SourceName, reader);
 
             if (payload.Failed || !payload.IsDecodable)
             {

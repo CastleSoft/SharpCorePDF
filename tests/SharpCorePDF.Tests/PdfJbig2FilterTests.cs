@@ -234,13 +234,11 @@ public sealed class PdfJbig2FilterTests
     }
 
     /// <summary>A page that needs a segment type this slice does not decode is a variant.</summary>
-    /// <param name="type">The segment type: symbol dictionary, text region or refinement.</param>
+    /// <param name="type">The segment type: a symbol dictionary, a pattern dictionary or a halftone region.</param>
     [Theory]
     [InlineData(0)]
-    [InlineData(4)]
-    [InlineData(6)]
-    [InlineData(39)]
-    [InlineData(40)]
+    [InlineData(16)]
+    [InlineData(20)]
     public void Reports_a_page_that_needs_an_undecoded_segment_as_a_variant(int type)
     {
         var stream = Concat(Segment(0, 48, PageInformation(Width, Height)), Segment(1, type, [0, 0, 0, 0]));
@@ -248,14 +246,109 @@ public sealed class PdfJbig2FilterTests
         Assert.Equal(Jbig2Outcome.Variant, Jbig2Segments.TryDecode(stream, Width, Height, 1 << 20, out _, out _));
     }
 
+    /// <summary>A text region segment too short for its header is damage.</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void Reports_a_text_region_shorter_than_its_header_as_damage(int type)
+    {
+        var stream = Concat(Segment(0, 48, PageInformation(Width, Height)), Segment(1, type, [0, 0, 0, 0]));
+
+        Assert.Equal(Jbig2Outcome.Failed, Jbig2Segments.TryDecode(stream, Width, Height, 1 << 20, out _, out _));
+    }
+
+    /// <summary>A page coded as a symbol dictionary and a text region decodes bit-exactly against jbig2dec.</summary>
+    [Fact]
+    public void Decodes_a_page_coded_with_symbols_and_text()
+    {
+        var page = File.ReadAllBytes(Fixture("jbig2-symbol.jb2"));
+        var expected = File.ReadAllBytes(Fixture("jbig2-symbol.jb2.expected.bin"));
+
+        var outcome = Jbig2Segments.TryDecode(page, 64, 32, 1 << 20, out var bitmap, out var length);
+
+        Assert.Equal(Jbig2Outcome.Decoded, outcome);
+        Assert.Equal(expected, bitmap);
+        Assert.Equal(64 * 32 / 8, length);
+    }
+
+    /// <summary>A text region resolves its symbol dictionary from the globals stream.</summary>
+    [Fact]
+    public void Decodes_a_symbol_page_with_a_globals_stream()
+    {
+        var globals = File.ReadAllBytes(Fixture("jbig2-symbol-globals.bin"));
+        var page = File.ReadAllBytes(Fixture("jbig2-symbol-page.bin"));
+        var expected = File.ReadAllBytes(Fixture("jbig2-symbol.jb2.expected.bin"));
+
+        var outcome = Jbig2Segments.TryDecode(globals, page, 64, 32, 1 << 20, out var bitmap, out _);
+
+        Assert.Equal(Jbig2Outcome.Decoded, outcome);
+        Assert.Equal(expected, bitmap);
+    }
+
+    /// <summary>Two regions compose onto one page with the region's external combination operator.</summary>
+    [Fact]
+    public void Composes_two_regions_onto_a_page_with_the_xor_operator()
+    {
+        var page = File.ReadAllBytes(Fixture("jbig2-compose.jb2"));
+        var expected = File.ReadAllBytes(Fixture("jbig2-compose.jb2.expected.bin"));
+
+        var outcome = Jbig2Segments.TryDecode(page, 32, 16, 1 << 20, out var bitmap, out var length);
+
+        Assert.Equal(Jbig2Outcome.Decoded, outcome);
+        Assert.Equal(expected, bitmap);
+        Assert.Equal(32 * 16 / 8, length);
+    }
+
+    /// <summary>The page's default pixel fills the area no region covers and takes part in composition.</summary>
+    [Fact]
+    public void Starts_a_page_with_its_default_pixel()
+    {
+        var page = File.ReadAllBytes(Fixture("jbig2-compose-default.jb2"));
+        var expected = File.ReadAllBytes(Fixture("jbig2-compose-default.jb2.expected.bin"));
+
+        var outcome = Jbig2Segments.TryDecode(page, 16, 16, 1 << 20, out var bitmap, out _);
+
+        Assert.Equal(Jbig2Outcome.Decoded, outcome);
+        Assert.Equal(expected, bitmap);
+    }
+
     /// <summary>An end-of-file segment ends the walk without a decodable page.</summary>
     [Fact]
     public void Stops_at_an_end_of_file_segment()
     {
-        var stream = Concat(Segment(0, 48, PageInformation(Width, Height)), Segment(1, 50, []));
+        var stream = Concat(Segment(0, 48, PageInformation(Width, Height)), Segment(1, 51, []));
 
         // No page content, so the outcome is a variant — but the stream is parsed, not damaged.
         Assert.Equal(Jbig2Outcome.Variant, Jbig2Segments.TryDecode(stream, Width, Height, 1 << 20, out _, out _));
+    }
+
+    /// <summary>A refinement segment shorter than its header is damage.</summary>
+    [Theory]
+    [InlineData(40)]
+    [InlineData(42)]
+    [InlineData(43)]
+    public void Reports_a_refinement_region_shorter_than_its_header_as_damage(int type)
+    {
+        var stream = Concat(Segment(0, 48, PageInformation(Width, Height)), Segment(1, type, [0, 0, 0, 0]));
+
+        Assert.Equal(Jbig2Outcome.Failed, Jbig2Segments.TryDecode(stream, Width, Height, 1 << 20, out _, out _));
+    }
+
+    /// <summary>A generic refinement region refines the page buffer with either refinement template.</summary>
+    /// <param name="name">The committed refinement fixture.</param>
+    [Theory]
+    [InlineData("jbig2-refine-t0.jb2")]
+    [InlineData("jbig2-refine-t1.jb2")]
+    public void Decodes_a_generic_refinement_region(string name)
+    {
+        var page = File.ReadAllBytes(Fixture(name));
+        var expected = File.ReadAllBytes(Fixture(name + ".expected.bin"));
+
+        var outcome = Jbig2Segments.TryDecode(page, 16, 16, 1 << 20, out var bitmap, out var length);
+
+        Assert.Equal(Jbig2Outcome.Decoded, outcome);
+        Assert.Equal(expected, bitmap);
+        Assert.Equal(16 * 16 / 8, length);
     }
 
     /// <summary>A generic region shorter than its own header is damage.</summary>

@@ -39,10 +39,11 @@ The check catches a damaged or replaced fixture, and it does not exercise this l
 `JpxSamplesTests`. A fixture set that is empty is a failure, and so is a codestream the script's table does not
 name.
 
-Check 14 is the same arrangement for the `JBIG2Decode` slice ADR-005 schedules after it: `jbig2dec` decodes the
-committed fixtures — a page stream whose page is one MMR (G4) generic region, and one each for templates 0–3 with and
-without typical prediction — to the bitmaps committed beside them, byte for byte, and `--require-jbig2dec` (or
-`VALIDATION_REQUIRE_JBIG2DEC=1`) makes its absence a failure.
+Check 14 is the same arrangement for the `JBIG2Decode` slices ADR-005 schedules after it: `jbig2dec` decodes the
+committed fixtures — MMR and arithmetic generic regions (templates 0–3, with and without typical prediction), a
+two-region composition and a default-pixel page, generic refinement with both templates, and a symbol dictionary
+with its text region (combined and as separate globals/page streams) — to the bitmaps committed beside them, byte
+for byte, and `--require-jbig2dec` (or `VALIDATION_REQUIRE_JBIG2DEC=1`) makes its absence a failure.
 **What it does not see:** it is a reading of the fixture by an independent decoder, not of this library's
 decoder; that is `PdfJbig2FilterTests`, which compares the same fixture through `PdfImageFilters`. The container
 `Dockerfile.validation` installs `jbig2dec` beside `opj_decompress`, so a workstation without either can run

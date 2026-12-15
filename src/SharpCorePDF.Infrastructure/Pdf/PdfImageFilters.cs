@@ -56,8 +56,9 @@ internal static class PdfImageFilters
     /// <param name="stream">The stream to decode.</param>
     /// <param name="maxInlineBytes">The largest payload that is buffered.</param>
     /// <param name="sourceName">The name of the source, used in diagnostics.</param>
+    /// <param name="reader">The document, when a filter parameter such as <c>JBIG2Globals</c> names another stream.</param>
     /// <returns>What was produced, and how large the payload is whether or not it was produced.</returns>
-    public static PdfPayload Decode(PdfStream stream, int maxInlineBytes, string sourceName)
+    public static PdfPayload Decode(PdfStream stream, int maxInlineBytes, string sourceName, PdfFileReader? reader = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
@@ -84,7 +85,7 @@ internal static class PdfImageFilters
             // decode, or reports damage — three answers a boolean could not carry.
             if (name == "JBIG2Decode")
             {
-                return DecodeJbig2(stream.Dictionary, current, description, maxInlineBytes);
+                return DecodeJbig2(stream.Dictionary, forFilter, current, description, maxInlineBytes, reader, sourceName);
             }
 
             if (IsPassThrough(name))
@@ -850,21 +851,42 @@ internal static class PdfImageFilters
 
     /// <summary>Decodes a JBIG2 page, mapping what became of it onto the payload contract.</summary>
     /// <param name="dictionary">The image dictionary, which states the geometry a page must agree with.</param>
+    /// <param name="parameters">The decode parameters for this filter, which may state <c>JBIG2Globals</c>.</param>
     /// <param name="current">The bytes this filter receives.</param>
     /// <param name="description">The filter chain as the document declares it.</param>
     /// <param name="maxInlineBytes">The largest bitmap that is kept.</param>
+    /// <param name="reader">The document, when a globals stream must be resolved.</param>
+    /// <param name="sourceName">The name of the source, used in diagnostics.</param>
     /// <returns>The payload: the bitmap, a measured size, a variant or damage.</returns>
     private static PdfPayload DecodeJbig2(
         PdfDictionary dictionary,
+        PdfDictionary? parameters,
         ReadOnlyMemory<byte> current,
         string? description,
-        int maxInlineBytes)
+        int maxInlineBytes,
+        PdfFileReader? reader,
+        string sourceName)
     {
         var width = ToInt(dictionary.GetInteger("Width"));
         var height = ToInt(dictionary.GetInteger("Height"));
+        var globals = ReadOnlyMemory<byte>.Empty;
+
+        if (reader is not null
+            && parameters is not null
+            && reader.Resolve(parameters.Get("JBIG2Globals")) is PdfStream globalsStream)
+        {
+            try
+            {
+                globals = PdfFilters.Decode(globalsStream, sourceName, int.MaxValue);
+            }
+            catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)
+            {
+                return new PdfPayload(false, true, description, current.Length, Buffer(current, maxInlineBytes));
+            }
+        }
 
         var outcome = Jbig2Segments.TryDecode(
-            current.Span, width, height, maxInlineBytes, out var bitmap, out var bitmapLength);
+            globals.Span, current.Span, width, height, maxInlineBytes, out var bitmap, out var bitmapLength);
 
         return outcome switch
         {

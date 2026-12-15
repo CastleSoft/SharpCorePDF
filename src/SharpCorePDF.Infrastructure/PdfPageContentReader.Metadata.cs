@@ -347,7 +347,7 @@ public sealed partial class PdfPageContentReader
         var stream = FindEmbeddedStream(reader, specification);
         var payload = stream is null
             ? (PdfPayload?)null
-            : PdfImageFilters.Decode(stream, options.MaxInlineContentBytes, reader.SourceName);
+            : PdfImageFilters.Decode(stream, options.MaxInlineContentBytes, reader.SourceName, reader);
 
         if (stream is null)
         {

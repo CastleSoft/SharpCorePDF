@@ -17,8 +17,8 @@ time, and this increment is the first slice — the shape a scanned page most of
   dictionary, a text region, generic refinement, the arithmetic generic region or a `JBIG2Globals` stream is a
   **variant** (`ImageFilterVariantUnsupported`); a malformed or truncated stream is **damage**
   (`ImageDataUnreadable`). The three are the contract the JPX slice established.
-- **Phase B — the remaining forms (open).** The arithmetic (MQ) generic region, symbol dictionaries and text
-  regions, generic refinement and composition of several regions. Each is its own task in
+- **Phase B — the remaining forms (delivered).** The arithmetic (MQ) generic region, symbol dictionaries and
+  text regions, generic refinement, composition of several regions and `JBIG2Globals`. Each is its own task in
   [tasks.md](./tasks.md), each with an `jbig2dec` reading, because that is how this repository accepts a
   decoder.
 
