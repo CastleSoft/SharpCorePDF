@@ -1264,3 +1264,62 @@ text loops bound malformed streams to `Failed` instead of spinning; closing the 
 the malformed/variant branches and a `TPGRON` refinement fixture, recorded here rather than hidden by a lower
 mutation level.
 
+
+## The rest of the PDF/A preflight limits (2026-12-15)
+
+The next preflight slice adds two check classes and extends five files: `Authoring/PdfAColorSpaceChecks.cs`
+(`Separation`/`DeviceN` colorant consistency, the `Colorants` dictionary and the 32-colorant limit of 6.2.4.4
+and 6.1.13-9), `Authoring/PdfASyntaxChecks.cs` (the syntax bounds of 6.1.6 and 6.1.13 and the page boundaries),
+`Authoring/PdfAContentChecks.cs` (image and form dictionary entries, halftone transfer functions and Type 3
+glyph procedures), `Authoring/PdfARequirements.Fonts.cs` (the font dictionary, simple-font widths, `FontFile3`
+subtype, TrueType symbolic/non-symbolic encodings and cmap table presence, predefined and embedded CMaps,
+`UseCMap`/`WMode` and `/CIDSystemInfo` agreement), `Authoring/PdfARequirements.Graphics.cs` (halftone transfer
+functions), `Authoring/PdfARequirements.Streams.cs` (image, form, reference and PostScript XObject entries) and
+`Authoring/PdfARequirements.cs` (the call to the syntax check). Read in solution context with the pinned 5.2.0
+tool, the temporary configuration naming those seven files as `mutate`, and the two test classes the 2026-12-14
+record used:
+
+```powershell
+$sdk = (& dotnet --version).Trim()
+$env:MSBUILD_EXE_PATH = "$env:ProgramFiles\dotnet\sdk\$sdk\MSBuild.dll"
+
+dotnet stryker --config-file stryker-config.category1.json --solution SharpCorePDF.slnx `
+  --output artifacts/mutation/pdfa-rules3 `
+  --test-case-filter "FullyQualifiedName~PdfAArchivalChecksTests|FullyQualifiedName~PdfATests"
+```
+
+| File | Score | Killed | Timeout | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `Authoring/PdfAColorSpaceChecks.cs` | **100.00%** | 12 | 62 | 0 | 0 | 146 |
+| `Authoring/PdfAContentChecks.cs` | **100.00%** | 248 | 39 | 0 | 0 | 400 |
+| `Authoring/PdfARequirements.cs` | **100.00%** | 104 | 40 | 0 | 0 | 276 |
+| `Authoring/PdfARequirements.Fonts.cs` | **100.00%** | 173 | 88 | 0 | 0 | 497 |
+| `Authoring/PdfARequirements.Graphics.cs` | **100.00%** | 60 | 23 | 0 | 0 | 113 |
+| `Authoring/PdfARequirements.Streams.cs` | **100.00%** | 62 | 19 | 0 | 0 | 120 |
+| `Authoring/PdfASyntaxChecks.cs` | **100.00%** | 100 | 232 | 0 | 0 | 434 |
+
+**No survivor and no uncovered mutant, so there is nothing to explain.** The 1,262 detected mutants are 759
+killed and 503 timeouts; the suite hung on a mutated loop in the timeout cases, which Stryker counts as
+detected, and they are stated here rather than folded into the kill count. The 543 compile errors and 181
+ignored mutants take part in neither half of the score: they measure the compiler and the filter, not the
+suite. The run took **48 minutes 25 seconds** for the 1,262 active mutants — the seven files carry 1,986
+mutants where the earlier three carried 461, and the filter selects 97 tests.
+
+That the score is 100% is the refusal tests' doing. `PdfAArchivalChecksTests` grew twelve methods — three
+theories and nine facts, twenty cases — over the image, form and halftone entries, the `DeviceN` and
+`Separation` arrays, the simple-font widths, the composite font and CMap rules, the Type 3 glyph procedure and
+the syntax bounds, and each asserts the requirement text by the name of the condition it refuses (the
+colorant, the CMap, the `BitsPerComponent` value, the operator), so a mutation in a set membership, a
+comparison, a bound or a message changes an answer a test states rather than a line that merely runs.
+`PdfATests` is needed for the rest: the profile gates the checks hang off are reached through the conversion
+paths it drives, which is what the two classes are named together for.
+
+**The filter is not optional, and one run proved it.** A first reading scoped to `PdfAArchivalChecksTests`
+alone — 60 tests — left 318 mutants uncovered and read **29.95%** over the same files, because the branches
+`PdfATests` reaches never ran. A filtered run is a reading of the filter as much as of the suite, which is the
+same lesson the 2026-12-14 section states for its own three files.
+
+The corpus reading in `docs/validation.md` is the other half of the evidence: the same slice brought the
+veraPDF false-success count from 229 to 148, and `robustness.yml`'s ratchet was lowered to match. No public
+member is added.
+
