@@ -171,7 +171,7 @@ What the checks show and nothing here fixes, stated so that no claim goes furthe
 | Limit | Where it shows | What a caller does |
 | --- | --- | --- |
 | A document that declares PDF 2.0 and draws with one of the 14 standard fonts omits `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`, which PDF 2.0 withdrew the exemption from | the Arlington check, `FontType1-*-11` on `report.pdf`; accepted in `validation.yml` with the reason beside it | embed a font, or write the document as PDF 1.7 |
-| The PDF/A conversion does not read every rule of ISO 19005: `Separation` and `DeviceN` colorant consistency (`6.2.4.4`), the remaining font rules (`6.2.10` and `6.2.11`: `CIDToGIDMap` and embedded-CMap semantics, widths consistency, encodings and `.notdef`; the descriptor's required entries, the composite font's `/Encoding` presence and type, its single descendant, `/CIDSystemInfo` fields and `/CIDToGIDMap` value are now checked, as are the rendering intent values of `ri` and `/RI` in `6.2.6`), a halftone's transfer function (`6.2.5-6`), undefined operators inside Type 3 glyph procedures, metadata extension schemas (`6.6.2.3`), odd-length hexadecimal strings and integers beyond 32 bits (`6.1.5`, `6.1.13`), and the `Alternates`, `OPI` and reference-XObject keys (`6.2.7` to `6.2.9`) | the preflight measurement below, which lists them by clause | judge the result with veraPDF; the library says so in `PdfAProfileWritten` |
+| The PDF/A conversion does not read every rule of ISO 19005: the Level U Unicode character-map rules (`6.2.11.7.2`), the font-program content rules (glyph widths against the program, embedded glyph coverage, `.notdef` references, `CharSet`/`CIDSet` completeness and TrueType cmap lookup coverage), metadata extension schemas (`6.6.2.3`), permissions dictionaries (`6.1.12`), and the values that need the program's own tables. The descriptor entries, composite-font `/Encoding`, single descendant, `/CIDSystemInfo`, `/CIDToGIDMap`, CMap embedding/UseCMap/WMode, simple-font metrics, TrueType symbolic/non-symbolic encoding and cmap table presence, rendering intents (`6.2.6`), image/form/reference/PostScript XObject entries (`6.2.8`/`6.2.9`), halftone transfer functions (`6.2.5-6`), `Separation`/`DeviceN` colorant consistency and 32-colorant limit (`6.2.4.4`, `6.1.13-9`), Type 3 operators, hexadecimal-string parity (`6.1.6`), syntax numeric/string/name bounds (`6.1.13`), `q`/`Q` nesting and page-boundary sizes are checked | the preflight measurement below, which lists the remaining clauses | judge the result with veraPDF; the library says so in `PdfAProfileWritten` |
 | A source whose own output intent is not a usable ICC profile, or whose content paints in a space no intent covers, is refused rather than converted | `PdfAConversionResult.UnsatisfiedRequirements` | supply an `OutputIntent` the content was prepared for |
 
 ## Corpus readings, 2026-11-16
@@ -225,7 +225,17 @@ the analysis does not read (`6.2.2-2`, `6.2.5-6`, `6.2.6-1`, `6.5.1-1`); they ar
 clause. The three conforming sources refused are over-refusals: their colour use is allowed by an intent or a
 `Default` space the analysis does not read.
 
-`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 229, the
+**After the next preflight slice** (the image/form/reference entries, halftone transfer functions,
+`Separation`/`DeviceN` consistency and 32-colorant limit, the remaining font dictionary/CMap/TrueType encoding
+rules, Type 3 operators, syntax bounds and page boundaries, on the same corpus and veraPDF): **148 false
+successes**, by profile 1b 23, 2b 52, 2u 8, 4 65, 3b 0, and 0 faults/crashes/timeouts. The remaining 148 are
+mostly fonts `6.2.11`/`6.2.10` (the Level U Unicode maps, glyph-program content and `.notdef`), colour `6.2.4`,
+actions and annotations, metadata extension schemas and the content-stream syntax limits. The run also saw 32
+over-refusals (1b 10, 2b 7, 2u 1, 4 14); the three introduced by this slice — a PDF/A-4 hex-string check on an
+unreferenced object, a PDF/A-1b q/Q nesting check where part 1 has no such limit, and a TrueType cmap check that
+did not accept MacRoman — were corrected, with targeted re-checks leaving the false-success count unchanged.
+
+`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 148, the
 figure above: the run fails when the count of false successes rises above it. Lower it in the change that lowers
 the count.
 

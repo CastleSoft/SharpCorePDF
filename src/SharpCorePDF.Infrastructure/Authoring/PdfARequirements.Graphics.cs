@@ -62,10 +62,14 @@ internal static partial class PdfARequirements
             unsatisfied.Add($"{where} states a transfer function (/TR2) other than Default, which {profileName} forbids.");
         }
 
-        if (reader.ResolveDictionary(state.Get("HT")) is { } halftone
-            && (halftone.GetInteger("HalftoneType") is not (1 or 5) || halftone.ContainsKey("HalftoneName")))
+        if (reader.ResolveDictionary(state.Get("HT")) is { } halftone)
         {
-            unsatisfied.Add($"{where} states a halftone of a kind, or with a name, that {profileName} forbids: only types 1 and 5, without /HalftoneName, are allowed.");
+            if (halftone.GetInteger("HalftoneType") is not (1 or 5) || halftone.ContainsKey("HalftoneName"))
+            {
+                unsatisfied.Add($"{where} states a halftone of a kind, or with a name, that {profileName} forbids: only types 1 and 5, without /HalftoneName, are allowed.");
+            }
+
+            CheckHalftoneTransferFunction(reader, halftone, null, where, profileName, unsatisfied, depth: 0);
         }
 
         var modes = reader.Resolve(state.Get("BM")) switch
@@ -78,6 +82,55 @@ internal static partial class PdfARequirements
         if (modes.Any(mode => !BlendModes.Contains(mode)))
         {
             unsatisfied.Add($"{where} states a blend mode ISO 32000-1 does not define, which {profileName} forbids.");
+        }
+    }
+
+    private static void CheckHalftoneTransferFunction(
+        PdfFileReader reader,
+        PdfDictionary halftone,
+        string? colorantName,
+        string where,
+        string profileName,
+        List<string> unsatisfied,
+        int depth)
+    {
+        if (depth > 4)
+        {
+            return;
+        }
+
+        var name = halftone.GetName("ColorantName") ?? colorantName;
+        var transfer = halftone.Get("TransferFunction");
+
+        if (name == "Default")
+        {
+            // Explicitly permitted.
+        }
+        else if (name is null or "Cyan" or "Magenta" or "Yellow" or "Black")
+        {
+            if (transfer is not null)
+            {
+                unsatisfied.Add(
+                    $"{where} states a /TransferFunction in a halftone for the primary colorant '{name ?? "(default)"}', which {profileName} forbids.");
+            }
+        }
+        else if (transfer is null)
+        {
+            unsatisfied.Add(
+                $"{where} states a halftone for the custom colorant '{name}' without the /TransferFunction ISO 32000-1 requires, which {profileName} forbids.");
+        }
+
+        foreach (var entry in halftone.Entries)
+        {
+            if (entry.Key is "TransferFunction" or "ColorantName")
+            {
+                continue;
+            }
+
+            if (reader.ResolveDictionary(entry.Value) is { } nested)
+            {
+                CheckHalftoneTransferFunction(reader, nested, entry.Key, where, profileName, unsatisfied, depth + 1);
+            }
         }
     }
 

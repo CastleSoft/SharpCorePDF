@@ -93,6 +93,7 @@ version that was published on 2026-12-11.
   and a `CIDFontType2` descendant must state `/CIDToGIDMap` as `/Identity` or a stream; non-Type3 font descriptors
   must carry the required entries (`FontName`, `Flags`, `FontBBox`, `ItalicAngle`, `Ascent`, `Descent`, `CapHeight`,
   `StemV`). No public member is added.
+- **The rest of the PDF/A preflight limits are checked.** Image and form XObjects are checked for `/Alternates`, `/OPI`, `/Interpolate`, bit-depth and reference/PostScript forms; halftone transfer functions follow the primary/custom colorant rule; `Separation`/`DeviceN` arrays are checked for colorant consistency, missing Colorants entries and the 32-colorant limit; fonts add `/Type`, subtype, `/BaseFont`, simple-font widths, `FontFile3` subtype, TrueType symbolic/non-symbolic encoding and embedded cmap presence, predefined/embedded CMaps with `UseCMap`/`WMode` and `CIDSystemInfo` agreement; Type 3 glyph procedures are scanned for undefined operators; and the raw syntax bounds cover odd-length hex strings, 32-bit integers, real/string/name limits, `q`/`Q` nesting and page-box sizes. No public member is added.
 
 ### Fixed
 

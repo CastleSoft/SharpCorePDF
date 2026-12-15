@@ -76,6 +76,7 @@ internal static partial class PdfARequirements
         CheckCatalog(reader, catalog, profile, unsatisfied, removable);
         CheckPages(reader, profile, fonts, filterProblems, unsatisfied, removable, repairable);
         PdfAContentChecks.Check(reader, profile, outputIntentComponents, unsatisfied);
+        PdfASyntaxChecks.Check(reader, profile, unsatisfied);
 
         foreach (var entry in fonts.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {

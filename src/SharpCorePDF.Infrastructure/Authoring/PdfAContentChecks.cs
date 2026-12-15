@@ -59,6 +59,7 @@ internal static class PdfAContentChecks
     public static void Check(PdfFileReader reader, PdfAProfile profile, int intentComponents, List<string> unsatisfied)
     {
         var visited = new HashSet<long>();
+        var colourChecks = new PdfAColorSpaceChecks(reader, profile, unsatisfied);
 
         for (var index = 0; index < reader.Pages.Count; index++)
         {
@@ -67,13 +68,13 @@ internal static class PdfAContentChecks
             var resources = reader.ResolveDictionary(page.Dictionary.Get("Resources"))
                 ?? reader.ResolveDictionary(page.Inherited.Get("Resources"));
 
-            CheckContent(reader, page.Dictionary.Get("Contents"), resources, $"the content of {where}", profile, intentComponents, unsatisfied);
-            CheckResources(reader, resources, where, profile, intentComponents, unsatisfied, visited, depth: 0);
-            CheckGroup(reader, page.Dictionary, resources, $"the transparency group of {where}", profile, intentComponents, unsatisfied);
+            CheckContent(reader, page.Dictionary.Get("Contents"), resources, $"the content of {where}", profile, intentComponents, unsatisfied, colourChecks);
+            CheckResources(reader, resources, where, profile, intentComponents, unsatisfied, visited, depth: 0, colourChecks);
+            CheckGroup(reader, page.Dictionary, resources, $"the transparency group of {where}", profile, intentComponents, unsatisfied, colourChecks);
 
             foreach (var annotation in reader.ResolveArray(page.Dictionary.Get("Annots"))?.Items ?? [])
             {
-                CheckAppearance(reader, annotation, where, profile, intentComponents, unsatisfied, visited);
+                CheckAppearance(reader, annotation, where, profile, intentComponents, unsatisfied, visited, colourChecks);
             }
         }
     }
@@ -85,7 +86,8 @@ internal static class PdfAContentChecks
         PdfAProfile profile,
         int intentComponents,
         List<string> unsatisfied,
-        HashSet<long> visited)
+        HashSet<long> visited,
+        PdfAColorSpaceChecks colourChecks)
     {
         if (reader.ResolveDictionary(reader.ResolveDictionary(annotation)?.Get("AP"))?.Get("N") is not { } normal)
         {
@@ -99,7 +101,7 @@ internal static class PdfAContentChecks
 
         foreach (var stream in streams)
         {
-            CheckForm(reader, stream, $"an annotation of {where}", profile, intentComponents, unsatisfied, visited, depth: 1);
+            CheckForm(reader, stream, $"an annotation of {where}", profile, intentComponents, unsatisfied, visited, depth: 1, colourChecks);
         }
     }
 
@@ -111,27 +113,35 @@ internal static class PdfAContentChecks
         int intentComponents,
         List<string> unsatisfied,
         HashSet<long> visited,
-        int depth)
+        int depth,
+        PdfAColorSpaceChecks colourChecks)
     {
         if (resources is null || depth > MaxDepth)
         {
             return;
         }
 
+        foreach (var entry in reader.ResolveDictionary(resources.Get("ColorSpace"))?.Entries ?? [])
+        {
+            colourChecks.Check(entry.Value, resources, $"the colour space '{entry.Key}' of {where}");
+        }
+
         foreach (var entry in reader.ResolveDictionary(resources.Get("XObject"))?.Entries ?? [])
         {
-            CheckForm(reader, entry.Value, $"the object '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1);
+            CheckForm(reader, entry.Value, $"the object '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1, colourChecks);
         }
 
         foreach (var entry in reader.ResolveDictionary(resources.Get("Pattern"))?.Entries ?? [])
         {
-            CheckForm(reader, entry.Value, $"the pattern '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1);
+            CheckForm(reader, entry.Value, $"the pattern '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1, colourChecks);
         }
 
         foreach (var entry in reader.ResolveDictionary(resources.Get("Shading"))?.Entries ?? [])
         {
+            var shadingSpace = reader.ResolveDictionary(entry.Value)?.Get("ColorSpace");
+            colourChecks.Check(shadingSpace, resources, $"the shading '{entry.Key}' of {where}");
             Report(
-                FamiliesOf(reader, reader.ResolveDictionary(entry.Value)?.Get("ColorSpace"), resources),
+                FamiliesOf(reader, shadingSpace, resources),
                 resources,
                 $"the shading '{entry.Key}' of {where}",
                 profile,
@@ -139,6 +149,8 @@ internal static class PdfAContentChecks
                 unsatisfied,
                 reader);
         }
+
+        CheckType3GlyphProcedures(reader, resources, where, profile, unsatisfied);
     }
 
     /// <summary>Checks a stream a resource or an appearance names: an image states a space, a form has content of its own.</summary>
@@ -150,7 +162,8 @@ internal static class PdfAContentChecks
         int intentComponents,
         List<string> unsatisfied,
         HashSet<long> visited,
-        int depth)
+        int depth,
+        PdfAColorSpaceChecks colourChecks)
     {
         if (depth > MaxDepth || reader.Resolve(value) is not PdfStream stream)
         {
@@ -167,13 +180,15 @@ internal static class PdfAContentChecks
 
         if (string.Equals(dictionary.GetName("Subtype"), "Image", StringComparison.Ordinal))
         {
-            Report(FamiliesOf(reader, dictionary.Get("ColorSpace"), resources), resources, where, profile, intentComponents, unsatisfied, reader);
+            var space = dictionary.Get("ColorSpace");
+            colourChecks.Check(space, resources, where);
+            Report(FamiliesOf(reader, space, resources), resources, where, profile, intentComponents, unsatisfied, reader);
             return;
         }
 
-        CheckContent(reader, value, resources, $"the content of {where}", profile, intentComponents, unsatisfied);
-        CheckResources(reader, resources, where, profile, intentComponents, unsatisfied, visited, depth);
-        CheckGroup(reader, dictionary, resources, $"the transparency group of {where}", profile, intentComponents, unsatisfied);
+        CheckContent(reader, value, resources, $"the content of {where}", profile, intentComponents, unsatisfied, colourChecks);
+        CheckResources(reader, resources, where, profile, intentComponents, unsatisfied, visited, depth, colourChecks);
+        CheckGroup(reader, dictionary, resources, $"the transparency group of {where}", profile, intentComponents, unsatisfied, colourChecks);
     }
 
     /// <summary>
@@ -187,11 +202,14 @@ internal static class PdfAContentChecks
         string where,
         PdfAProfile profile,
         int intentComponents,
-        List<string> unsatisfied)
+        List<string> unsatisfied,
+        PdfAColorSpaceChecks colourChecks)
     {
         if (reader.ResolveDictionary(owner.Get("Group")) is { } group)
         {
-            Report(FamiliesOf(reader, group.Get("CS"), resources), resources, where, profile, intentComponents, unsatisfied, reader);
+            var space = group.Get("CS");
+            colourChecks.Check(space, resources, where);
+            Report(FamiliesOf(reader, space, resources), resources, where, profile, intentComponents, unsatisfied, reader);
         }
     }
 
@@ -202,7 +220,8 @@ internal static class PdfAContentChecks
         string where,
         PdfAProfile profile,
         int intentComponents,
-        List<string> unsatisfied)
+        List<string> unsatisfied,
+        PdfAColorSpaceChecks colourChecks)
     {
         if (!TryRead(reader, contents, out var data))
         {
@@ -212,6 +231,8 @@ internal static class PdfAContentChecks
         var used = Families.None;
         var undefined = new SortedSet<string>(StringComparer.Ordinal);
         var colourSpaces = reader.ResolveDictionary(resources?.Get("ColorSpace"));
+        var nesting = 0;
+        var tooDeep = false;
 
         foreach (var operation in PdfContentScanner.Scan(data, reader.SourceName))
         {
@@ -225,6 +246,24 @@ internal static class PdfAContentChecks
 
             switch (name)
             {
+                case "q":
+                    nesting++;
+
+                    if (nesting > 28 && profile is PdfAProfile.PdfA2B or PdfAProfile.PdfA2U or PdfAProfile.PdfA3B)
+                    {
+                        tooDeep = true;
+                    }
+
+                    break;
+
+                case "Q":
+                    if (nesting > 0)
+                    {
+                        nesting--;
+                    }
+
+                    break;
+
                 case "rg" or "RG":
                     used |= Families.Rgb;
                     break;
@@ -234,11 +273,17 @@ internal static class PdfAContentChecks
                     break;
 
                 case "cs" or "CS" when operation.Names.Count > 0:
-                    used |= FamiliesOfName(reader, operation.Names[0], colourSpaces);
+                    var spaceName = operation.Names[0];
+                    var spaceValue = colourSpaces?.Get(spaceName) ?? new PdfName(spaceName);
+                    colourChecks.Check(spaceValue, resources, $"{where} colour space '{spaceName}'");
+                    used |= FamiliesOfName(reader, spaceName, colourSpaces);
                     break;
 
                 case "BI" when operation.InlineImage is { } image:
-                    used |= FamiliesOf(reader, image.Get("ColorSpace") ?? image.Get("CS"), resources);
+                    var inlineSpace = image.Get("ColorSpace") ?? image.Get("CS");
+                    colourChecks.Check(inlineSpace, resources, $"{where}'s inline image");
+                    CheckInlineImage(image, where, profile, unsatisfied);
+                    used |= FamiliesOf(reader, inlineSpace, resources);
                     break;
 
                 case "ri" when operation.Names.Count > 0 && !RenderingIntents.Contains(operation.Names[^1]):
@@ -248,6 +293,12 @@ internal static class PdfAContentChecks
             }
         }
 
+        if (tooDeep)
+        {
+            unsatisfied.Add(
+                $"{where} nests q/Q pairs deeper than 28 levels, which ISO 19005-2 6.1.13 forbids.");
+        }
+
         foreach (var undefinedOperator in undefined)
         {
             unsatisfied.Add(
@@ -255,6 +306,84 @@ internal static class PdfAContentChecks
         }
 
         Report(used, resources, where, profile, intentComponents, unsatisfied, reader);
+    }
+
+    private static void CheckInlineImage(
+        PdfDictionary image,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        var profileName = PdfAProfileRules.Name(profile);
+
+        if (image.Get("Interpolate") is { } interpolate && interpolate is not PdfBoolean { Value: false })
+        {
+            unsatisfied.Add(
+                $"an inline image of {where} sets /Interpolate to a value other than false, which {profileName} forbids.");
+        }
+
+        var bits = image.GetInteger("BitsPerComponent");
+
+        if (bits is { } count && count is not (1 or 2 or 4 or 8 or 16))
+        {
+            unsatisfied.Add(
+                $"an inline image of {where} states /BitsPerComponent {count}, which {profileName} does not allow.");
+        }
+
+        if (image.Get("ImageMask") == PdfBoolean.True && bits is { } maskBits && maskBits != 1)
+        {
+            unsatisfied.Add(
+                $"the image mask of {where} states /BitsPerComponent {maskBits}, which {profileName} requires to be 1.");
+        }
+    }
+
+    private static void CheckType3GlyphProcedures(
+        PdfFileReader reader,
+        PdfDictionary resources,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        if (reader.ResolveDictionary(resources.Get("Font")) is not { } fonts)
+        {
+            return;
+        }
+
+        foreach (var entry in fonts.Entries)
+        {
+            if (reader.ResolveDictionary(entry.Value) is not { } font
+                || !string.Equals(font.GetName("Subtype"), "Type3", StringComparison.Ordinal)
+                || reader.ResolveDictionary(font.Get("CharProcs")) is not { } procedures)
+            {
+                continue;
+            }
+
+            foreach (var procedure in procedures.Entries)
+            {
+                if (reader.Resolve(procedure.Value) is not PdfStream stream)
+                {
+                    continue;
+                }
+
+                byte[] data;
+
+                try
+                {
+                    data = PdfFilters.Decode(stream, reader.SourceName, reader.Options.MaxDecodedStreamBytes);
+                }
+                catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)
+                {
+                    continue;
+                }
+
+                foreach (var operation in PdfContentScanner.Scan(data, reader.SourceName)
+                    .Where(operation => !Operators.Contains(operation.Operator) && !Literals.Contains(operation.Operator)))
+                {
+                    unsatisfied.Add(
+                        $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} uses the operator '{operation.Operator}', which ISO 32000 does not define; {PdfAProfileRules.Name(profile)} forbids it.");
+                }
+            }
+        }
     }
 
     /// <summary>Reports the device spaces a stream painted in that the output intent and the resources do not cover.</summary>

@@ -448,6 +448,241 @@ public sealed class PdfAArchivalChecksTests
         return builder.Build(catalog);
     }
 
+    /// <summary>Images with entries ISO 19005 forbids, or a depth outside the permitted set, are refused.</summary>
+    /// <param name="entries">The image dictionary entries.</param>
+    /// <param name="named">The text the refusal must name.</param>
+    [Theory]
+    [InlineData("/Alternates []", "/Alternates")]
+    [InlineData("/OPI << >>", "/OPI")]
+    [InlineData("/Interpolate true", "Interpolate")]
+    [InlineData("/BitsPerComponent 3", "BitsPerComponent 3")]
+    [InlineData("/ImageMask true", "image mask")]
+    public async Task Refuses_an_image_dictionary_the_profile_forbids(string entries, string named)
+    {
+        var source = Plain(
+            "q 1 0 0 1 0 0 cm /Im0 Do Q",
+            pageExtra: "/Resources << /XObject << /Im0 5 0 R >> >>",
+            extra: (
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 "
+                + entries,
+                [0]));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains(named, StringComparison.Ordinal));
+    }
+
+    /// <summary>Form, reference and PostScript XObjects are refused by the entries their dictionaries carry.</summary>
+    /// <param name="entries">The stream dictionary entries.</param>
+    /// <param name="named">The text the refusal must name.</param>
+    [Theory]
+    [InlineData("/Subtype /Form /BBox [0 0 10 10] /Resources << >> /OPI << >>", "form XObject with an /OPI")]
+    [InlineData("/Subtype /Form /BBox [0 0 10 10] /Resources << >> /Subtype2 /PS", "PostScript form XObject")]
+    [InlineData("/Subtype /Form /BBox [0 0 10 10] /Resources << >> /Ref []", "reference XObject")]
+    [InlineData("/Subtype /PS /BBox [0 0 10 10]", "PostScript XObject")]
+    public async Task Refuses_a_form_reference_or_postscript_xobject(string entries, string named)
+    {
+        var source = Plain(
+            "/Fm0 Do",
+            pageExtra: "/Resources << /XObject << /Fm0 5 0 R >> >>",
+            extra: (entries, "0 0 m"u8.ToArray()));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains(named, StringComparison.Ordinal));
+    }
+
+    /// <summary>A halftone transfer function is refused for primary colorants and required for custom ones.</summary>
+    /// <param name="halftone">The halftone dictionary.</param>
+    /// <param name="named">The text the refusal must name.</param>
+    [Theory]
+    [InlineData("/HalftoneType 1 /TransferFunction << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>", "TransferFunction")]
+    [InlineData("/HalftoneType 1 /ColorantName /Spot", "without the /TransferFunction")]
+    public async Task Refuses_a_halftone_transfer_function_the_standard_does_not_allow(string halftone, string named)
+    {
+        var source = Plain(
+            "/GS0 gs",
+            pageExtra: $"/Resources << /ExtGState << /GS0 << /Type /ExtGState /HT << {halftone} >> >> >> >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains(named, StringComparison.Ordinal));
+    }
+
+    /// <summary>A DeviceN spot colorant must be declared in the Colorants dictionary.</summary>
+    [Fact]
+    public async Task Refuses_a_devicen_spot_colorant_missing_from_colorants()
+    {
+        var source = Plain(
+            "/CS0 cs 0 scn",
+            pageExtra: "/Resources << /ColorSpace << /CS0 [/DeviceN [/Spot] /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>] >> >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("spot colorant 'Spot'", StringComparison.Ordinal));
+    }
+
+    /// <summary>Two Separation arrays with the same name must state the same alternate space and tint transform.</summary>
+    [Fact]
+    public async Task Refuses_two_separations_of_one_name_with_different_definitions()
+    {
+        var source = Plain(
+            "/CS0 cs 0 scn",
+            pageExtra: "/Resources << /ColorSpace << "
+                + "/CS0 [/Separation /Spot /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>] "
+                + "/CS1 [/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >>] "
+                + ">> >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("different tint transform", StringComparison.Ordinal));
+    }
+
+    /// <summary>A DeviceN colour space cannot name more than 32 colorants.</summary>
+    [Fact]
+    public async Task Refuses_a_devicen_space_with_more_than_32_colorants()
+    {
+        var names = string.Join(" ", Enumerable.Range(1, 33).Select(index => $"/Spot{index}"));
+        var source = Plain(
+            "/CS0 cs 0 scn",
+            pageExtra: $"/Resources << /ColorSpace << /CS0 [/DeviceN [{names}] /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>] >> >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("at most 32", StringComparison.Ordinal));
+    }
+
+    /// <summary>A simple font's width array must cover FirstChar..LastChar exactly.</summary>
+    [Fact]
+    public async Task Refuses_a_simple_font_with_a_widths_array_of_the_wrong_length()
+    {
+        var source = FontDocument(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Test /FirstChar 65 /LastChar 66 /Widths [500] >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("states 1 widths", StringComparison.Ordinal));
+    }
+
+    /// <summary>The font dictionary itself must state Type, a known subtype and, except Type3, BaseFont.</summary>
+    [Fact]
+    public async Task Refuses_a_font_missing_its_type_or_base_font()
+    {
+        var noType = FontDocument("<< /Subtype /Type1 /BaseFont /Test /FirstChar 65 /LastChar 65 /Widths [500] >>");
+        var noBase = FontDocument("<< /Type /Font /Subtype /Type1 /FirstChar 65 /LastChar 65 /Widths [500] >>");
+
+        var (withoutType, _) = await ConvertAsync(noType, PdfAProfile.PdfA2B);
+        var (withoutBase, _) = await ConvertAsync(noBase, PdfAProfile.PdfA2B);
+
+        Assert.False(withoutType.IsWritten);
+        Assert.Contains(withoutType.UnsatisfiedRequirements, requirement => requirement.Contains("does not state /Type /Font", StringComparison.Ordinal));
+        Assert.False(withoutBase.IsWritten);
+        Assert.Contains(withoutBase.UnsatisfiedRequirements, requirement => requirement.Contains("omits /BaseFont", StringComparison.Ordinal));
+    }
+
+    /// <summary>A non-predefined CMap name must be embedded, and a symbolic TrueType font must not state encoding.</summary>
+    [Fact]
+    public async Task Refuses_a_composite_font_with_a_non_predefined_cmap_and_a_symbolic_truetype_encoding()
+    {
+        var composite = FontDocument(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /NotPredefinedCMap /DescendantFonts [6 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>");
+        var symbolic = FontDocument(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Test /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 6 0 R >>",
+            "<< /Type /FontDescriptor /FontName /Test /Flags 4 /FontBBox [0 0 1 1] /ItalicAngle 0 /Ascent 1 /Descent 0 /CapHeight 1 /StemV 1 >>");
+
+        var (cmapResult, _) = await ConvertAsync(composite, PdfAProfile.PdfA2B);
+        var (symbolicResult, _) = await ConvertAsync(symbolic, PdfAProfile.PdfA2B);
+
+        Assert.False(cmapResult.IsWritten);
+        Assert.Contains(cmapResult.UnsatisfiedRequirements, requirement => requirement.Contains("neither predefined nor embedded", StringComparison.Ordinal));
+        Assert.False(symbolicResult.IsWritten);
+        Assert.Contains(symbolicResult.UnsatisfiedRequirements, requirement => requirement.Contains("symbolic TrueType font", StringComparison.Ordinal));
+    }
+
+    /// <summary>A Type3 glyph procedure with an undefined operator is refused.</summary>
+    [Fact]
+    public async Task Refuses_an_undefined_operator_inside_a_type3_glyph_procedure()
+    {
+        var source = Plain(
+            "BT /F1 12 Tf (A) Tj ET",
+            pageExtra: "/Resources << /Font << /F1 << /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] "
+                + "/FontMatrix [1 0 0 1 0 0] /CharProcs << /A 5 0 R >> /Encoding << /Type /Encoding /Differences [65 /A] >> "
+                + "/FirstChar 65 /LastChar 65 /Widths [500] /Resources << >> >> >> >>",
+            extra: (string.Empty, Encoding.ASCII.GetBytes("0 0 1 1 re f bogus")));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("Type3 glyph procedure 'A'", StringComparison.Ordinal)
+                && requirement.Contains("'bogus'", StringComparison.Ordinal));
+    }
+
+    /// <summary>An embedded CMap must not use a non-predefined UseCMap or disagree with its own WMode.</summary>
+    [Fact]
+    public async Task Refuses_an_embedded_cmap_with_a_bad_use_cmap_or_wmode()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf (A) Tj ET"));
+        builder.Add("<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding 7 0 R /DescendantFonts [6 0 R] >>");
+        builder.Add("<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>");
+        builder.AddStream(
+            "/Type /CMap /CMapName /Test /WMode 0 /UseCMap /Bogus /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 1 >>",
+            Encoding.ASCII.GetBytes("/WMode 1 def"));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("non-predefined CMap 'Bogus'", StringComparison.Ordinal));
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("WMode 0", StringComparison.Ordinal));
+    }
+
+    /// <summary>Syntax bounds of 6.1.6 and 6.1.13 refuse an odd hex string, a wide integer and a narrow page box.</summary>
+    [Fact]
+    public async Task Refuses_pdf_syntax_beyond_the_iso_19005_bounds()
+    {
+        var hex = Plain("0 0 m", catalogExtra: "/Zz <414>");
+        var integer = Plain("0 0 m", catalogExtra: "/Zz 2147483648");
+        var nesting = Plain(string.Concat(Enumerable.Repeat("q ", 29)) + "0 0 m " + string.Concat(Enumerable.Repeat("Q ", 29)));
+
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 2 2] /Contents 4 0 R >>");
+        builder.AddStream(string.Empty, "0 0 m"u8.ToArray());
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        var narrow = builder.Build(catalog);
+
+        var (hexResult, _) = await ConvertAsync(hex, PdfAProfile.PdfA2B);
+        var (integerResult, _) = await ConvertAsync(integer, PdfAProfile.PdfA2B);
+        var (nestingResult, _) = await ConvertAsync(nesting, PdfAProfile.PdfA2B);
+        var (boxResult, _) = await ConvertAsync(narrow, PdfAProfile.PdfA2B);
+
+        Assert.Contains(hexResult.UnsatisfiedRequirements, requirement => requirement.Contains("odd number of digits", StringComparison.Ordinal));
+        Assert.Contains(integerResult.UnsatisfiedRequirements, requirement => requirement.Contains("32-bit range", StringComparison.Ordinal));
+        Assert.Contains(nestingResult.UnsatisfiedRequirements, requirement => requirement.Contains("deeper than 28", StringComparison.Ordinal));
+        Assert.Contains(boxResult.UnsatisfiedRequirements, requirement => requirement.Contains("page boundary", StringComparison.Ordinal));
+    }
+
     private static PdfAConversionOptions Options() => new()
     {
         ModificationDate = Moment,

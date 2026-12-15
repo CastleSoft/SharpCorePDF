@@ -69,6 +69,36 @@ internal static partial class PdfARequirements
     {
         var dictionary = stream.Dictionary;
         var profileName = PdfAProfileRules.Name(profile);
+        var subtype = dictionary.GetName("Subtype");
+
+        if (dictionary.Get("Ref") is not null)
+        {
+            unsatisfied.Add($"'{where}' is a reference XObject, which {profileName} forbids.");
+        }
+
+        if (string.Equals(subtype, "PS", StringComparison.Ordinal))
+        {
+            unsatisfied.Add($"'{where}' is a PostScript XObject, which {profileName} forbids.");
+        }
+
+        if (string.Equals(subtype, "Image", StringComparison.Ordinal))
+        {
+            CheckImageDictionary(dictionary, where, profileName, unsatisfied);
+        }
+
+        if (string.Equals(subtype, "Form", StringComparison.Ordinal))
+        {
+            if (dictionary.Get("OPI") is not null)
+            {
+                unsatisfied.Add($"'{where}' is a form XObject with an /OPI entry, which {profileName} forbids.");
+            }
+
+            if (string.Equals(dictionary.GetName("Subtype2"), "PS", StringComparison.Ordinal)
+                || dictionary.Get("PS") is not null)
+            {
+                unsatisfied.Add($"'{where}' is a PostScript form XObject, which {profileName} forbids.");
+            }
+        }
 
         if (dictionary.Get("F") is not null)
         {
@@ -115,6 +145,40 @@ internal static partial class PdfARequirements
             StringComparison.Ordinal))
         {
             unsatisfied.Add($"{where} paints a transparency group, which PDF/A-1b forbids.");
+        }
+    }
+
+    private static void CheckImageDictionary(
+        PdfDictionary dictionary,
+        string where,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        if (dictionary.Get("Alternates") is not null)
+        {
+            unsatisfied.Add($"'{where}' is an image with an /Alternates entry, which {profileName} forbids.");
+        }
+
+        if (dictionary.Get("OPI") is not null)
+        {
+            unsatisfied.Add($"'{where}' is an image with an /OPI entry, which {profileName} forbids.");
+        }
+
+        if (dictionary.Get("Interpolate") is { } interpolate && interpolate is not PdfBoolean { Value: false })
+        {
+            unsatisfied.Add($"'{where}' sets /Interpolate to a value other than false, which {profileName} forbids.");
+        }
+
+        var bits = dictionary.GetInteger("BitsPerComponent");
+
+        if (bits is { } count && count is not (1 or 2 or 4 or 8 or 16))
+        {
+            unsatisfied.Add($"'{where}' states /BitsPerComponent {count}, which {profileName} does not allow.");
+        }
+
+        if (dictionary.Get("ImageMask") == PdfBoolean.True && bits is { } maskBits && maskBits != 1)
+        {
+            unsatisfied.Add($"'{where}' is an image mask with /BitsPerComponent {maskBits}, which {profileName} requires to be 1.");
         }
     }
 
