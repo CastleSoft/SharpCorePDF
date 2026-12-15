@@ -1143,3 +1143,39 @@ samples, so treating the compressed bytes as raw samples fails the integration t
 removed. A change to a lifting coefficient, the parity, the band offset, an exponent index, the orientation or the
 packet order therefore changes a decoded sample a test asserts rather than a line that merely runs.
 
+## The reversible colour transform and the orientation fix (2026-12-14)
+
+The slice adds `Pdf/JpxColourTransform.cs` and changes `Pdf/JpxSamples.cs` (the component-transform gate and the
+inverse RCT before the level shift) and `Pdf/JpxContextLabels.cs` (the HL/LH zero-coding orientation mapping the
+new `mct=1` fixture exposed). Read in solution context with the pinned 5.2.0 tool and a temporary copy of the
+configuration naming those three files as `mutate`:
+
+```powershell
+dotnet stryker --config-file stryker-config.jpx-rct.json --solution SharpCorePDF.slnx `
+  --output artifacts/mutation/jpx-rct
+```
+
+| File | Score | Killed | Timeout | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `Pdf/JpxColourTransform.cs` | **100.00%** | 18 | 0 | 0 | 0 | 22 |
+| `Pdf/JpxContextLabels.cs` | **100.00%** | 67 | 3 | 0 | 0 | 87 |
+| `Pdf/JpxSamples.cs` | **100.00%** | 413 | 165 | 0 | 0 | 670 |
+
+**No survivor and no uncovered mutant, so there is nothing to explain.** The 98 ignored mutants (4, 17 and 77 in
+table order) sit outside what `Standard` mutates or remove a block already covered, and the 15 compile errors
+(0, 0 and 15) are a loop header or initialiser the compiler cannot build from; neither takes part in the score.
+The run took **40 minutes 5 seconds** for the 666 detected mutants. As in the wavelet record above, the per-test
+coverage capture reported an `MtpRunner` timeout per project as Dubious and still completed; the warning is
+stated so a later reader does not mistake it for a killed run.
+
+That the score is 100% is the fixture comparison's doing for the fifth time. `JpxSamplesTests` now holds eight
+reversible fixtures — the seven above plus `jpx-rgb-wavelet-rct.jp2`, 16 × 16 RGB at two levels with `mct=1` —
+against the pixels Pillow/OpenJPEG decodes from them byte for byte, and `PdfContentReaderTests` takes the new
+fixture through `PdfImageInfo` as well. The new fixture is what proves the reversed orientation mapping in
+`JpxContextLabels` and the inverse RCT in `JpxSamples`/`JpxColourTransform`: a swap back, a different shift or a
+different plane order changes a decoded sample. `JpxColourTransformTests` pins the arithmetic, its negative-sum
+floor, the multi-sample pass, the null check and the plane-set refusals; `JpxContextLabelsTests` now carries
+asymmetric HL/LH neighbour counts for both orientations. A change to a context label, a branch condition, the
+colour-transform equation or the plane guard therefore changes a sample or an exception a test asserts rather
+than a line that merely runs.
+
