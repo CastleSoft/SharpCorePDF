@@ -45,6 +45,10 @@ version that was published on 2026-12-11.
   `docs/tools/validate-jbig2.py` repeats that reading on every push (`docs/validation.md` check 14). No public member
   is added; the samples land in the read model the other filters already fill.
 
+### Fixed
+
+- Text and layout extraction stay fast on pages with very large numbers of lines. The lines found are unchanged.
+
 ## [1.10.0] - 2026-12-11
 
 ### Added
