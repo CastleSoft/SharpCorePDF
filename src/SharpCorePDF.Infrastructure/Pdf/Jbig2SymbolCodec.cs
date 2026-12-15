@@ -186,6 +186,8 @@ internal static class Jbig2SymbolCodec
         var newGlyphs = new Jbig2Bitmap[newSymbols];
         var heightClassHeight = 0;
         var decoded = 0;
+        var steps = 0;
+        var stepLimit = (newSymbols * 4) + 256;
 
         while (decoded < newSymbols)
         {
@@ -202,9 +204,15 @@ internal static class Jbig2SymbolCodec
             }
 
             var symbolWidth = 0L;
+            var before = decoded;
 
             for (;;)
             {
+                if (++steps > stepLimit)
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+
                 var widthCode = Jbig2ArithInt.Decode(decoder, iadw, out var deltaWidth);
 
                 if (widthCode > 0)
@@ -232,6 +240,11 @@ internal static class Jbig2SymbolCodec
                 }
 
                 newGlyphs[decoded++] = glyph;
+            }
+
+            if (decoded == before)
+            {
+                return Jbig2CodecStatus.Failed;
             }
         }
 

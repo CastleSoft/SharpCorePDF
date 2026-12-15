@@ -1215,3 +1215,52 @@ quantization step, a lifting coefficient or edge rule, the ICT matrix, the wavel
 rounding rule or the ICT call therefore changes a decoded sample or a refusal a test asserts rather than a line
 that merely runs.
 
+## JPEG 2000 variants, JBIG2 Phase B and PDF/A preflight (2026-12-14)
+
+Three scoped runs cover the category-1 extensions. The JPX variant fixtures are pinned by `JpxSamplesTests`
+(origin, tile-part count and the ten variant fixtures); the two new conditions in `JpxSamples` are asserted
+directly, while the full-suite `JpxSamples` record above remains the 100% baseline. `PdfJbig2FilterTests` and
+`PdfContentReaderTests` own the JBIG2 and globals tests, and `PdfAArchivalChecksTests`/`PdfATests` own the
+preflight rules, so those classes filtered the two new runs (a filtered run is not comparable to the full-suite
+record when other test classes pin older branches):
+
+```powershell
+dotnet stryker --config-file stryker-config.category1.json --solution SharpCorePDF.slnx `
+  --output artifacts/mutation/pdfa-rules `
+  --test-case-filter "FullyQualifiedName~PdfAArchivalChecksTests|FullyQualifiedName~PdfATests"
+dotnet stryker --config-file stryker-config.category1.json --solution SharpCorePDF.slnx `
+  --output artifacts/mutation/jbig2-codecs `
+  --test-case-filter "FullyQualifiedName~PdfJbig2FilterTests|FullyQualifiedName~PdfContentReaderTests"
+dotnet stryker --config-file stryker-config.category1.json --solution SharpCorePDF.slnx `
+  --output artifacts/mutation/jbig2-core `
+  --test-case-filter "FullyQualifiedName~PdfJbig2FilterTests|FullyQualifiedName~PdfContentReaderTests"
+```
+
+| Run | File | Score | Killed | Timeout | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- | --- | ---: |
+| PDF/A | `Authoring/PdfAContentChecks.cs` | **100.00%** | 217 | 20 | 0 | 0 | 297 |
+| PDF/A | `Authoring/PdfARequirements.Fonts.cs` | **100.00%** | 8 | 0 | 0 | 0 | 96 |
+| PDF/A | `Authoring/PdfARequirements.Graphics.cs` | **100.00%** | 43 | 5 | 0 | 0 | 68 |
+| JBIG2 codecs | `Pdf/Jbig2SymbolCodec.cs` | 51.59% | 81 | 0 | 43 | 33 | 175 |
+| JBIG2 codecs | `Pdf/Jbig2TextCodec.cs` | 45.62% | 96 | 3 | 47 | 71 | 235 |
+| JBIG2 codecs | `Pdf/Jbig2Refinement.cs` | 58.11% | 84 | 2 | 43 | 19 | 160 |
+| JBIG2 core | `Pdf/Jbig2ArithDecoder.cs` | 62.60% | 75 | 2 | 29 | 17 | 148 |
+| JBIG2 core | `Pdf/Jbig2GenericArith.cs` | 69.68% | 262 | 0 | 63 | 51 | 419 |
+| JBIG2 core | `Pdf/Jbig2PageDecoder.cs` | 65.77% | 221 | 0 | 86 | 29 | 384 |
+| JBIG2 core | `Pdf/Jbig2Symbols.cs` | 82.35% | 97 | 1 | 19 | 2 | 144 |
+
+The PDF/A run is **100% over the three files — no survivor and no uncovered mutant**. Its 20/5 timeout mutants
+are counted as detected (the suite hung on a mutated loop) and the compile-error/ignored columns (280/28 across
+the three files) sit outside the score. The 293 active mutants took 9 minutes 5 seconds.
+
+**The JBIG2 survivors were read and are findings, not a number to raise.** They cluster in paths the committed
+fixtures do not exercise: `TPGRON` refinement typical prediction (the template 0/1 fixtures enable ordinary
+prediction only), malformed symbol-dictionary flags and export-run guards, malformed text-region strip/instance
+counters, alternate reference-corner/transposed placement branches, the arithmetic decoder's exhausted-stream
+byte-in branches, and the generic template loops' out-of-bounds cases. The two codec runs scored 50.96% (266
+detected, 256 undetected) and 68.97% (658 detected, 296 undetected); the uncovered mutants are the same untested
+boundary branches, while the fixture comparisons kill the normal decode path. The guards added to the symbol and
+text loops bound malformed streams to `Failed` instead of spinning; closing the remaining gap needs fixtures for
+the malformed/variant branches and a `TPGRON` refinement fixture, recorded here rather than hidden by a lower
+mutation level.
+

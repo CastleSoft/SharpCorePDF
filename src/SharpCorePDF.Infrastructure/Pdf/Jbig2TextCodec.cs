@@ -150,6 +150,8 @@ internal static class Jbig2TextCodec
         var firstS = 0;
         var cursorS = 0;
         var instances = 0;
+        var steps = 0;
+        var stepLimit = (instanceCount * 8) + 64;
 
         while (instances < instanceCount)
         {
@@ -163,6 +165,11 @@ internal static class Jbig2TextCodec
 
             for (;;)
             {
+                if (++steps > stepLimit)
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+
                 if (firstSymbol)
                 {
                     if (Jbig2ArithInt.Decode(decoder, iafs, out var firstDelta) != 0)
