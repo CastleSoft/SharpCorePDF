@@ -21,7 +21,7 @@ FACT = re.compile(r"\[Fact(?:\([^)]*\))?\]")
 THEORY = re.compile(r"\[Theory(?:\([^)]*\))?\]")
 TOKEN = re.compile(
     r"\[(Fact|Theory)(?:\([^)]*\))?\]"  # a test attribute
-    r"|\[InlineData\(([^\]]*)\)\]"  # or one of its cases
+    r"|\[InlineData\((.*)\)\]"  # or one of its cases (the argument may hold a ']')
     r"|(?:Task|void)\s+(\w+)\s*\("  # or the method declaration that closes the block
 )
 

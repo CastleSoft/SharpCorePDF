@@ -2767,3 +2767,4 @@ static SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport.operator ==(SharpCore
 SharpCorePDF.Domain.ValueObjects.PdfAProfile.PdfA4 = 6 -> SharpCorePDF.Domain.ValueObjects.PdfAProfile
 SharpCorePDF.Domain.ValueObjects.PdfWarningKind.PdfAFeatureRepaired = 68 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
 SharpCorePDF.Domain.ValueObjects.PdfWarningKind.FormPaintLimitExceeded = 69 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
+SharpCorePDF.Domain.ValueObjects.PdfWarningKind.ImageFilterVariantUnsupported = 70 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind

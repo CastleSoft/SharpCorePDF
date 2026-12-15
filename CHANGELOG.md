@@ -24,7 +24,7 @@ nothing ran for it and the feed stayed at `1.8.0`. The entry below is kept becau
 is real and it is what the tree held that day; the content reaches the feed inside `1.10.0`, which is the
 version that was published on 2026-12-11.
 
-## [Unreleased]
+## [1.11.0] - 2026-12-15
 
 ### Added
 

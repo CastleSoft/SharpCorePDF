@@ -49,9 +49,9 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
 
-    <Version>1.10.0</Version>
-    <AssemblyVersion>1.10.0.0</AssemblyVersion>
-    <FileVersion>1.10.0.0</FileVersion>
+    <Version>1.11.0</Version>
+    <AssemblyVersion>1.11.0.0</AssemblyVersion>
+    <FileVersion>1.11.0.0</FileVersion>
     <Authors>MPCoreDeveloper</Authors>
     <Company>SharpCorePDF</Company>
     <Product>SharpCorePDF</Product>
@@ -67,7 +67,7 @@
       consumer reads before downloading. It stays a pointer rather than a copy: the changelog is the
       detail, and two copies of the same notes drift the moment one of them is edited.
     -->
-    <PackageReleaseNotes>1.10.0 - A JPEG 2000 image comes back as pixels. JPXDecode was framed in 1.9.0 and handed back undecoded; the reader now reconstructs the reversible 5/3 codestream - the MQ arithmetic coder, the tier-1 bit-plane passes, the packet headers and tag trees, the code-block walk and the level shift, all written here with no package and no native library - and exposes the samples as Gray8, Rgb24 or Cmyk32 through the same read model DCTDecode uses, with the stored codestream still in Data. The decoder is held to OpenJPEG's own opj_decompress: the four committed reversible fixtures decode to the pixels committed beside them bit for bit, and a validator repeats that reading on every push. A new PdfWarningKind.ImageFilterVariantUnsupported separates "this codestream is in a form this build does not reconstruct" from damage and from an unknown filter, so a caller can tell which of the three it is looking at. Inverse quantization, the 5/3 and 9/7 lifting and the RCT/ICT transform are the next slice and are not claimed here; JBIG2Decode remains a pass-through. One enum member is the only shipped-surface change. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>1.11.0 - The image readers finish their work and the PDF/A preflight reads the remaining limits. JBIG2Decode now decodes MMR and arithmetic generic regions (templates 0-3, with and without typical prediction), arithmetic symbol dictionaries and text regions, generic refinement, several regions composed onto the page and /DecodeParms /JBIG2Globals to Gray8, held to jbig2dec on 14 committed fixtures; JPXDecode decodes the inverse 5/3 and 9/7 wavelets over every decomposition level, the inverse RCT and ICT colour transforms and the lossy path within the two-level tolerance, and names every codestream outside its subset with PdfWarningKind.ImageFilterVariantUnsupported; and the PDF/A conversion checks the image, form, reference and PostScript XObject entries, halftone transfer functions, Separation and DeviceN colorant consistency and the 32-colorant limit, simple-font widths, TrueType encodings and cmap tables, predefined and embedded CMaps, Type 3 glyph operators, and the syntax bounds of 6.1.6 and 6.1.13, with the remaining gaps recorded in docs/validation.md. One enum member, PdfWarningKind.ImageFilterVariantUnsupported, moves from unshipped to shipped; nothing else on the surface changes shape. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <!--

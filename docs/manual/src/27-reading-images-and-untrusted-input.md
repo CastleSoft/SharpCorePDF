@@ -1,10 +1,11 @@
 # 27. Reading Images and Untrusted Input
 
-> **Availability.** This chapter documents what `1.8.0` added to the read side and what `1.9.0` and `1.10.0` add to
-> it: the image filters the reader decodes, how a colour space turns samples into a `PixelFormat`, the bounds and
-> hardening that keep a file the library did not write from reading as an instruction to allocate, the JPEG 2000
-> framing `1.9.0` added, and — new in `1.10.0` — the samples that framing now reconstructs for the reversible
-> codestream, with the forms it does not reconstruct named rather than guessed at.
+> **Availability.** This chapter documents what `1.8.0` added to the read side and what `1.9.0` through `1.11.0`
+> add to it: the image filters the reader decodes, how a colour space turns samples into a `PixelFormat`, the
+> bounds and hardening that keep a file the library did not write from reading as an instruction to allocate, the
+> JPEG 2000 framing `1.9.0` added, the samples `1.10.0` and `1.11.0` reconstruct for the reversible and lossy
+> codestreams, and the JBIG2 pages `1.11.0` decodes, with the forms they do not reconstruct named by
+> `ImageFilterVariantUnsupported` rather than guessed at.
 
 Chapter 8 introduced `IPdfContentReader.ReadImagesAsync` and the `DecodedPixels` a read may carry; this
 chapter is the reference for what those pixels are. Chapter 17 is the other half of the picture: the
@@ -65,10 +66,23 @@ of this filter", and each is a `PdfWarningKind` rather than a sentence to match 
 The decoder is written here, against ISO/IEC 15444-1 Annexes B.10, C and D, with no package and no native
 library, and it is held to an independent one: reversible codestreams must decode bit-exactly against
 OpenJPEG's own `opj_decompress`, which `docs/validation.md` check 13 repeats on every push. The inverse 5/3
-and 9/7 lifting, inverse quantization and both colour transforms are ported; the variants outside the subset
-(the T013b list) are the next slice;
+and 9/7 lifting, inverse quantization and both colour transforms are ported; the forms outside the subset are
+pinned by ten OpenJPEG-written variant fixtures, each refused with `ImageFilterVariantUnsupported`;
 [`docs/adr/0005-image-filter-decoders.md`](../../adr/0005-image-filter-decoders.md) records the acceptance they
-will be judged by, and `docs/parity.md` row 14 states where the row stands.
+are judged by, and `docs/parity.md` row 14 states where the row stands.
+
+### What JBIG2Decode answers today
+
+A JBIG2 page is reconstructed too. The reader walks the segment structure and applies the page information and
+every region in order: MMR (T.6) and arithmetic (MQ) generic regions for templates 0–3 with or without typical
+prediction, arithmetic symbol dictionaries and text regions, generic refinement with both templates, several
+regions composed onto the page with the five combination operators, and the `/DecodeParms /JBIG2Globals` stream
+resolved and decoded through its filters. The one-bit page comes back as `Gray8`. A form outside that set —
+typical prediction over non-standard adaptive template pixels for template 0, a Huffman-compressed symbol
+dictionary or text region, a refinement or aggregate symbol, a pattern dictionary, a halftone region or a
+striped page — is `ImageFilterVariantUnsupported`; a malformed or truncated stream is `ImageDataUnreadable`.
+The decoder is written here against ISO/IEC 14492-2 (T.88) with no package and no native library, and is held to
+`jbig2dec` on the committed fixtures by `docs/validation.md` check 14.
 
 ## Colour spaces, and when a sample becomes a colour
 

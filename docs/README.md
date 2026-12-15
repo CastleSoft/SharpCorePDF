@@ -9,7 +9,7 @@ long-form reference for the API.
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 1,570 tests cover and why the repeated names are not duplicates.
+- **[Test inventory](test-inventory.md)** — what the 1,653 tests cover and why the repeated names are not duplicates.
 - **[Roadmap and feature history](history/roadmap.md)** — the eight workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 
@@ -18,20 +18,20 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.10.0.pdf)** — 130 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.11.0.pdf)** — 130 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
-  file-name order is the chapter order. This edition describes `1.10.0`. Chapters 16 to 19 were written
+  file-name order is the chapter order. This edition describes `1.11.0`. Chapters 16 to 19 were written
   while `1.1.0` was the package on the feed, and their heads used to say which part of their surface it
   already carried — the annotation writer and the form model shipped there, while the form writer, the
   text layouter and the JPEG, BMP and GIF readers are what `1.2.0` added. They now describe the surface as
-  it stands. Earlier editions (`1.9.0` back to `1.0.0`) were removed from the tree to keep it small — they
+  it stands. Earlier editions (`1.10.0` back to `1.0.0`) were removed from the tree to keep it small — they
   were about 48 MB of binaries that change nothing — and remain in the repository history at the commit that
   shipped each one. Only the current edition ships in `docs/`, and the chapter numbers are kept so a
   cross-reference survives across editions. The PDF and the Markdown are in step: this edition includes the
-  diagnostics report in Chapter 8 — where `JPXDecode` now decodes the reversible codestream to pixels — the
-  stationery section in Chapter 14, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and it is
-  rebuilt before a release with
+  diagnostics report in Chapter 8 — where `JPXDecode` and `JBIG2Decode` decode to pixels — the stationery
+  section in Chapter 14, the remaining PDF/A preflight limits in Chapter 24, Chapter 26 (fonts) and Chapter 27
+  (the image decoders and the bounds for untrusted input), and it is rebuilt before a release with
   (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 
 | Chapter | What it covers |
@@ -63,7 +63,7 @@ bill, with the tariff left as a value to replace.
 | [24. Archival PDF (PDF/A)](manual/src/24-pdf-a.md) | The profiles, what is removed versus refused, archival edits, output intents, and the veraPDF evidence. |
 | [25. How This Manual Is Built](manual/src/25-how-this-manual-is-built.md) | The four build stages, the Markdown subset, the browser as a layout engine, the two passes that measure the contents, and the footer, bookmarks and metadata written with SharpCorePDF. |
 | [26. Fonts](manual/src/26-fonts.md) | Which fonts a document uses, whether each program travels with it, which pages select it, what a subset and a missing `/ToUnicode` mean, and what the read does not open. |
-| [27. Reading Images and Untrusted Input](manual/src/27-reading-images-and-untrusted-input.md) | The filters that turn a payload into pixels (RunLength, CCITT and JPEG beside Flate and LZW), the pixel formats they yield, the pass-through filters, and the bounds and hardening that make an untrusted file safe. |
+| [27. Reading Images and Untrusted Input](manual/src/27-reading-images-and-untrusted-input.md) | The filters that turn a payload into pixels (RunLength, CCITT, JPEG, JPEG 2000 and JBIG2 beside Flate and LZW), the pixel formats they yield, the forms named `ImageFilterVariantUnsupported`, and the bounds and hardening that make an untrusted file safe. |
 
 The first four chapters are the shortest path to a working merge. Chapters 5 to 10 cover one part of the
 API each, chapters 11 to 14 are for design context, authoring, ready-to-adapt recipes and editing, chapters
@@ -108,8 +108,8 @@ page, running footer and bookmarks stay in step.
 | [`api/1.1-api-review.md`](api/1.1-api-review.md) | The Phase 0 API review: placement, immutability, naming, dependency and platform rules for the 1.1 surface. |
 | [`measurements.md`](measurements.md) | The recorded cost of a merge, of a content read and of writing a page — allocations, wall time, throughput, retained heap and output bytes — and the performance and memory budgets they are read against, plus §10 on what a 100 MB document costs. |
 | [`roadmap-gap-analysis.md`](roadmap-gap-analysis.md) | The roadmap feedback read against this tree: which of its nine items had already shipped, which were the same capability under another name, what was genuinely missing, and the command output behind every claim (build, both test legs, the AOT publish and its measured start-up, the external validators, the mutation readings). |
-| [`validation.md`](validation.md) | The twelve independent validation checks: which readers that share no code with this library read its output (and which corpora and fuzzers its input), how each check was shown to fail before it was trusted, how to run them locally, and the defects they found that are not fixed yet. |
-| [`mutation-testing.md`](mutation-testing.md) | What the suite would notice changing: the Stryker configuration, how to read a report, the statuses that count toward the score, and the six recorded runs — what each survivor says about the tests, what moved between two readings, and the one assertion that was withdrawn after `1.4.0` and what it cost. |
+| [`validation.md`](validation.md) | The fifteen independent validation checks: which readers that share no code with this library read its output (and which corpora and fuzzers its input), how each check was shown to fail before it was trusted, how to run them locally, and the defects they found that are not fixed yet. |
+| [`mutation-testing.md`](mutation-testing.md) | What the suite would notice changing: the Stryker configuration, how to read a report, the statuses that count toward the score, and the recorded runs — what each survivor says about the tests, what moved between two readings, and the one assertion that was withdrawn after `1.4.0` and what it cost. |
 | [`aot.md`](aot.md) | The Native AOT and trimming claim: what the packages declare, the one overload that is outside it, the smoke app that proves it on win-x64 and linux-x64, and what AOT changes. |
 | [`release-checklist.md`](release-checklist.md) | The gates a version has to clear before it reaches nuget.org: version, packages, tests, coverage, changelog, symbols and the dry run. |
 | [`adr/`](adr/) | Architecture decision records. ADR-001 records the creation, editing and reading product boundary and the PDFsharp/PdfPig parity target; ADR-002 records the new-code coverage figure `1.1.0` ships with and the `1.2` task that closes it; ADR-003 records why the per-letter read model stays a record graph until 2.0, with the measurement that decided it; ADR-004 records the buffer-model decision — one `byte[]`, no pipelines, and the second read in a merge that is left open for approval. |

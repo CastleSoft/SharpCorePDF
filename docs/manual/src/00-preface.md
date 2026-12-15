@@ -6,7 +6,7 @@ pages from nothing, and changes the assembly of an existing document — which p
 order and with what rotation. It does all of that without calling a native library, a command line
 tool or a third-party PDF engine.
 
-This manual describes version **1.9.0** of the library. It is written for the developer who has to ship a
+This manual describes version **1.11.0** of the library. It is written for the developer who has to ship a
 feature, not only for the developer who wants to read source code: every chapter explains the behaviour you
 can rely on, the behaviour you should not rely on, and the code that exercises it.
 
@@ -44,7 +44,7 @@ trust surface: digital signatures and archival (PDF/A) output. Chapter 25 turns 
 converter that reads these chapters, the browser that lays the pages out, and the finishing pass this
 library writes. Chapter 26 is the font inspector: the fonts a document uses and whether each program travels with it. Chapter 27 is the image decoders of the read side: the filters that turn a payload into pixels, and the bounds and hardening that keep an untrusted file from reading as an instruction to allocate.
 
-**This edition describes `1.9.0`, and every chapter describes what the package ships.** Since `1.4.0` the
+**This edition describes `1.11.0`, and every chapter describes what the package ships.** Since `1.4.0` the
 changes a caller can see in the API are additive: a page can paint in a colour space the caller names
 (Chapter 15), the layout reader can read a page as horizontal row bands for a document known to be a table
 (Chapter 21), and a session keeps one parse open across several questions about the same document
@@ -52,7 +52,10 @@ changes a caller can see in the API are additive: a page can paint in a colour s
 inspector (Chapter 26); `1.7.0` added the stationery plan — a background template per page range, with a
 default — and the overlay and underlay layers it builds on (Chapter 14); `1.8.0` adds the one-call diagnostics report (Chapter 8), PDF/A-4 (Chapter 24), the image decoders that turn RunLength, CCITT and JPEG payloads into pixels, and the bounds and hardening that make reading an untrusted file safe (Chapter 27); `1.9.0` recognises `JPXDecode` and frames it before any sample is decoded, so a document's JPEG 2000 geometry, components and precision are known and a broken codestream is reported as damage rather than as a filter the library does not decode (Chapter 27), and it moves every external package to its current release; `1.10.0` decodes the reversible JPEG 2000 codestream
 `JPXDecode` names, so an archival document's image arrives as pixels and a codestream in a form that is not
-reconstructed yet is named as such rather than folded into damage (Chapter 27). Chapters 16 to 19 were written
+reconstructed yet is named as such rather than folded into damage (Chapter 27); `1.11.0` completes the image
+decoders — the JPEG 2000 wavelets, colour transforms and the lossy path, and JBIG2 generic regions, symbol
+dictionaries, text regions, refinement, composition and globals (Chapter 27) — and reads the rest of the PDF/A
+preflight limits (Chapter 24). Chapters 16 to 19 were written
 while `1.1.0` was the package on the feed, and each of their heads used to say which part of its surface
 `1.1.0` already carried; they now describe the surface as it stands. The numbers are kept rather than
 reassigned so that a cross-reference in one edition keeps pointing at the same chapter in the next.
@@ -80,9 +83,9 @@ GitHub documentation and the PDF. If you find a discrepancy between this text an
 is the source of truth; please open an issue so the text can be corrected. Chapter 25 describes how those
 files become the PDF you are reading.
 
-> **Version note.** This manual is written against 1.9.0. The public API is covered by an approved snapshot
+> **Version note.** This manual is written against 1.11.0. The public API is covered by an approved snapshot
 > in each project, so a change to a public member is a deliberate, reviewed event rather than an accident of
-> a refactoring. Code that compiles against `1.8.0` keeps compiling across this minor release — every addition
+> a refactoring. Code that compiles against `1.10.0` keeps compiling across this minor release — every addition
 > is additive — and the changelog records every addition and every change of behaviour.
 
 ## What you need

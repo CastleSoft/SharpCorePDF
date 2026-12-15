@@ -1,2 +1,1 @@
 #nullable enable
-SharpCorePDF.Domain.ValueObjects.PdfWarningKind.ImageFilterVariantUnsupported = 70 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind

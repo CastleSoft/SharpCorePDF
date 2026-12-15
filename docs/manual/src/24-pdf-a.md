@@ -164,8 +164,12 @@ read every rule of ISO 19005: a document with a violation it does not look for i
 `PdfAProfileWritten` warning says conformance is established elsewhere. How far that reaches is measured, not
 claimed. `docs/validation.md` records the result of converting the veraPDF test corpus — documents that each break
 one clause, and documents that each pass one — and judging every result with veraPDF 1.30.4, with the counts
-per profile and the clauses that remain: colour-space consistency between `Separation` arrays, font width and
-encoding rules, and a few more. `robustness.yml` repeats the measurement weekly and fails when the number of
+per profile and the clauses that remain: the Level U Unicode character-map rules, the font-program content
+rules, metadata extension schemas, permissions dictionaries and the values that need the program's own tables.
+What the analysis reads covers image, form, reference and PostScript XObject entries, halftone transfer
+functions, `Separation` and `DeviceN` colorant consistency and the 32-colorant limit, simple-font widths,
+TrueType encodings and cmap tables, predefined and embedded CMaps, Type 3 glyph operators and the syntax
+bounds of 6.1.6 and 6.1.13. `robustness.yml` repeats the measurement weekly and fails when the number of
 conversions veraPDF rejects rises.
 
 ## Archival edits

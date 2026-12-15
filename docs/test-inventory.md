@@ -5,7 +5,7 @@ answers two questions: what the 125 files under `tests/SharpCorePDF.Tests` hold,
 duplication worth pruning. The second answer is no, and this record says how that was checked, so a later
 pass can be held to the same reading rather than to a feeling.
 
-Recorded: 2026-12-14, `Release`, 1,648 tests executed on each of `net10.0` and `net11.0`.
+Recorded: 2026-12-15, `Release`, 1,653 tests executed on each of `net10.0` and `net11.0`.
 
 ## How the numbers were taken
 
@@ -23,16 +23,18 @@ verdict — the run below shows why that distinction matters.
 
 | Measure | Value |
 | --- | --- |
-| Test files | 125 |
-| Test methods | 1,210 (1,102 `[Fact]`, 108 `[Theory]`) |
-| `[InlineData]` cases | 497 |
-| Cases fed by `[MemberData]`/`[ClassData]` | 49, from three theories |
-| Executable tests per target framework | 1,648 |
+| Test files | 126 |
+| Test methods | 1,213 (1,103 `[Fact]`, 110 `[Theory]`) |
+| `[InlineData]` cases | 532 |
+| Cases fed by `[MemberData]`/`[ClassData]` | 18, from three theories |
+| Executable tests per target framework | 1,653 |
 | Helper and fixture files with no tests | 9 |
 
-The 1,648 is 1,102 facts + 497 inline cases + 49 member-data cases. The same count runs on `net10.0` and
-`net11.0`. The nine helper files — `PdfContentFixtures`, `SigningFixtures`, `TestAssets`, `PdfBuilder`,
-`TestPng`, `TestGif`, `TestBmp`, `TestJpeg` and `TestLzw` — hold no tests and are outside the count.
+The 1,653 is 1,103 facts + 532 inline cases + 18 member-data cases. The same count runs on `net10.0` and
+`net11.0`. An `[InlineData]` whose argument contains a `]` is one case; the script's earlier pattern
+dropped those, and it counts every attribute now. The nine helper files — `PdfContentFixtures`,
+`SigningFixtures`, `TestAssets`, `PdfBuilder`, `TestPng`, `TestGif`, `TestBmp`, `TestJpeg` and `TestLzw` —
+hold no tests and are outside the count.
 
 ## Where the tests are
 
@@ -71,8 +73,13 @@ Each candidate the plan named, and what the run found:
   `Writes_a_page_element_for_a_page_with_no_text`, `Writes_the_same_bytes_for_the_same_input` and
   `Escapes_text_that_looks_like_markup` — each asserting a different property over the same four formats.
   Counting per method rather than per file is what separates those from a duplicate.
-* **Two tests with the same body — none.** Bodies are compared with whitespace removed, so a copy-paste
-  that was only reindented would still be found; none is.
+* **Two tests with the same body — one candidate, kept.** `PdfJbig2FilterTests` holds
+  `Reports_a_text_region_shorter_than_its_header_as_damage` and
+  `Reports_a_refinement_region_shorter_than_its_header_as_damage`, whose bodies are the same because both
+  compose one segment type too short for its header and assert the page is refused as damage. They are two
+  theories over disjoint segment-type ranges — 4 and 6 for a text region, 40, 42 and 43 for a refinement —
+  and a shared helper would hide which range each names; the extractor compares the body, not the types it
+  covers.
 * **A test that asserts nothing — none.** The first reading reported eight, and all eight were
   expression-bodied tests (`=> Assert.Throws<…>(…)`) whose object initializer or interpolated string was
   read as a block body. The extractor now skips the parameter list and reads an expression body to its

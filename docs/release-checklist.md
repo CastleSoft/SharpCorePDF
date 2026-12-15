@@ -723,6 +723,54 @@ What is deliberately not in this version, and is tracked rather than implied:
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
 
+## G1–G9 at `1.11.0` (prepared, 2026-12-15)
+
+This version completes the image readers and the PDF/A preflight the `1.10.0` section left open: JBIG2
+(`JBIG2Decode`) decodes MMR and arithmetic generic regions (templates 0-3, with and without typical
+prediction), arithmetic symbol dictionaries and text regions, generic refinement, several regions composed
+onto the page and `/DecodeParms /JBIG2Globals`; JPEG 2000 (`JPXDecode`) decodes the inverse 5/3 and 9/7
+wavelets over every decomposition level, the inverse RCT/ICT colour transforms and the lossy path, and names
+every codestream outside its subset with `PdfWarningKind.ImageFilterVariantUnsupported`; and the PDF/A
+conversion checks the XObject entries, halftone transfer functions, `Separation`/`DeviceN` colorant rules,
+the remaining font dictionary, CMap and TrueType encoding rules, Type 3 glyph operators, the syntax bounds of
+6.1.6/6.1.13 and the page boundaries. No public member is added; one enum member,
+`PdfWarningKind.ImageFilterVariantUnsupported`, moves from `PublicAPI.Unshipped.txt` to
+`PublicAPI.Shipped.txt` in this commit.
+
+| Gate | State at `1.11.0` (in the working tree) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.11.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes** | `PdfWarningKind.ImageFilterVariantUnsupported = 70` moved from `SharpCorePDF.Domain/PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` in this commit, so every `PublicAPI.Unshipped.txt` is back to `#nullable enable`; nothing else on the surface was added or changed shape since `1.10.0`, and `RS0016`/`RS0017` are build errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | `dotnet build .\SharpCorePDF.slnx -c Release` is clean; every layer carries `lib/net10.0` and `lib/net11.0` |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.11.0] - 2026-12-15`, written in the same commit as the bump, and `PackageReleaseNotes` in `src/Directory.Build.props` carries the summary onto all five package pages |
+| G4 — symbols and reproducible binaries | **Yes, mechanism unchanged since 2026-11-14** | five `.nupkg`, four `.snupkg`; the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.11.0` needs no new subject |
+| G6 — a dry run on the commit to be tagged | **Not run yet** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit to be tagged |
+| G7 — the tag equals `<Version>` | **Not yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.11.0` / `1.11.0.0`; `v1.11.0` is the tag the owner pushes on the commit whose analysis is the newest on `main` |
+| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,653 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; the scoped Stryker run over the seven PDF/A preflight files scored **100.00%** (1,262 detected, 0 survivors — `docs/mutation-testing.md`) and the JBIG2 runs are recorded there beside it; `validate-jpx.py --require-openjpeg` reads all 20 JPEG 2000 fixtures with 0 differences in the validation container and `validate-jbig2.py --require-jbig2dec` all 14 JBIG2 fixtures (`docs/validation.md` checks 13 and 14); the examples app runs all 22 examples and exits 0; the manual is rebuilt as the `1.11.0` edition — 28 chapters, 130 pages, 245 bookmarks — and its own verifier reports `check: ok` |
+
+The manual is the `1.11.0` edition: `docs/SharpCorePDF-Manual-1.11.0.pdf`, 28 chapters, 130 pages, 245
+bookmarks, built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`). Chapter 27 gained the
+JBIG2 section and the JPEG 2000 subset state, chapter 24 the remaining preflight limits, and the preface
+records `1.11.0`. The `1.10.0` edition was removed from the tree as earlier editions were, and stays in the
+repository history at the commit that shipped it.
+
+What is deliberately not in this version, and is tracked rather than implied:
+
+- **The remaining PDF/A preflight limits** — the Level U Unicode character-map rules (`6.2.11.7.2`), the
+  font-program content rules, metadata extension schemas (`6.6.2.3`), permissions dictionaries (`6.1.12`) and
+  the values that need the program's own tables — stay unread; `docs/validation.md` lists them by clause and
+  the veraPDF false-success ratchet stands at 148.
+- **The JBIG2 forms the decoder refuses** — Huffman-compressed symbol dictionaries and text regions,
+  refinement/aggregate symbols, pattern dictionaries, halftone regions, striped pages and typical prediction
+  over non-standard adaptive template pixels for template 0 — are named by `ImageFilterVariantUnsupported`,
+  not decoded.
+- **The JPEG 2000 forms the decoder refuses** — precincts, another progression order, a code-block style
+  beyond the default, subsampled components, a non-zero image/tile origin, a second tile-part for one tile and
+  a component transform over anything but three components — are named by `ImageFilterVariantUnsupported`, not
+  decoded.
+
 ## G1–G9 at `1.9.0` (prepared, 2026-12-10)
 
 This version writes what the tree gathered since `1.8.0`: the first slice of `JPXDecode` — the JP2 container
