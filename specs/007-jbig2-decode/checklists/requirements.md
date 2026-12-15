@@ -26,5 +26,7 @@
 
 - [x] The arithmetic (MQ) generic region for templates 0–3 — delivered and held to `jbig2dec`.
 - [x] Typical prediction (TPGD) for templates 0–3 — delivered and held to `jbig2dec`.
-- [ ] Symbol dictionaries, text regions, refinement, composition and `JBIG2Globals` — named in `tasks.md` and
-  reported as a variant until they land.
+- [x] Symbol dictionaries, text regions, refinement, composition and `JBIG2Globals` — delivered and held to
+  `jbig2dec`: `PdfJbig2FilterTests` decodes the symbol/text page, the globals stream, the refinement region and
+  the composed page against the committed bitmaps, and `PdfContentReaderTests.Jbig2` takes the globals page
+  through the read model; `docs/validation.md` check 14.
