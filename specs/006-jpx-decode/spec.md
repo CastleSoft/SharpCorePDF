@@ -6,9 +6,9 @@
 
 **Status**: Phase A (JP2/J2K framing and recognition) delivered 2026-11-28; Phase B is partially delivered —
 tier-1 and tier-2 decode the samples (2026-12-11), the reversible 5/3 path lifts a codestream with a wavelet
-decomposition bit-exactly and both colour transforms are applied, and the inverse quantization and 9/7 path
-decode the lossy fixtures within the two-level tolerance (2026-12-14). The T013b variants remain open, see
-[tasks.md](./tasks.md).
+decomposition bit-exactly and both colour transforms are applied, the inverse quantization and 9/7 path decode
+the lossy fixtures within the two-level tolerance, and the T013b variants are pinned by fixtures that report
+`ImageFilterVariantUnsupported` (2026-12-14). See [tasks.md](./tasks.md).
 
 **Input**: User description: "Decode JPEG 2000 (`JPXDecode`) images to pixels — the next filter slice ADR-005 schedules, so an archival or scanned page written with a JP2 or raw J2K codestream yields samples instead of an unsupported-filter payload."
 

@@ -6,7 +6,8 @@
   reversible 5/3 codestream back as pixels (2026-12-11), with the inverse 5/3 lifting over every decomposition
   level and the inverse reversible colour transform bit-exact since 2026-12-14, and the inverse quantization,
   inverse 9/7 lifting and inverse ICT decode the lossy fixtures within the two-level tolerance since
-  2026-12-14; `JBIG2Decode`'s generic region — MMR (G4), and the
+  2026-12-14, and the T013b variants are pinned by fixtures and refused as `ImageFilterVariantUnsupported`;
+  `JBIG2Decode`'s generic region — MMR (G4), and the
   arithmetic (MQ) path for all four templates, with or without typical prediction — reaches a caller as pixels
   (2026-12-13), with symbol dictionary and text region the remaining slices
 - **Date**: 2026-11-14
@@ -364,10 +365,34 @@ pins even- and odd-origin 9/7 lines, a single sample, zero levels and the refuse
 scalar-derived `QCD` expansion and malformed scalar payloads. `docs/tools/validate-jpx.py` now names ten
 fixtures.
 
-The remaining JPX slice is the set of variants T013b names: precincts, another progression order, code-block
-styles beyond the default, a second tile-part per tile, and non-unit subsampling or tile origin. A codestream
+The remaining JPX slice was the set of variants T013b names; it landed in the next section. A codestream
 whose wavelet and quantization style disagree — an irreversible transform with style 0, or a reversible one
 with style 1 or 2 — is refused as a variant, as is a component transform over anything but three components.
+
+## The JPX variants, pinned as fixtures (2026-12-14)
+
+Ten OpenJPEG-written fixtures state each form the decoder refuses and name its answer
+`ImageFilterVariantUnsupported`:
+
+| Fixture | What it states |
+| --- | --- |
+| `jpx-variant-bypass.jp2` | code-block style `BYPASS` (`-M 1`) |
+| `jpx-variant-reset.jp2` | code-block style `RESET` (`-M 2`) |
+| `jpx-variant-termination.jp2` | code-block style `TERMALL` (`-M 4`) |
+| `jpx-variant-vertical-causal.jp2` | code-block style `VSC` (`-M 8`) |
+| `jpx-variant-segmentsymbol.jp2` | code-block style `SEGSYM` (`-M 32`) |
+| `jpx-variant-precincts.jp2` | explicit precinct subdivision (`Scod` bit 0) |
+| `jpx-variant-progression.jp2` | `RLCP` progression order |
+| `jpx-variant-subsampling.jp2` | 2 × 2 component subsampling on a 31 × 31 image |
+| `jpx-variant-tileorigin.jp2` | non-zero image origin (2, 2) and tile origin (1, 1) |
+| `jpx-variant-tileparts.jp2` | three tile-parts for one tile (`TNsot = 3`) |
+
+`docs/tools/make_jpx_variant_fixtures.py` regenerates them with `opj_compress` (2.5.0 in the validation image)
+and Pillow writes the reference pixels beside them; `docs/tools/validate-jpx.py` names all twenty fixtures.
+`JpxSamplesTests` asserts each is reported as a variant and reads back the field each fixture states. The decoder
+also now refuses a non-zero image or tile origin up front, and detects a tile that declares more than one
+tile-part from `SOT`'s `TNsot` before trying to decode a partial tile-part as if it were the whole tile; a
+`TNsot` of one with a later `TPsot` above zero is still caught by the existing variant check.
 
 ## Fixtures for the JBIG2 slice (2026-12-13)
 
@@ -442,5 +467,5 @@ TPGD at bit 4 and the template at bits 2–3, which decodes the wrong context.
 | `RunLengthDecode` | **Implemented** (2026-11-14) |
 | `CCITTFaxDecode` | **Implemented** (2026-11-15) |
 | `DCTDecode` | **Baseline (SOF0/SOF1) and progressive (SOF2) implemented, fancy upsampling** (2026-11-15); `JPXDecode` next |
-| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11); **the inverse 5/3 lifting over any decomposition level, in tiles and across components, and the inverse reversible colour transform over three components are bit-exact against OpenJPEG since 2026-12-14**; **inverse quantization (styles 1 and 2), the inverse 9/7 lifting and the inverse ICT decode both lossy fixtures within the two-level tolerance since 2026-12-14**; the T013b variants are the remaining slice and are named by `ImageFilterVariantUnsupported` |
+| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11); **the inverse 5/3 lifting over any decomposition level, in tiles and across components, and the inverse reversible colour transform over three components are bit-exact against OpenJPEG since 2026-12-14**; **inverse quantization (styles 1 and 2), the inverse 9/7 lifting and the inverse ICT decode both lossy fixtures within the two-level tolerance since 2026-12-14**; **the T013b variants are pinned by ten fixtures and named by `ImageFilterVariantUnsupported` since 2026-12-14 — the JPX subset is complete** |
 | `JBIG2Decode` | **A page coded as one generic region — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction — covering it is decoded to `Gray8`** (2026-12-13), bit-exact against `jbig2dec` on committed fixtures; symbol dictionaries, text regions and generic refinement are the remaining slices, and a page that needs one is named by `ImageFilterVariantUnsupported` |

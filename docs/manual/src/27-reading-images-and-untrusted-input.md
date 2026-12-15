@@ -54,7 +54,7 @@ The subset this edition reconstructs is deliberately narrow, and the record says
 | The codestream | The answer |
 | --- | --- |
 | reversible 5/3 with no quantization, or irreversible 9/7 with scalar-derived or scalar-expounded quantization (any decomposition level); one precinct per band, LRCP progression, the default code-block style; no component transform or RCT/ICT over three components; unit subsampling; one tile-part per tile; one, three or four components | pixels, in the format the component count states |
-| outside that subset — a wavelet and quantization style that disagree, a quantization style beyond scalar derived/expounded, a component transform over anything but three components, precincts, another progression order, a code-block style beyond the default, subsampled components, a second tile-part for one tile | `IsDecodable` false, no pixels, and `ImageFilterVariantUnsupported`, whose remark names the form |
+| outside that subset — a wavelet and quantization style that disagree, a quantization style beyond scalar derived/expounded, a component transform over anything but three components, precincts, another progression order, a code-block style beyond the default, subsampled components, a non-zero image or tile origin, a second tile-part for one tile | `IsDecodable` false, no pixels, and `ImageFilterVariantUnsupported`, whose remark names the form |
 | identifies itself as JPEG 2000 and cannot be read — no tile data, a broken packet, a stream cut short | `IsDecodable` false, no pixels, and `ImageDataUnreadable`: this is damage |
 | not recognisably JPEG 2000 at all | the older, safer answer: an unsupported filter |
 

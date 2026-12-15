@@ -32,8 +32,9 @@ internal enum JpxSampleOutcome
     /// The payload is JPEG 2000, and its codestream states a form this build does not reconstruct: a wavelet and
     /// quantization style that disagree, a quantization style beyond scalar derived or expounded, a component
     /// transform outside three components, precinct subdivision, a progression order other than LRCP, a code-block
-    /// style beyond the default, subsampled components, a second tile-part for one tile, per-component overrides,
-    /// or a component count other than one, three or four. It is not damaged; it is outside the ported subset.
+    /// style beyond the default, subsampled components, a non-zero image or tile origin, a second tile-part for
+    /// one tile, per-component overrides, or a component count other than one, three or four. It is not damaged;
+    /// it is outside the ported subset.
     /// </summary>
     Variant,
 
@@ -52,7 +53,8 @@ internal enum JpxSampleOutcome
 /// <para>
 /// This is the slice <see cref="JpxCodestream"/> leaves for later, and it states its own boundary rather than
 /// guessing outside it. What it reads is a codestream with the default code-block style, no precinct
-/// subdivision, one tile-part per tile, the LRCP progression order and unit subsampling: the reversible 5/3
+/// subdivision, one tile-part per tile, the LRCP progression order, unit subsampling and zero image/tile origins:
+/// the reversible 5/3
 /// transform with the no-quantization style, or the irreversible 9/7 transform with scalar derived or scalar
 /// expounded quantization, and the matching colour transform (RCT or ICT) over three components where the
 /// codestream states one. Anything else is refused with <see langword="false"/>, so the caller keeps reporting
@@ -172,6 +174,10 @@ internal static class JpxSamples
             || layout.ProgressionOrder != 0
             || layout.CodeBlockStyle != 0
             || (layout.ComponentTransform && layout.Components.Length != 3)
+            || layout.OriginX != 0
+            || layout.OriginY != 0
+            || layout.TileOriginX != 0
+            || layout.TileOriginY != 0
             || layout.HasComponentOverrides
             || layout.Layers < 1
             || layout.TilePartOffset < 0
@@ -319,15 +325,16 @@ internal static class JpxSamples
             var tileIndex = BinaryPrimitives.ReadUInt16BigEndian(codestream.Slice(position + 4, 2));
             var tilePartBytes = BinaryPrimitives.ReadUInt32BigEndian(codestream.Slice(position + 6, 4));
             var tilePartIndex = codestream[position + 10];
+            var tilePartCount = codestream[position + 11];
 
             if (tileIndex >= decoded.Length)
             {
                 return JpxSampleOutcome.Damaged;
             }
 
-            // A second tile-part for a tile, or a tile-part numbered above zero, is a codestream split
-            // across a progression this build does not join. It is a variant, not damage.
-            if (tilePartIndex != 0 || decoded[tileIndex])
+            // A codestream that states more than one tile-part for a tile, or a tile-part numbered above zero,
+            // is split across a progression this build does not join. It is a variant, not damage.
+            if (tilePartCount > 1 || tilePartIndex != 0 || decoded[tileIndex])
             {
                 return JpxSampleOutcome.Variant;
             }

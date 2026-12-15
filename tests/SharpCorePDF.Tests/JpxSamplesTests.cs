@@ -162,6 +162,43 @@ public sealed class JpxSamplesTests
         Assert.True(worst <= 2, $"{name} differs by {worst} level(s), above the two ADR-005 allows");
     }
 
+    /// <summary>Every variant fixture this build refuses is reported as a variant, not as damage.</summary>
+    /// <param name="name">The fixture file name.</param>
+    [Theory]
+    [InlineData("jpx-variant-bypass.jp2")]
+    [InlineData("jpx-variant-reset.jp2")]
+    [InlineData("jpx-variant-termination.jp2")]
+    [InlineData("jpx-variant-vertical-causal.jp2")]
+    [InlineData("jpx-variant-segmentsymbol.jp2")]
+    [InlineData("jpx-variant-precincts.jp2")]
+    [InlineData("jpx-variant-progression.jp2")]
+    [InlineData("jpx-variant-subsampling.jp2")]
+    [InlineData("jpx-variant-tileorigin.jp2")]
+    [InlineData("jpx-variant-tileparts.jp2")]
+    public void Refuses_a_variant_fixture_as_a_variant(string name)
+    {
+        Assert.False(JpxSamples.TryDecode(File.ReadAllBytes(Fixture(name)), Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+    }
+
+    /// <summary>The variant fixtures state the fields whose refusal they pin.</summary>
+    [Fact]
+    public void Reads_the_fields_the_variant_fixtures_state()
+    {
+        Assert.Equal(1, Layout("jpx-variant-bypass.jp2").CodeBlockStyle);
+        Assert.Equal(2, Layout("jpx-variant-reset.jp2").CodeBlockStyle);
+        Assert.Equal(4, Layout("jpx-variant-termination.jp2").CodeBlockStyle);
+        Assert.Equal(8, Layout("jpx-variant-vertical-causal.jp2").CodeBlockStyle);
+        Assert.Equal(32, Layout("jpx-variant-segmentsymbol.jp2").CodeBlockStyle);
+        Assert.Equal(1, Layout("jpx-variant-precincts.jp2").CodingStyle);
+        Assert.Equal(1, Layout("jpx-variant-progression.jp2").ProgressionOrder);
+        Assert.Equal(2, Layout("jpx-variant-subsampling.jp2").Components[0].HorizontalSubsampling);
+        Assert.Equal(2, Layout("jpx-variant-subsampling.jp2").Components[0].VerticalSubsampling);
+        Assert.Equal(2, Layout("jpx-variant-tileorigin.jp2").OriginX);
+        Assert.Equal(1, Layout("jpx-variant-tileorigin.jp2").TileOriginX);
+        Assert.Equal(3, File.ReadAllBytes(Fixture("jpx-variant-tileparts.jp2")).Count(value => value == 0x90));
+    }
+
     /// <summary>The scalar expounded quantization a lossy codestream states is read in full.</summary>
     [Fact]
     public void Reads_the_scalar_expounded_quantization_a_lossy_codestream_states()
@@ -259,6 +296,15 @@ public sealed class JpxSamplesTests
     /// <param name="name">The fixture file name.</param>
     /// <returns>The absolute path under the test assets folder.</returns>
     private static string Fixture(string name) => Path.Combine(TestAssets.Folder, "jpx", name);
+
+    /// <summary>Reads a fixture's main-header layout, insisting that it parses.</summary>
+    /// <param name="name">The fixture file name.</param>
+    /// <returns>The layout.</returns>
+    private static JpxLayout Layout(string name)
+    {
+        Assert.True(JpxCodestream.TryReadLayout(File.ReadAllBytes(Fixture(name)), out var layout));
+        return layout;
+    }
 
     /// <summary>Finds where a codestream's <c>COD</c> segment starts, insisting that the fixture carries one.</summary>
     /// <param name="payload">The codestream to search.</param>

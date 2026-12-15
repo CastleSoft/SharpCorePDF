@@ -71,6 +71,12 @@ version that was published on 2026-12-11.
   `jpx-rgb-lossy-rct.jp2` (`mct=1`) decode within the two sample levels ADR-005 allows; `docs/tools/validate-jpx.py`
   now names ten fixtures. A wavelet and quantization style that disagree, or a component transform over anything
   other than three components, remains refused with `ImageFilterVariantUnsupported`. No public member is added.
+- **Every JPEG 2000 variant the decoder refuses is now pinned by a fixture and an external reading.** Ten
+  OpenJPEG-written fixtures commit the code-block styles (bypass, reset, termination, vertical-causal,
+  segmentation symbol), precincts, the `RLCP` progression order, component subsampling, a non-zero image/tile
+  origin and a three-tile-part tile; each is reported with `ImageFilterVariantUnsupported`, and
+  `docs/tools/validate-jpx.py` now names twenty fixtures. `docs/tools/make_jpx_variant_fixtures.py` regenerates
+  them through `opj_compress`. No public member is added.
 
 ### Fixed
 

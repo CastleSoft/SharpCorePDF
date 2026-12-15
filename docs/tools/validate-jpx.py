@@ -41,6 +41,16 @@ FIXTURES = [
     ("jpx-rgb-tiled-wavelet.jp2", 0),
     ("jpx-rgb-lossy.jp2", 2),
     ("jpx-rgb-lossy-rct.jp2", 2),
+    ("jpx-variant-bypass.jp2", 0),
+    ("jpx-variant-reset.jp2", 0),
+    ("jpx-variant-termination.jp2", 0),
+    ("jpx-variant-vertical-causal.jp2", 0),
+    ("jpx-variant-segmentsymbol.jp2", 0),
+    ("jpx-variant-precincts.jp2", 0),
+    ("jpx-variant-progression.jp2", 0),
+    ("jpx-variant-subsampling.jp2", 0),
+    ("jpx-variant-tileorigin.jp2", 0),
+    ("jpx-variant-tileparts.jp2", 0),
 ]
 
 CODESTREAM_SUFFIXES = {".jp2", ".j2k"}

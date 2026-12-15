@@ -8,9 +8,9 @@ pixels Pillow's OpenJPEG decode produced for them, because `opj_decompress` is n
 environment.
 
 **Split**: Phase A (framing and recognition) is delivered. Phase B's entropy layers (tier-1 and tier-2) and its
-reversible 5/3 inverse lifting, inverse quantization, the 9/7 path and both colour transforms (RCT and ICT) are
-delivered and pinned against OpenJPEG; the variants T013b names are still open — a task is checked only when its
-evidence exists.
+reversible 5/3 inverse lifting, inverse quantization, the 9/7 path, both colour transforms (RCT and ICT) and the
+T013b variant fixtures are delivered and pinned against OpenJPEG — a task is checked only when its evidence
+exists.
 
 ## Phase A — framing and recognition (delivered)
 
@@ -68,10 +68,13 @@ evidence exists.
   `docs/tools/validate-jpx.py` reads the same five fixtures back with **`opj_decompress`** — inside
   `docker-compose.validation.yml`, because a Windows workstation has no such command — and every one agrees
   exactly, so the acceptance ADR-005 names is now measured with the tool it names, on every push.
-- [ ] **T013b** the variants this slice refuses, each with a fixture and a reading: a wavelet decomposition
-  (`DecompositionLevels > 0`), precinct subdivision, a progression order other than LRCP, a code-block style other
-  than the default (bypass, reset, termination, vertical-causal, segmentation symbol), more than one tile-part per
-  tile, and a non-unit subsampling or tile origin.
+- [x] **T013b** the variants this slice refuses, each with a fixture and a reading: ten OpenJPEG-written variant
+  fixtures (`jpx-variant-bypass`, `-reset`, `-termination`, `-vertical-causal`, `-segmentsymbol`, `-precincts`,
+  `-progression`, `-subsampling`, `-tileorigin`, `-tileparts`) are committed with Pillow's pixels beside them and
+  read by `validate-jpx.py`; `JpxSamplesTests` asserts each is reported as a variant and that each fixture states
+  the field whose refusal it pins. `JpxSamples` now also refuses non-zero image/tile origins and detects a tile
+  that states more than one tile-part (`TNsot > 1`). `docs/tools/make_jpx_variant_fixtures.py` regenerates the
+  fixtures through `opj_compress` (locally or in the validation container).
 - [x] **T014** `JpxWavelet.cs` — the inverse 5/3 lifting (port of OpenJPEG `dwt.c`'s two-pass
   `opj_dwt_decode_1_`): interleaving by the resolution origin's parity, the update and prediction steps with
   repeated edge samples, run over every level per tile component. `JpxCodestream` reads every `QCD` sub-band
