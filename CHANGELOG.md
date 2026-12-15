@@ -106,6 +106,7 @@ version that was published on 2026-12-11.
   pixels instead of being decoded.** `ImagePixels.Of` treated the compressed bytes as uncompressed eight-bit
   samples when their length matched the declared geometry; it now excludes `JPXDecode` the way it already
   excluded `DCTDecode`, so the samples the reader reconstructed are what a caller receives.
+- Text and layout extraction stay fast on pages with very large numbers of lines. The lines found are unchanged.
 
 ## [1.10.0] - 2026-12-11
 

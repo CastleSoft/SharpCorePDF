@@ -18,23 +18,12 @@ internal static class LineGrouper
     /// <returns>The lines of the page, top to bottom, each line's words left to right.</returns>
     public static List<TextLine> Group(IEnumerable<PdfWord> words)
     {
-        var lines = new List<List<PdfWord>>();
-
-        foreach (var word in words
+        var ordered = words
             .OrderByDescending(word => word.BaselineY)
-            .ThenBy(word => word.BoundingBox.Left))
-        {
-            var line = lines.Find(candidate => Shares(candidate, word));
-
-            if (line is null)
-            {
-                lines.Add([word]);
-            }
-            else
-            {
-                line.Add(word);
-            }
-        }
+            .ThenBy(word => word.BoundingBox.Left)
+            .ToList();
+        var lines = LineIndex.Gather(
+            ordered, TextGeometry.BaselineTolerance, TextGeometry.LineReach, sizelessJoinsAnyBaseline: true);
 
         foreach (var line in lines)
         {
@@ -44,26 +33,5 @@ internal static class LineGrouper
         lines.Sort((left, right) => right[0].BaselineY.CompareTo(left[0].BaselineY));
 
         return [.. lines.Select(line => new TextLine { Words = line, Bounds = TextGeometry.Bounds(line) })];
-    }
-
-    /// <summary>Decides whether a word sits on the baseline of a line and near enough to belong to it.</summary>
-    /// <param name="line">The words already gathered on the line.</param>
-    /// <param name="word">The word being placed.</param>
-    /// <returns><see langword="true"/> when the word belongs to the line.</returns>
-    private static bool Shares(List<PdfWord> line, PdfWord word)
-    {
-        var size = Math.Max(line[0].FontSize, word.FontSize);
-
-        if (size > 0d && Math.Abs(line[0].BaselineY - word.BaselineY) > size * TextGeometry.BaselineTolerance)
-        {
-            return false;
-        }
-
-        var left = line.Min(candidate => candidate.BoundingBox.Left);
-        var right = line.Max(candidate => candidate.BoundingBox.Right);
-        var reach = Math.Max(size, 0d) * TextGeometry.LineReach;
-
-        return word.BoundingBox.Left <= right + reach
-            && word.BoundingBox.Right >= left - reach;
     }
 }

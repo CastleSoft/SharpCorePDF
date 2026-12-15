@@ -1,6 +1,7 @@
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
+using SharpCorePDF.Infrastructure.Reading.LayoutAnalysis;
 
 namespace SharpCorePDF.Infrastructure;
 
@@ -199,21 +200,8 @@ public sealed partial class PdfPageContentReader
     /// </remarks>
     private static List<List<PdfWord>> BuildLines(List<PdfWord> words)
     {
-        var lines = new List<List<PdfWord>>();
-
-        foreach (var word in words.OrderByDescending(word => word.BaselineY).ThenBy(word => word.BoundingBox.Left))
-        {
-            var line = lines.Find(candidate => Shares(candidate, word));
-
-            if (line is null)
-            {
-                lines.Add([word]);
-            }
-            else
-            {
-                line.Add(word);
-            }
-        }
+        var ordered = words.OrderByDescending(word => word.BaselineY).ThenBy(word => word.BoundingBox.Left).ToList();
+        var lines = LineIndex.Gather(ordered, BaselineTolerance, reachInEms: 3d, sizelessJoinsAnyBaseline: false);
 
         foreach (var line in lines)
         {
@@ -223,26 +211,6 @@ public sealed partial class PdfPageContentReader
         lines.Sort((left, right) => right[0].BaselineY.CompareTo(left[0].BaselineY));
 
         return lines;
-    }
-
-    /// <summary>Decides whether a word sits on the baseline of a line and near enough to belong to it.</summary>
-    /// <param name="line">The words already gathered on the line.</param>
-    /// <param name="word">The word being placed.</param>
-    /// <returns><see langword="true"/> when the word belongs to the line.</returns>
-    private static bool Shares(List<PdfWord> line, PdfWord word)
-    {
-        var size = Math.Max(line[0].FontSize, word.FontSize);
-
-        if (size <= 0d || Math.Abs(line[0].BaselineY - word.BaselineY) > size * BaselineTolerance)
-        {
-            return false;
-        }
-
-        var left = line.Min(candidate => candidate.BoundingBox.Left);
-        var right = line.Max(candidate => candidate.BoundingBox.Right);
-
-        return word.BoundingBox.Left <= right + (size * 3d)
-            && word.BoundingBox.Right >= left - (size * 3d);
     }
 
     /// <summary>Groups lines into blocks: lines that follow one another down the page.</summary>
