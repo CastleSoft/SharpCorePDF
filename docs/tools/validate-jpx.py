@@ -40,6 +40,7 @@ FIXTURES = [
     ("jpx-rgb-wavelet-rct.jp2", 0),
     ("jpx-rgb-tiled-wavelet.jp2", 0),
     ("jpx-rgb-lossy.jp2", 2),
+    ("jpx-rgb-lossy-rct.jp2", 2),
 ]
 
 CODESTREAM_SUFFIXES = {".jp2", ".j2k"}

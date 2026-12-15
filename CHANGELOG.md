@@ -53,8 +53,8 @@ version that was published on 2026-12-11.
   fixtures are committed with the pixels Pillow decodes from them beside them — a 19 × 13 grayscale image at two
   levels, a 16 × 16 RGB image at two levels, and the same image in 8 × 8 tiles at one level — and decode byte for
   byte; `docs/tools/validate-jpx.py` names all eight fixtures. A lossy codestream, inverse quantization, the
-  inverse 9/7 path and the inverse RCT/ICT remain refused with `ImageFilterVariantUnsupported` until their slices
-  land. No public member is added.
+  inverse 9/7 path and the inverse RCT/ICT were refused with `ImageFilterVariantUnsupported` until the slice
+  below landed. No public member is added.
 - **A JPEG 2000 codestream that states the reversible colour transform now decodes to RGB pixels, bit-exactly.**
   `JPXDecode` previously refused a `COD` component transform as a variant; `JpxColourTransform` now applies the
   inverse RCT of ISO/IEC 15444-1 Annex G (`G = Y - ((Cb + Cr) >> 2)`, `R = Cr + G`, `B = Cb + G`, with the
@@ -63,6 +63,14 @@ version that was published on 2026-12-11.
   `ImageFilterVariantUnsupported`, as is the irreversible colour transform until the 9/7 slice. An OpenJPEG-written
   `mct=1` fixture, `jpx-rgb-wavelet-rct.jp2`, is committed with Pillow's pixels beside it and decodes byte for
   byte; `docs/tools/validate-jpx.py` now names nine fixtures. No public member is added.
+- **A lossy JPEG 2000 codestream now decodes, with or without the irreversible colour transform.** The reader
+  reads the scalar-derived and scalar-expounded quantization tables `QCD` states (exponents and mantissas),
+  computes each band's step, scales the tier-1 coefficients into floating point, runs the inverse 9/7 lifting of
+  ISO/IEC 15444-1 Annex F in `JpxWavelet`, and applies the inverse ICT across three components in
+  `JpxColourTransform` before rounding and the level shift. Both `jpx-rgb-lossy.jp2` (`mct=0`) and the new
+  `jpx-rgb-lossy-rct.jp2` (`mct=1`) decode within the two sample levels ADR-005 allows; `docs/tools/validate-jpx.py`
+  now names ten fixtures. A wavelet and quantization style that disagree, or a component transform over anything
+  other than three components, remains refused with `ImageFilterVariantUnsupported`. No public member is added.
 
 ### Fixed
 

@@ -3,8 +3,8 @@ using SharpCorePDF.Infrastructure.Pdf;
 namespace SharpCorePDF.Tests;
 
 /// <summary>
-/// Tests of the inverse reversible colour transform: the arithmetic the standard states, its arithmetic floor on
-/// a negative sum, and the plane sets it refuses.
+/// Tests of the inverse colour transforms: the reversible integer arithmetic the standard states, its arithmetic
+/// floor on a negative sum, the irreversible floating-point matrix, and the plane sets both refuse.
 /// </summary>
 public sealed class JpxColourTransformTests
 {
@@ -66,6 +66,46 @@ public sealed class JpxColourTransformTests
         var uneven = Planes([1, 2], [3, 4], [5]);
         Assert.False(JpxColourTransform.InverseRct(uneven));
         Assert.Equal([1, 2], uneven[0].Samples);
+    }
+
+    /// <summary>The irreversible transform turns luminance and both chrominances into red, green and blue.</summary>
+    [Fact]
+    public void Inverts_the_irreversible_colour_transform()
+    {
+        float[] luminance = [100f, 10f];
+        float[] chromaBlue = [10f, -5f];
+        float[] chromaRed = [20f, -4f];
+
+        Assert.True(JpxColourTransform.InverseIct(luminance, chromaBlue, chromaRed));
+        Assert.Equal(128.04f, luminance[0], 2);
+        Assert.Equal(82.276f, chromaBlue[0], 2);
+        Assert.Equal(117.72f, chromaRed[0], 2);
+        Assert.Equal(4.392f, luminance[1], 2);
+        Assert.Equal(14.577f, chromaBlue[1], 2);
+        Assert.Equal(1.14f, chromaRed[1], 2);
+    }
+
+    /// <summary>A null plane of the irreversible transform is a caller mistake rather than a refused transform.</summary>
+    [Fact]
+    public void Refuses_a_null_irreversible_plane()
+    {
+        Assert.Throws<ArgumentNullException>(() => JpxColourTransform.InverseIct(null!, [], []));
+        Assert.Throws<ArgumentNullException>(() => JpxColourTransform.InverseIct([], null!, []));
+        Assert.Throws<ArgumentNullException>(() => JpxColourTransform.InverseIct([], [], null!));
+    }
+
+    /// <summary>Irreversible planes whose lengths differ are refused, leaving the samples untouched.</summary>
+    [Fact]
+    public void Refuses_an_irreversible_plane_set_the_transform_cannot_apply_to()
+    {
+        float[] luminance = [1f, 2f];
+        float[] chromaBlue = [3f, 4f];
+        float[] shortRed = [5f];
+
+        Assert.False(JpxColourTransform.InverseIct(luminance, chromaBlue, shortRed));
+        Assert.Equal([1f, 2f], luminance);
+        Assert.False(JpxColourTransform.InverseIct(luminance, [3f], chromaBlue));
+        Assert.Equal([1f, 2f], luminance);
     }
 
     /// <summary>Builds one-sample-per-plane values into planes of the same length.</summary>

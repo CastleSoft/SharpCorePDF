@@ -13,8 +13,8 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// </para>
 /// <para>
 /// It runs on a tile component after the inverse wavelet and before the DC level shift, which is the order work
-/// follows in <c>tcd.c</c>. The irreversible transform (ICT) belongs to the 9/7 path, where the values are not
-/// integers; it arrives with that slice.
+/// follows in <c>tcd.c</c>. The irreversible transform (ICT) is the floating-point counterpart the 9/7 path
+/// uses, with the coefficients OpenJPEG's <c>opj_mct_decode_real</c> states.
 /// </para>
 /// </remarks>
 internal static class JpxColourTransform
@@ -52,6 +52,39 @@ internal static class JpxColourTransform
             luminance[index] = red + green;
             chromaBlue[index] = green;
             chromaRed[index] = blue + green;
+        }
+
+        return true;
+    }
+
+    /// <summary>Applies the inverse irreversible colour transform to three floating-point planes in place.</summary>
+    /// <param name="luminance">The luminance plane.</param>
+    /// <param name="chromaBlue">The blue chrominance plane.</param>
+    /// <param name="chromaRed">The red chrominance plane.</param>
+    /// <returns>
+    /// <see langword="true"/> when the three planes have one length and were transformed; <see langword="false"/>
+    /// for a plane set the transform cannot apply to.
+    /// </returns>
+    public static bool InverseIct(float[] luminance, float[] chromaBlue, float[] chromaRed)
+    {
+        ArgumentNullException.ThrowIfNull(luminance);
+        ArgumentNullException.ThrowIfNull(chromaBlue);
+        ArgumentNullException.ThrowIfNull(chromaRed);
+
+        if (luminance.Length != chromaBlue.Length || luminance.Length != chromaRed.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < luminance.Length; index++)
+        {
+            var y = luminance[index];
+            var u = chromaBlue[index];
+            var v = chromaRed[index];
+
+            luminance[index] = y + (v * 1.402f);
+            chromaBlue[index] = y - (u * 0.34413f) - (v * 0.71414f);
+            chromaRed[index] = y + (u * 1.772f);
         }
 
         return true;

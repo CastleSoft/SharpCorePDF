@@ -30,7 +30,7 @@ Which filters reach pixels:
 | `RunLengthDecode` | PackBits runs, stopping at the end-of-data byte or the end of the stream | as the samples state |
 | `CCITTFaxDecode` | Group 3 (one- and two-dimensional) and Group 4 bilevel fax; `K`, `Columns`, `Rows`, `BlackIs1`, `EncodedByteAlign` and `EndOfLine` are honoured | `Gray8` |
 | `DCTDecode` | baseline and extended sequential, and progressive JPEG; a subsampled component is upsampled with libjpeg's 3:1 fancy filter | `Gray8`, `Rgb24` (YCbCr converted), `Cmyk32` (Adobe YCCK) |
-| `JPXDecode`, `JPX` | the reversible 5/3 codestream, with or without a wavelet decomposition: the JP2 container or the main header, the tile-parts, the packets, the tier-1 bit planes below them, the inverse 5/3 lifting over every decomposition level, and the inverse reversible colour transform when `COD` states a component transform over three components | `Gray8`, `Rgb24`, `Cmyk32` (see below for the forms this edition does not reconstruct) |
+| `JPXDecode`, `JPX` | the reversible 5/3 and irreversible 9/7 codestreams, with or without a wavelet decomposition: the JP2 container or the main header, the tile-parts, the packets, the tier-1 bit planes below them, inverse quantization, the inverse wavelet over every decomposition level, and the matching colour transform (RCT or ICT) when `COD` states a component transform over three components | `Gray8`, `Rgb24`, `Cmyk32` (see below for the forms this edition does not reconstruct) |
 | `JBIG2Decode`, `JBIG2` | a page coded as one generic region covering it — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction; a symbol dictionary, a text region, a generic refinement, or typical prediction over non-standard adaptive template pixels for template 0 is named by `ImageFilterVariantUnsupported` | `Gray8` for the generic region |
 
 An image behind a filter the reader does not decode is not an error. `Data` still carries the stored
@@ -42,18 +42,19 @@ bytes rather than folding the two together.
 
 A JPEG 2000 payload is reconstructed, not merely framed. The reader walks the JP2 boxes (`jP  `, `ftyp`,
 `jp2h`/`ihdr`, `jp2c`) or a bare codestream's main header up to `SOT`, then decodes the tile-parts, the packets
-and the code-blocks below them, applies the inverse 5/3 lifting over every decomposition level the `COD` marker
-states, applies the inverse reversible colour transform when `COD` states a component transform over three
-components, and level-shifts the result: the samples come back as `Gray8`, `Rgb24` or `Cmyk32`, exactly as a PNG
-or a JPEG's pixels do. The codestream itself stays in `Data`, so a caller that wants the JPEG 2000 file still has it —
+and the code-blocks below them, applies inverse quantization and the inverse wavelet over every decomposition
+level the `COD` marker states (5/3 or 9/7), applies the matching colour transform (RCT or ICT) when `COD` states a
+component transform over three components, and level-shifts the result: the samples come back as `Gray8`,
+`Rgb24` or `Cmyk32`, exactly as a PNG or a JPEG's pixels do. Reversible codestreams decode bit-exactly against
+OpenJPEG; lossy codestreams decode within the two sample levels ADR-005 allows. The codestream itself stays in `Data`, so a caller that wants the JPEG 2000 file still has it —
 the same contract `DCTDecode` keeps with the JPEG.
 
 The subset this edition reconstructs is deliberately narrow, and the record says which answer a payload gets:
 
 | The codestream | The answer |
 | --- | --- |
-| reversible 5/3 (with any decomposition level), one precinct per band, LRCP progression, the default code-block style, no component transform or the reversible transform over three components, unit subsampling, one tile-part per tile, one, three or four components | pixels, in the format the component count states |
-| outside that subset — a lossy (9/7) codestream, inverse quantization, the irreversible component transform or a component transform over anything but three reversible components, precincts, another progression order, a code-block style beyond the default, subsampled components, a second tile-part for one tile | `IsDecodable` false, no pixels, and `ImageFilterVariantUnsupported`, whose remark names the form |
+| reversible 5/3 with no quantization, or irreversible 9/7 with scalar-derived or scalar-expounded quantization (any decomposition level); one precinct per band, LRCP progression, the default code-block style; no component transform or RCT/ICT over three components; unit subsampling; one tile-part per tile; one, three or four components | pixels, in the format the component count states |
+| outside that subset — a wavelet and quantization style that disagree, a quantization style beyond scalar derived/expounded, a component transform over anything but three components, precincts, another progression order, a code-block style beyond the default, subsampled components, a second tile-part for one tile | `IsDecodable` false, no pixels, and `ImageFilterVariantUnsupported`, whose remark names the form |
 | identifies itself as JPEG 2000 and cannot be read — no tile data, a broken packet, a stream cut short | `IsDecodable` false, no pixels, and `ImageDataUnreadable`: this is damage |
 | not recognisably JPEG 2000 at all | the older, safer answer: an unsupported filter |
 
@@ -64,8 +65,8 @@ of this filter", and each is a `PdfWarningKind` rather than a sentence to match 
 The decoder is written here, against ISO/IEC 15444-1 Annexes B.10, C and D, with no package and no native
 library, and it is held to an independent one: reversible codestreams must decode bit-exactly against
 OpenJPEG's own `opj_decompress`, which `docs/validation.md` check 13 repeats on every push. The inverse 5/3
-lifting and the inverse reversible colour transform are ported; inverse quantization, the irreversible 9/7 path
-and the inverse irreversible colour transform are the next slice;
+and 9/7 lifting, inverse quantization and both colour transforms are ported; the variants outside the subset
+(the T013b list) are the next slice;
 [`docs/adr/0005-image-filter-decoders.md`](../../adr/0005-image-filter-decoders.md) records the acceptance they
 will be judged by, and `docs/parity.md` row 14 states where the row stands.
 

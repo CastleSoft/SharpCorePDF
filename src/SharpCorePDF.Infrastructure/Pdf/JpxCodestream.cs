@@ -63,6 +63,9 @@ internal readonly record struct JpxImageInfo(
 /// The exponent <c>QCD</c> states for each sub-band, in the marker's order: the LL band once, then HL, LH and HH
 /// for each resolution above it. Empty for a quantization style whose exponents are not read yet.
 /// </param>
+/// <param name="SubBandMantissas">
+/// The mantissa <c>QCD</c> states for each sub-band, in the same order; zero for the no-quantization style.
+/// </param>
 /// <param name="IsJp2Container">Whether the codestream arrived inside a JP2 <c>jp2c</c> box.</param>
 /// <param name="HasComponentOverrides">
 /// Whether the main header carried a <c>COC</c>, <c>QCC</c>, <c>RGN</c> or <c>POC</c> marker that overrides one
@@ -93,6 +96,7 @@ internal sealed record JpxLayout(
     int QuantizationStyle,
     int GuardBits,
     int[] SubBandExponents,
+    int[] SubBandMantissas,
     bool IsJp2Container,
     bool HasComponentOverrides);
 
@@ -439,6 +443,27 @@ internal static class JpxCodestream
         bool hasComponentOverrides,
         [NotNullWhen(true)] out JpxLayout? layout)
     {
+        var exponents = hasQuantization ? qcd.Exponents : [];
+        var mantissas = hasQuantization ? qcd.Mantissas : [];
+
+        if (hasQuantization && qcd.Style == 1 && cod.DecompositionLevels >= 0)
+        {
+            var bandCount = 1 + (3 * cod.DecompositionLevels);
+            var derivedExponents = new int[bandCount];
+            var derivedMantissas = new int[bandCount];
+
+            for (var index = 0; index < bandCount; index++)
+            {
+                derivedExponents[index] = index == 0
+                    ? qcd.Exponents[0]
+                    : Math.Max(qcd.Exponents[0] - ((index - 1) / 3), 0);
+                derivedMantissas[index] = qcd.Mantissas[0];
+            }
+
+            exponents = derivedExponents;
+            mantissas = derivedMantissas;
+        }
+
         layout = new JpxLayout(
             offset,
             length,
@@ -463,7 +488,8 @@ internal static class JpxCodestream
             cod.ComponentTransform,
             hasQuantization ? qcd.Style : -1,
             qcd.GuardBits,
-            hasQuantization ? qcd.Exponents : [],
+            exponents,
+            mantissas,
             isJp2,
             hasComponentOverrides);
 
@@ -606,18 +632,52 @@ internal static class JpxCodestream
         var style = segment[0] & 0x1F;
         var guardBits = (segment[0] >> 5) & 0x07;
         int[] exponents = [];
+        int[] mantissas = [];
 
         if (style == 0)
         {
             exponents = new int[segment.Length - 1];
+            mantissas = new int[segment.Length - 1];
 
             for (var index = 0; index < exponents.Length; index++)
             {
                 exponents[index] = segment[index + 1] >> 3;
             }
         }
+        else if (style is 1 or 2)
+        {
+            if (style == 1)
+            {
+                if (segment.Length != 3)
+                {
+                    return false;
+                }
 
-        qcd = new QcdFields(style, guardBits, exponents);
+                var value = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(1, 2));
+                exponents = [value >> 11];
+                mantissas = [value & 0x7FF];
+            }
+            else
+            {
+                if ((segment.Length - 1) % 2 != 0 || segment.Length < 3)
+                {
+                    return false;
+                }
+
+                var count = (segment.Length - 1) / 2;
+                exponents = new int[count];
+                mantissas = new int[count];
+
+                for (var index = 0; index < count; index++)
+                {
+                    var value = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(1 + (2 * index), 2));
+                    exponents[index] = value >> 11;
+                    mantissas[index] = value & 0x7FF;
+                }
+            }
+        }
+
+        qcd = new QcdFields(style, guardBits, exponents, mantissas);
         return true;
     }
 
@@ -686,8 +746,9 @@ internal static class JpxCodestream
         bool Reversible);
 
     /// <summary>The fields a <c>QCD</c> segment carries that this type answers with.</summary>
-    /// <param name="Style">The quantization style: <c>0</c> states no quantization at all.</param>
+    /// <param name="Style">The quantization style: <c>0</c> none, <c>1</c> scalar derived, <c>2</c> scalar expounded.</param>
     /// <param name="GuardBits">The number of guard bits.</param>
     /// <param name="Exponents">The exponent of each sub-band, in the marker's order.</param>
-    private readonly record struct QcdFields(int Style, int GuardBits, int[] Exponents);
+    /// <param name="Mantissas">The mantissa of each sub-band, in the marker's order.</param>
+    private readonly record struct QcdFields(int Style, int GuardBits, int[] Exponents, int[] Mantissas);
 }

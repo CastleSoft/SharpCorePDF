@@ -8,9 +8,9 @@ pixels Pillow's OpenJPEG decode produced for them, because `opj_decompress` is n
 environment.
 
 **Split**: Phase A (framing and recognition) is delivered. Phase B's entropy layers (tier-1 and tier-2) and its
-reversible 5/3 inverse lifting and the reversible colour transform (RCT) are delivered and pinned bit-exactly;
-inverse quantization, the 9/7 path, the irreversible colour transform (ICT) and the variants T013b names are
-still open — a task is checked only when its evidence exists.
+reversible 5/3 inverse lifting, inverse quantization, the 9/7 path and both colour transforms (RCT and ICT) are
+delivered and pinned against OpenJPEG; the variants T013b names are still open — a task is checked only when its
+evidence exists.
 
 ## Phase A — framing and recognition (delivered)
 
@@ -83,8 +83,14 @@ still open — a task is checked only when its evidence exists.
   (nine with T016a).
   `ImagePixels.Of` no longer treats a `JPXDecode` payload as raw samples when its length equals the pixel count.
   A `COD`/`QCD` exponent-count mismatch and `COC`/`QCC`/`RGN`/`POC` overrides are refused as variants.
-- [ ] **T015** same file — inverse 9/7 lifting (port `dwt.c`); within two levels against the reference on the
-  irreversible fixtures.
+- [x] **T015** `JpxWavelet.cs`, `JpxCodestream.cs` and `JpxSamples.cs` — inverse quantization and the inverse 9/7
+  lifting (port of OpenJPEG `dwt.c`'s `opj_v8dwt_decode`): `QCD` styles 1 (scalar derived, expanded across the
+  bands) and 2 (scalar expounded) are read with exponents and mantissas, the band step is computed from
+  precision, exponent and mantissa, and tier-1 values are scaled by half the band step before the 9/7 lifting
+  with OpenJPEG's `two_invK` low/high scaling and repeated edge samples. `jpx-rgb-lossy.jp2` (and the new
+  `jpx-rgb-lossy-rct.jp2`) decode within the two levels ADR-005 allows; `JpxWaveletTests` pins even/odd-origin
+  lines, a single sample, no levels and the refused arguments, and `PdfJpxFilterTests` pins scalar-derived
+  expansion and malformed `QCD` payloads.
 - [x] **T016a** `JpxColourTransform.cs` and `JpxSamples.cs` — the inverse reversible colour transform (RCT)
   when `COD` states a component transform on a reversible three-component codestream: `G = Y - ((Cb + Cr) >> 2)`,
   `R = Cr + G`, `B = Cb + G` with the arithmetic floor the standard states, applied after the inverse wavelet and
@@ -93,9 +99,13 @@ still open — a task is checked only when its evidence exists.
   and pinned the zero-coding orientation mapping: OpenJPEG's generated LUT gives orientation 1 (HL) the swapped
   horizontal/vertical counts and orientation 2 (LH) the unswapped ones. `JpxContextLabelsTests` now has asymmetric
   neighbour counts for both orientations. The irreversible colour transform (ICT) stays with T015's 9/7 path.
-- [ ] **T016b** `JpxColourTransform.cs` — the inverse irreversible colour transform (ICT) when `COD` states a
-  component transform on an irreversible codestream; it runs on the floating-point values T015's inverse 9/7
-  lifting produces.
+- [x] **T016b** `JpxColourTransform.cs` and `JpxSamples.cs` — the inverse irreversible colour transform (ICT)
+  when `COD` states a component transform on an irreversible codestream: OpenJPEG's `opj_mct_decode_real`
+  coefficients applied across the three floating-point tile components after the 9/7 lifting and before
+  rounding and the level shift. `jpx-rgb-lossy-rct.jp2` (16 × 16 RGB, four levels, scalar expounded, `mct=1`)
+  decodes within the two-level tolerance; `JpxColourTransformTests` pins the matrix, null guards and length
+  refusals, and `JpxSamplesTests`/`PdfContentReaderTests` take both lossy fixtures through the decoder and the
+  read model. The component transform on anything but three components remains a variant.
 - [x] **T017** `src/SharpCorePDF.Infrastructure/PdfImageFilters.cs` + `PdfPageContentReader.Images.cs` — the decoded
   samples are interleaved by `JpxSamples.Interleave` and reach `PdfImageInfo.DecodedPixels`/`PixelFormat` under
   the inline budget, with `Data` still the stored codestream. The same slice adds

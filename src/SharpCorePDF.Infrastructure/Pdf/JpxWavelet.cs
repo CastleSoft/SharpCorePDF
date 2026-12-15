@@ -20,6 +20,118 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// </remarks>
 internal static class JpxWavelet
 {
+    /// <summary>The inverse 9/7 lifting coefficients, as OpenJPEG's <c>dwt.c</c> states them.</summary>
+    private const float Alpha = -1.586134342f;
+
+    /// <summary>The second inverse 9/7 lifting coefficient.</summary>
+    private const float Beta = -0.052980118f;
+
+    /// <summary>The third inverse 9/7 lifting coefficient.</summary>
+    private const float Gamma = 0.882911075f;
+
+    /// <summary>The fourth inverse 9/7 lifting coefficient.</summary>
+    private const float Delta = 0.443506852f;
+
+    /// <summary>The low-pass scaling of the inverse 9/7 transform.</summary>
+    private const float ScaleLow = 1.230174105f;
+
+    /// <summary>The high-pass scaling OpenJPEG uses for the irreversible transform.</summary>
+    private const float ScaleHigh = 1.625732422f;
+
+    /// <summary>Applies the inverse 9/7 lifting to every resolution level above the lowest.</summary>
+    /// <param name="samples">The tile component's full-resolution buffer, row-major.</param>
+    /// <param name="width">The full-resolution width of the tile component.</param>
+    /// <param name="height">The full-resolution height of the tile component.</param>
+    /// <param name="decompositionLevels">The wavelet decomposition levels <c>COD</c> states.</param>
+    /// <param name="originX">The tile component's horizontal origin in component coordinates.</param>
+    /// <param name="originY">The tile component's vertical origin in component coordinates.</param>
+    /// <returns>
+    /// <see langword="true"/> when every level was transformed, or there was none; <see langword="false"/> when
+    /// the geometry cannot hold the levels the codestream states.
+    /// </returns>
+    public static bool Inverse97(
+        float[] samples,
+        int width,
+        int height,
+        int decompositionLevels,
+        int originX,
+        int originY)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+
+        if (width <= 0 || height <= 0 || decompositionLevels < 0 || samples.Length < (long)width * height)
+        {
+            return false;
+        }
+
+        if (decompositionLevels == 0)
+        {
+            return true;
+        }
+
+        var line = new float[Math.Max(width, height)];
+        var output = new float[Math.Max(width, height)];
+        var work = new float[Math.Max(width, height)];
+        var levels = decompositionLevels + 1;
+        var previousWidth = ResolutionExtent(originX, width, decompositionLevels);
+        var previousHeight = ResolutionExtent(originY, height, decompositionLevels);
+
+        if (previousWidth <= 0 || previousHeight <= 0)
+        {
+            return false;
+        }
+
+        for (var resolution = 1; resolution < levels; resolution++)
+        {
+            var levelNo = decompositionLevels - resolution;
+            var left = CeilDivPow2(originX, levelNo);
+            var top = CeilDivPow2(originY, levelNo);
+            var resolutionWidth = ResolutionExtent(originX, width, levelNo);
+            var resolutionHeight = ResolutionExtent(originY, height, levelNo);
+
+            if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+            {
+                return false;
+            }
+
+            var horizontalCas = left & 1;
+            var horizontalSn = previousWidth;
+            var horizontalDn = resolutionWidth - previousWidth;
+
+            for (var row = 0; row < resolutionHeight; row++)
+            {
+                var span = samples.AsSpan(row * width, resolutionWidth);
+
+                Inverse97Line(span, output, work, horizontalSn, horizontalDn, horizontalCas);
+                output.AsSpan(0, resolutionWidth).CopyTo(span);
+            }
+
+            var verticalCas = top & 1;
+            var verticalSn = previousHeight;
+            var verticalDn = resolutionHeight - previousHeight;
+
+            for (var column = 0; column < resolutionWidth; column++)
+            {
+                for (var row = 0; row < resolutionHeight; row++)
+                {
+                    line[row] = samples[(row * width) + column];
+                }
+
+                Inverse97Line(line, output, work, verticalSn, verticalDn, verticalCas);
+
+                for (var row = 0; row < resolutionHeight; row++)
+                {
+                    samples[(row * width) + column] = output[row];
+                }
+            }
+
+            previousWidth = resolutionWidth;
+            previousHeight = resolutionHeight;
+        }
+
+        return true;
+    }
+
     /// <summary>Applies the inverse 5/3 lifting to every resolution level above the lowest.</summary>
     /// <param name="samples">The tile component's full-resolution buffer, row-major.</param>
     /// <param name="width">The full-resolution width of the tile component.</param>
@@ -192,6 +304,118 @@ internal static class JpxWavelet
         for (var index = 0; index < length; index++)
         {
             destination[index] = interleaved[index];
+        }
+    }
+
+    /// <summary>Inverse 9/7 lifting along one line of a tile component.</summary>
+    /// <param name="source">The line's coefficients: low-pass samples first, then high-pass samples.</param>
+    /// <param name="destination">The line after the transform, which must not overlap <paramref name="source"/>.</param>
+    /// <param name="interleaved">Scratch space for the interleaved line.</param>
+    /// <param name="sn">The number of low-pass samples.</param>
+    /// <param name="dn">The number of high-pass samples.</param>
+    /// <param name="cas">The parity of the line's first coordinate: <c>0</c> even, <c>1</c> odd.</param>
+    private static void Inverse97Line(
+        ReadOnlySpan<float> source,
+        Span<float> destination,
+        Span<float> interleaved,
+        int sn,
+        int dn,
+        int cas)
+    {
+        var length = sn + dn;
+
+        for (var index = 0; index < sn; index++)
+        {
+            interleaved[cas + (index << 1)] = source[index];
+        }
+
+        for (var index = 0; index < dn; index++)
+        {
+            interleaved[1 - cas + (index << 1)] = source[sn + index];
+        }
+
+        if ((cas == 0 && !(dn > 0 || sn > 1)) || (cas == 1 && !(sn > 0 || dn > 1)))
+        {
+            interleaved[..length].CopyTo(destination);
+
+            return;
+        }
+
+        var lowParity = cas;
+        var highParity = 1 - cas;
+        var lowCount = sn;
+        var highCount = dn;
+
+        for (var index = 0; index < lowCount; index++)
+        {
+            interleaved[lowParity + (index << 1)] *= ScaleLow;
+        }
+
+        for (var index = 0; index < highCount; index++)
+        {
+            interleaved[highParity + (index << 1)] *= ScaleHigh;
+        }
+
+        Decode97Step2(
+            interleaved,
+            highParity,
+            lowParity + 1,
+            lowCount,
+            Math.Min(lowCount, highCount - lowParity),
+            -Delta);
+        Decode97Step2(
+            interleaved,
+            lowParity,
+            highParity + 1,
+            highCount,
+            Math.Min(highCount, lowCount - highParity),
+            -Gamma);
+        Decode97Step2(
+            interleaved,
+            highParity,
+            lowParity + 1,
+            lowCount,
+            Math.Min(lowCount, highCount - lowParity),
+            -Beta);
+        Decode97Step2(
+            interleaved,
+            lowParity,
+            highParity + 1,
+            highCount,
+            Math.Min(highCount, lowCount - highParity),
+            -Alpha);
+
+        interleaved[..length].CopyTo(destination);
+    }
+
+    /// <summary>One inverse 9/7 lifting step over the interleaved line, with OpenJPEG's edge rule.</summary>
+    /// <param name="work">The interleaved line, updated in place.</param>
+    /// <param name="l">The index of the neighbour the first sample reads.</param>
+    /// <param name="w">The index of the sample after the first target.</param>
+    /// <param name="end">The number of samples in the target pass.</param>
+    /// <param name="m">The number of samples with both neighbours inside the line.</param>
+    /// <param name="coefficient">The lifting coefficient.</param>
+    private static void Decode97Step2(
+        Span<float> work,
+        int l,
+        int w,
+        int end,
+        int m,
+        float coefficient)
+    {
+        var limit = Math.Min(end, m);
+
+        for (var index = 0; index < limit; index++)
+        {
+            work[w - 1] += (work[l] + work[w]) * coefficient;
+            l = w;
+            w += 2;
+        }
+
+        if (m < end)
+        {
+            coefficient *= 2;
+            work[w - 1] += work[l] * coefficient;
         }
     }
 

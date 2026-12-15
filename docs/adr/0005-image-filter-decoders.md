@@ -4,7 +4,9 @@
   `DCTDecode` (baseline 2026-11-15, progressive 2026-11-15) implemented; `JPXDecode` framing read
   (2026-11-28), its tier-1 and tier-2 layers decode the samples internally (2026-12-11) and `1.10.0` hands the
   reversible 5/3 codestream back as pixels (2026-12-11), with the inverse 5/3 lifting over every decomposition
-  level and the inverse reversible colour transform bit-exact since 2026-12-14; `JBIG2Decode`'s generic region — MMR (G4), and the
+  level and the inverse reversible colour transform bit-exact since 2026-12-14, and the inverse quantization,
+  inverse 9/7 lifting and inverse ICT decode the lossy fixtures within the two-level tolerance since
+  2026-12-14; `JBIG2Decode`'s generic region — MMR (G4), and the
   arithmetic (MQ) path for all four templates, with or without typical prediction — reaches a caller as pixels
   (2026-12-13), with symbol dictionary and text region the remaining slices
 - **Date**: 2026-11-14
@@ -331,8 +333,41 @@ committed wavelet and RGB fixtures happened not to distinguish the two, and the 
 and LH bands were the only ones off, by small amounts, while LL and HH decoded exactly. The mapping is corrected
 and `JpxContextLabelsTests` now pins asymmetric neighbour counts for both orientations.
 
-The remaining JPX slices are inverse quantization and the 9/7 lifting (T015), the inverse irreversible component
-transform (T016b, with T015), and the variants T013b names.
+The remaining JPX slices were inverse quantization and the 9/7 lifting (T015), the inverse irreversible component
+transform (T016b, with T015), and the variants T013b names; the first two landed in the next section.
+
+## The lossy path and the irreversible colour transform (2026-12-14)
+
+A codestream that states the irreversible 9/7 wavelet now decodes too. `JpxCodestream` reads the scalar-derived
+(`QCD` style 1, one pair expanded across the bands as OpenJPEG's parser does) and scalar-expounded (style 2)
+quantization tables with both exponents and mantissas, alongside the no-quantization style 0 the reversible
+path uses. `JpxSamples` computes each band's step from the component precision, exponent and mantissa
+(`(1 + mantissa / 2048) × 2^(precision − exponent)` for the decoder, with OpenJPEG's `two_invK` compensation
+built into that formula) and scales the doubled tier-1 value by half that step into a floating-point tile
+buffer. `JpxWavelet.Inverse97` is the scalar port of `dwt.c`'s `opj_v8dwt_decode`: the low and high samples are
+interleaved by the origin's parity, scaled by `K = 1.230174105` and the reference's `two_invK = 1.625732422`,
+and lifted by the four steps (`−delta`, `−gamma`, `−beta`, `−alpha`) with the reference's repeated-edge rule.
+`JpxColourTransform.InverseIct` applies `opj_mct_decode_real`'s matrix across the three floating-point tile
+components, then the samples are rounded with `lrintf`'s nearest-even rule and level-shifted.
+
+One fixture joins the set, written by the same generator and committed with Pillow's pixels beside it:
+
+| Fixture | What it states |
+| --- | --- |
+| `jpx-rgb-lossy-rct.jp2` | 16 × 16, three components, 8-bit, 9/7 irreversible, four decomposition levels, scalar-expounded quantization, component transform stated (`mct=1`) |
+
+Both `jpx-rgb-lossy.jp2` (`mct=0`) and the new `jpx-rgb-lossy-rct.jp2` decode within the two sample levels
+ADR-005 allows for an irreversible path; the exact-match rule stays for the reversible fixtures.
+`JpxSamplesTests` and `PdfContentReaderTests` assert the two-level bound over the whole image, `JpxWaveletTests`
+pins even- and odd-origin 9/7 lines, a single sample, zero levels and the refused arguments,
+`JpxColourTransformTests` pins the ICT matrix, null guards and length refusals, and `PdfJpxFilterTests` pins
+scalar-derived `QCD` expansion and malformed scalar payloads. `docs/tools/validate-jpx.py` now names ten
+fixtures.
+
+The remaining JPX slice is the set of variants T013b names: precincts, another progression order, code-block
+styles beyond the default, a second tile-part per tile, and non-unit subsampling or tile origin. A codestream
+whose wavelet and quantization style disagree — an irreversible transform with style 0, or a reversible one
+with style 1 or 2 — is refused as a variant, as is a component transform over anything but three components.
 
 ## Fixtures for the JBIG2 slice (2026-12-13)
 
@@ -407,5 +442,5 @@ TPGD at bit 4 and the template at bits 2–3, which decodes the wrong context.
 | `RunLengthDecode` | **Implemented** (2026-11-14) |
 | `CCITTFaxDecode` | **Implemented** (2026-11-15) |
 | `DCTDecode` | **Baseline (SOF0/SOF1) and progressive (SOF2) implemented, fancy upsampling** (2026-11-15); `JPXDecode` next |
-| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11); **the inverse 5/3 lifting over any decomposition level, in tiles and across components, and the inverse reversible colour transform over three components are bit-exact against OpenJPEG since 2026-12-14**, and the forms it does not reconstruct are named by `ImageFilterVariantUnsupported`; inverse quantization, the 9/7 path and the inverse ICT are the remaining slices |
+| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11); **the inverse 5/3 lifting over any decomposition level, in tiles and across components, and the inverse reversible colour transform over three components are bit-exact against OpenJPEG since 2026-12-14**; **inverse quantization (styles 1 and 2), the inverse 9/7 lifting and the inverse ICT decode both lossy fixtures within the two-level tolerance since 2026-12-14**; the T013b variants are the remaining slice and are named by `ImageFilterVariantUnsupported` |
 | `JBIG2Decode` | **A page coded as one generic region — MMR (G4), or arithmetic (MQ) for templates 0–3, with or without typical prediction — covering it is decoded to `Gray8`** (2026-12-13), bit-exact against `jbig2dec` on committed fixtures; symbol dictionaries, text regions and generic refinement are the remaining slices, and a page that needs one is named by `ImageFilterVariantUnsupported` |

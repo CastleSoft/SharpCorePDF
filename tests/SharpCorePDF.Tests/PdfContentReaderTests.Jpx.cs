@@ -110,17 +110,34 @@ public sealed partial class PdfContentReaderTests
         Assert.Equal(JpxReference("jpx-rgb-wavelet-rct.jp2"), image.DecodedPixels!.Value.ToArray());
     }
 
+    /// <summary>The lossy fixtures reach the read model as RGB pixels within the two-level tolerance.</summary>
+    /// <param name="name">The fixture file name.</param>
+    [Theory]
+    [InlineData("jpx-rgb-lossy.jp2")]
+    [InlineData("jpx-rgb-lossy-rct.jp2")]
+    public async Task Exposes_the_samples_of_a_lossy_jp2_within_the_two_level_tolerance(string name)
+    {
+        var (image, _) = await ReadJpxImage(
+            PdfContentFixtures.JpxImage(JpxFixture(name), 16, 16, "/DeviceRGB"),
+            "lossy.jp2");
+
+        Assert.True(image.IsDecodable);
+        Assert.Equal("Rgb24", image.PixelFormat);
+        AssertPixelsWithin(JpxReference(name), image.DecodedPixels!.Value.ToArray(), 2);
+    }
+
     /// <summary>
-    /// A codestream the port does not reconstruct yet is a variant, not damage: the payload is kept, no pixels
-    /// are claimed, and the warning is the kind a caller can tell apart from both other answers.
+    /// A codestream the port does not reconstruct is a variant, not damage: the payload is kept, no pixels are
+    /// claimed, and the warning is the kind a caller can tell apart from both other answers.
     /// </summary>
     [Fact]
-    public async Task Reports_a_wavelet_codestream_as_an_unsupported_variant()
+    public async Task Reports_a_codestream_outside_the_subset_as_an_unsupported_variant()
     {
-        var codestream = JpxFixture("jpx-rgb-lossy.jp2");
+        var codestream = JpxFixture("jpx-gray-reversible.jp2");
+        codestream[CodSegment(codestream)] = 1;
         var (image, warnings) = await ReadJpxImage(
-            PdfContentFixtures.JpxImage(codestream, 16, 16, "/DeviceRGB"),
-            "lossy.jp2");
+            PdfContentFixtures.JpxImage(codestream, 16, 16),
+            "precincts.jp2");
 
         Assert.False(image.IsDecodable);
         Assert.Null(image.PixelFormat);
@@ -190,4 +207,37 @@ public sealed partial class PdfContentReaderTests
     /// <returns>The reference samples.</returns>
     private static byte[] JpxReference(string name) =>
         File.ReadAllBytes(Path.Combine(TestAssets.Folder, "jpx", name + ".expected.bin"));
+
+    /// <summary>Finds a codestream's <c>COD</c> segment payload, insisting that the fixture carries one.</summary>
+    /// <param name="payload">The codestream to search.</param>
+    /// <returns>The index of the segment's first field.</returns>
+    private static int CodSegment(byte[] payload)
+    {
+        for (var index = 0; index + 4 <= payload.Length; index++)
+        {
+            if (payload[index] == 0xFF && payload[index + 1] == 0x52)
+            {
+                return index + 4;
+            }
+        }
+
+        Assert.Fail("the fixture has to carry a COD marker");
+        return -1;
+    }
+
+    /// <summary>Asserts every sample is within the tolerance a lossy fixture allows.</summary>
+    /// <param name="expected">The reference samples.</param>
+    /// <param name="actual">The decoded samples.</param>
+    /// <param name="tolerance">The largest allowed difference.</param>
+    private static void AssertPixelsWithin(byte[] expected, byte[] actual, int tolerance)
+    {
+        Assert.Equal(expected.Length, actual.Length);
+
+        for (var index = 0; index < expected.Length; index++)
+        {
+            Assert.True(
+                Math.Abs(actual[index] - expected[index]) <= tolerance,
+                $"sample {index} differs by {Math.Abs(actual[index] - expected[index])}, above {tolerance}");
+        }
+    }
 }

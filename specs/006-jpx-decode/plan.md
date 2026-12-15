@@ -22,9 +22,9 @@ two phases:
   Phase B fills the pixels.
 - **Phase B — sample reconstruction (partially delivered).** The tier-1 entropy decoder (MQ arithmetic
   coder, context modelling, bit-plane passes) and the inverse 5/3 wavelet over any decomposition level are
-  delivered and verified bit-exact against `opj_decompress` on committed fixtures, as is the inverse reversible
-  colour transform (RCT); inverse quantization, the inverse 9/7 path and the inverse irreversible colour transform
-  (ICT) remain open. The tasks are named in
+  delivered and verified bit-exact against `opj_decompress` on committed fixtures, as are both colour transforms
+  (RCT and ICT); inverse quantization and the inverse 9/7 path decode the lossy fixtures within the two-level
+  tolerance ADR-005 states. Only the T013b variants remain open. The tasks are named in
   [`tasks.md`](./tasks.md); nothing here claims a pixel it did not produce.
 
 The split is honest rather than convenient: Phase A is the part a reviewer can verify tonight with

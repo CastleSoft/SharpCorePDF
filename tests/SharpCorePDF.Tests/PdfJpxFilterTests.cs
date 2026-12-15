@@ -280,6 +280,46 @@ public sealed class PdfJpxFilterTests
         Assert.False(JpxCodestream.TryRead(data, out _));
     }
 
+    /// <summary>A scalar-derived QCD expands its one exponent and mantissa across every band.</summary>
+    [Fact]
+    public void Reads_a_scalar_derived_qcd_and_expands_its_bands()
+    {
+        var data = WithQcd(
+            Codestream(16, 16, components: 1, precision: 8, reversible: false),
+            [0x41, 0x6A, 0x00]);
+
+        Assert.True(JpxCodestream.TryReadLayout(data, out var layout));
+        Assert.Equal(1, layout.QuantizationStyle);
+        Assert.Equal(2, layout.GuardBits);
+        Assert.Equal([13, 13, 13, 13, 12, 12, 12, 11, 11, 11, 10, 10, 10, 9, 9, 9], layout.SubBandExponents);
+        Assert.All(layout.SubBandMantissas, mantissa => Assert.Equal(512, mantissa));
+    }
+
+    /// <summary>A derived exponent that would fall below zero stops at zero.</summary>
+    [Fact]
+    public void Floors_a_derived_qcd_exponent_at_zero()
+    {
+        var data = WithQcd(
+            Codestream(16, 16, components: 1, precision: 8, reversible: false),
+            [0x41, 0x08, 0x00]);
+
+        Assert.True(JpxCodestream.TryReadLayout(data, out var layout));
+        Assert.Equal([1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], layout.SubBandExponents);
+    }
+
+    /// <summary>Malformed scalar QCD payloads are refused rather than read past their bytes.</summary>
+    /// <param name="payload">The QCD segment payload, style byte first.</param>
+    [Theory]
+    [InlineData(new byte[] { 0x41, 0x6A, 0x00, 0x00 })]
+    [InlineData(new byte[] { 0x42, 0x6F, 0x20, 0x00 })]
+    [InlineData(new byte[] { 0x42 })]
+    public void Refuses_a_malformed_scalar_qcd(byte[] payload)
+    {
+        var data = WithQcd(Codestream(16, 16, components: 1, precision: 8, reversible: false), payload);
+
+        Assert.False(JpxCodestream.TryRead(data, out _));
+    }
+
     /// <summary>Only a SOC or a complete signature box identifies a payload as JPEG 2000.</summary>
     [Fact]
     public void Recognises_a_soc_or_a_signature_and_nothing_else()
@@ -405,6 +445,22 @@ public sealed class PdfJpxFilterTests
         bytes.AddRange(Cod(reversible, componentTransform));
         bytes.AddRange([0xFF, 0x90]);
 
+        return [.. bytes];
+    }
+
+    /// <summary>Inserts a <c>QCD</c> marker segment before a codestream's trailing <c>SOT</c>.</summary>
+    /// <param name="codestream">The codestream, ending at <c>SOT</c>.</param>
+    /// <param name="payload">The QCD segment payload, style byte first.</param>
+    /// <returns>The codestream with the segment inserted.</returns>
+    private static byte[] WithQcd(byte[] codestream, byte[] payload)
+    {
+        var bytes = new List<byte>(codestream.Length + payload.Length + 4);
+        bytes.AddRange(codestream.AsSpan(0, codestream.Length - 2).ToArray());
+        bytes.AddRange([0xFF, 0x5C]);
+        bytes.Add((byte)((payload.Length + 2) >> 8));
+        bytes.Add((byte)(payload.Length + 2));
+        bytes.AddRange(payload);
+        bytes.AddRange([0xFF, 0x90]);
         return [.. bytes];
     }
 

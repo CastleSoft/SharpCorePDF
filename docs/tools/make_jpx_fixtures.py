@@ -77,6 +77,15 @@ def main() -> None:
     write(grayscale, args.out, "jpx-gray-reversible.jp2", irreversible=False, num_resolutions=1)
     write(colour, args.out, "jpx-rgb-reversible.jp2", irreversible=False, num_resolutions=1)
     write(colour, args.out, "jpx-rgb-lossy.jp2", irreversible=True, quality_mode="rates", quality_layers=[20])
+    write(
+        colour,
+        args.out,
+        "jpx-rgb-lossy-rct.jp2",
+        irreversible=True,
+        quality_mode="rates",
+        quality_layers=[20],
+        mct=1,
+    )
     write(grayscale, args.out, "jpx-gray-raw.j2k", irreversible=False, num_resolutions=1, no_jp2=True)
     write(colour, args.out, "jpx-rgb-tiled.jp2", irreversible=False, num_resolutions=1, tile_size=(8, 8))
 

@@ -75,6 +75,7 @@ public sealed class JpxSamplesTests
 
         Assert.Equal(2, layout.DecompositionLevels);
         Assert.Equal([8, 9, 9, 10, 9, 9, 10], layout.SubBandExponents);
+        Assert.All(layout.SubBandMantissas, mantissa => Assert.Equal(0, mantissa));
     }
 
     /// <summary>A colour codestream that states the reversible component transform is recorded and applied.</summary>
@@ -131,12 +132,48 @@ public sealed class JpxSamplesTests
         Assert.Equal(JpxSampleOutcome.TooLarge, outcome);
     }
 
-    /// <summary>The lossy fixture is refused: inverse quantization and the 9/7 wavelet are the next slice.</summary>
-    [Fact]
-    public void Refuses_the_lossy_fixture_whose_wavelet_is_not_ported()
+    /// <summary>
+    /// A lossy fixture decodes within the two levels ADR-005 allows for the irreversible transform, with and
+    /// without the irreversible colour transform.
+    /// </summary>
+    /// <param name="name">The fixture file name.</param>
+    [Theory]
+    [InlineData("jpx-rgb-lossy.jp2")]
+    [InlineData("jpx-rgb-lossy-rct.jp2")]
+    public void Decodes_a_lossy_fixture_within_the_two_level_tolerance(string name)
     {
-        Assert.False(JpxSamples.TryDecode(File.ReadAllBytes(Fixture("jpx-rgb-lossy.jp2")), Budget, out _, out var outcome));
-        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+        var payload = File.ReadAllBytes(Fixture(name));
+        var expected = File.ReadAllBytes(Fixture(name + ".expected.bin"));
+
+        Assert.True(JpxSamples.TryDecode(payload, Budget, out var image, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Decoded, outcome);
+        Assert.Equal(16, image.Width);
+        Assert.Equal(16, image.Height);
+        Assert.Equal(3, image.Planes.Length);
+
+        var actual = Interleave(image, 3);
+        var worst = 0;
+
+        for (var index = 0; index < actual.Length; index++)
+        {
+            worst = Math.Max(worst, Math.Abs(actual[index] - expected[index]));
+        }
+
+        Assert.True(worst <= 2, $"{name} differs by {worst} level(s), above the two ADR-005 allows");
+    }
+
+    /// <summary>The scalar expounded quantization a lossy codestream states is read in full.</summary>
+    [Fact]
+    public void Reads_the_scalar_expounded_quantization_a_lossy_codestream_states()
+    {
+        Assert.True(JpxCodestream.TryReadLayout(File.ReadAllBytes(Fixture("jpx-rgb-lossy-rct.jp2")), out var layout));
+
+        Assert.Equal(2, layout.QuantizationStyle);
+        Assert.Equal(2, layout.GuardBits);
+        Assert.False(layout.Reversible);
+        Assert.True(layout.ComponentTransform);
+        Assert.Equal([13, 13, 13, 13, 12, 12, 12, 10, 10, 10, 10, 10, 10], layout.SubBandExponents);
+        Assert.Equal([1824, 1792, 1792, 1760, 1872, 1872, 1896, 5, 5, 71, 2003, 2003, 1890], layout.SubBandMantissas);
     }
 
     /// <summary>A payload cut in half states no end and cannot be decoded to the samples it promises.</summary>
@@ -171,9 +208,9 @@ public sealed class JpxSamplesTests
         Assert.Equal(JpxSampleOutcome.Variant, outcome);
     }
 
-    /// <summary>A codestream whose coding style marker states the irreversible wavelet is refused.</summary>
+    /// <summary>A codestream whose wavelet and quantization style disagree is refused.</summary>
     [Fact]
-    public void Refuses_a_codestream_that_states_the_irreversible_wavelet()
+    public void Refuses_a_codestream_that_states_the_irreversible_wavelet_with_no_quantization()
     {
         var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
         payload[CodSegment(payload) + 9] = 0;
