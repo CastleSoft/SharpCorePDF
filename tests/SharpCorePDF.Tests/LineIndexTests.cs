@@ -50,6 +50,21 @@ public sealed class LineIndexTests
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}");
     }
 
+    [Fact]
+    public void GroupsAPageWithManyLinesPromptly()
+    {
+        const int Count = 40_000;
+        var words = Enumerable.Range(0, Count)
+            .Select(number => Word(number, left: 0d, (Count - number) * 30d, width: 1d, size: 1d))
+            .ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var lines = LineGrouper.Group(words);
+
+        Assert.Equal(Count, lines.Count);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+    }
+
     private static PdfWord Word(int number, double left, double baseline, double width, double size)
     {
         var box = new PdfRectangle(left, baseline, left + width, baseline + size);
