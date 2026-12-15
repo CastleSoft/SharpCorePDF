@@ -32,12 +32,17 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
 `--require-openjpeg` (or `VALIDATION_REQUIRE_OPENJPEG=1`) makes the absence of the real tool a failure, and
-`validation.yml` passes the flag. **What it does not see:** with `opj_decompress` it is a reading by a decoder
-that shares no code with SharpCorePDF, but its reference pixels were produced by Pillow's build of the same
-library, so the two are one implementation in two wrappers — an error *inside* OpenJPEG would agree with itself.
-The check catches a damaged or replaced fixture, and it does not exercise this library's decoder at all; that is
-`JpxSamplesTests`. A fixture set that is empty is a failure, and so is a codestream the script's table does not
-name.
+`validation.yml` passes the flag. `opj_decompress` is asked for `-upsample`, because without it a codestream
+whose components are subsampled is written at the component resolution (16 × 16 for the 31 × 31 subsampling
+fixture) and not on the image grid the committed pixels hold; that fixture's reference is the lossless input
+expanded to the grid by nearest neighbour, which is what `-upsample` prints. Pillow's decode of a subsampled
+codestream interleaves the component planes at the image size and is not a reading of it, so a run that falls
+back to Pillow reports that one fixture as skipped. **What it does not see:** with `opj_decompress` it is a
+reading by a decoder that shares no code with SharpCorePDF, but every reference except the subsampled one was
+produced by Pillow's build of the same library, so the two are one implementation in two wrappers — an error
+*inside* OpenJPEG would agree with itself. The check catches a damaged or replaced fixture, and it does not
+exercise this library's decoder at all; that is `JpxSamplesTests`. A fixture set that is empty is a failure, and
+so is a codestream the script's table does not name.
 
 Check 14 is the same arrangement for the `JBIG2Decode` slices ADR-005 schedules after it: `jbig2dec` decodes the
 committed fixtures — MMR and arithmetic generic regions (templates 0–3, with and without typical prediction), a

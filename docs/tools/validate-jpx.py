@@ -8,9 +8,14 @@ compared with the pixels committed beside it (`<file>.expected.bin`). The revers
 byte for byte; the lossy one is allowed the two levels ADR-005 states for an irreversible path.
 
 `opj_decompress`, OpenJPEG's own command and the tool ADR-005 names as the acceptance, is used when it is on
-PATH. When it is not, Pillow's OpenJPEG build stands in and the run says so -- exactly as ADR-005 records for
-the fixtures themselves. `--require-openjpeg` (or VALIDATION_REQUIRE_OPENJPEG=1) turns that absence into a
-failure, so a workflow meant to prove the stronger reading cannot lose it silently.
+PATH, with `-upsample`: a codestream whose components are subsampled is otherwise written at the component
+resolution (16 x 16 for the 31 x 31 subsampling fixture), while the committed pixels are on the image's reference
+grid. When `opj_decompress` is not on PATH, Pillow's OpenJPEG build stands in and the run says so -- exactly as
+ADR-005 records for the fixtures themselves. Pillow's decode of a codestream with subsampled components
+interleaves the component planes at the image size, so those bytes are not a reading of the fixture; a run that
+falls back to Pillow reports the one subsampled fixture as skipped rather than compared. `--require-openjpeg` (or
+VALIDATION_REQUIRE_OPENJPEG=1) turns the absence of `opj_decompress` into a failure, so a workflow meant to prove
+the stronger reading cannot lose it silently.
 
 A fixture set that is empty, a codestream without its reference pixels, and a codestream the table below does
 not name are all failures: zero fixtures is not a pass.
@@ -53,6 +58,12 @@ FIXTURES = [
     ("jpx-variant-tileparts.jp2", 0),
 ]
 
+# Pillow's decode of a codestream with subsampled components interleaves the component planes at the image size
+# and its bytes are not a reading of the fixture, so this one is compared only against `opj_decompress`
+# (`-upsample` writes the 31 x 31 image grid). The reference beside it is that reading, which for the lossless
+# codestream is the input expanded to the image grid by nearest neighbour.
+NEEDS_OPENJPEG = {"jpx-variant-subsampling.jp2"}
+
 CODESTREAM_SUFFIXES = {".jp2", ".j2k"}
 
 REFERENCE_SUFFIX = ".expected.bin"
@@ -63,11 +74,15 @@ DEFAULT_DIRECTORY = (
 
 
 def decode_with_openjpeg(path: Path) -> tuple[str, tuple[int, int], bytes]:
-    """Decodes a codestream with opj_decompress and returns its mode, size and samples."""
+    """Decodes a codestream with opj_decompress and returns its mode, size and samples.
+
+    The tool is asked for ``-upsample``: without it a codestream whose components are subsampled is written at
+    the component resolution, while the reference pixels beside it are on the image's reference grid.
+    """
     with tempfile.TemporaryDirectory() as scratch:
         target = Path(scratch) / "decoded.png"
         result = subprocess.run(
-            ["opj_decompress", "-i", str(path), "-o", str(target)],
+            ["opj_decompress", "-upsample", "-i", str(path), "-o", str(target)],
             capture_output=True,
             text=True,
             check=False,
@@ -100,8 +115,12 @@ def components_of(mode: str) -> int:
     raise ValueError(f"the decoder produced mode {mode}, which this check does not compare")
 
 
-def check(directory: Path, decoder, decoder_name: str) -> int:
-    """Decodes every fixture in the directory and compares it with its reference pixels."""
+def check(directory: Path, decoder, decoder_name: str) -> tuple[int, list[str]]:
+    """Decodes every fixture in the directory and compares it with its reference pixels.
+
+    Returns the failure count and the fixtures that were skipped because the decoder standing in cannot read
+    them (see ``NEEDS_OPENJPEG``).
+    """
     print(f"== {directory}")
 
     found = sorted(
@@ -110,10 +129,11 @@ def check(directory: Path, decoder, decoder_name: str) -> int:
 
     named = {name for name, _ in FIXTURES}
     exit_code = 0
+    skipped: list[str] = []
 
     if not found:
         print("  FAILED: the fixture folder holds no codestream, so nothing was asked")
-        return 1
+        return 1, skipped
 
     for path in found:
         if path.name not in named:
@@ -141,6 +161,14 @@ def check(directory: Path, decoder, decoder_name: str) -> int:
         if not expected:
             print(f"  FAILED: {reference_path.name} is empty")
             exit_code += 1
+            continue
+
+        if name in NEEDS_OPENJPEG and decoder_name != "opj_decompress":
+            print(
+                "  SKIPPED: the components are subsampled, and Pillow's decode of that is not the reference; "
+                "run with opj_decompress or the validation container"
+            )
+            skipped.append(name)
             continue
 
         try:
@@ -174,7 +202,7 @@ def check(directory: Path, decoder, decoder_name: str) -> int:
         else:
             print(f"  matches within {tolerance} level(s)")
 
-    return exit_code
+    return exit_code, skipped
 
 
 def main() -> None:
@@ -205,11 +233,11 @@ def main() -> None:
         print("      implementation with the pixels they carry, so it catches a damaged fixture")
         print("      rather than an error in OpenJPEG. --require-openjpeg makes its absence fatal.")
 
-    exit_code = check(directory, decoder, decoder_name)
-    print(
-        f"== {len(FIXTURES)} fixture(s): "
-        f"{'every reading agrees' if exit_code == 0 else f'{exit_code} problem(s)'}"
-    )
+    exit_code, skipped = check(directory, decoder, decoder_name)
+    verdict = "every reading agrees" if exit_code == 0 else f"{exit_code} problem(s)"
+    if skipped:
+        verdict += f" ({len(skipped)} skipped without opj_decompress: {', '.join(sorted(skipped))})"
+    print(f"== {len(FIXTURES)} fixture(s): {verdict}")
     sys.exit(0 if exit_code == 0 else 1)
 
 

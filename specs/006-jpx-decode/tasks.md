@@ -70,11 +70,13 @@ exists.
   exactly, so the acceptance ADR-005 names is now measured with the tool it names, on every push.
 - [x] **T013b** the variants this slice refuses, each with a fixture and a reading: ten OpenJPEG-written variant
   fixtures (`jpx-variant-bypass`, `-reset`, `-termination`, `-vertical-causal`, `-segmentsymbol`, `-precincts`,
-  `-progression`, `-subsampling`, `-tileorigin`, `-tileparts`) are committed with Pillow's pixels beside them and
-  read by `validate-jpx.py`; `JpxSamplesTests` asserts each is reported as a variant and that each fixture states
-  the field whose refusal it pins. `JpxSamples` now also refuses non-zero image/tile origins and detects a tile
-  that states more than one tile-part (`TNsot > 1`). `docs/tools/make_jpx_variant_fixtures.py` regenerates the
-  fixtures through `opj_compress` (locally or in the validation container).
+  `-progression`, `-subsampling`, `-tileorigin`, `-tileparts`) are committed with their reference pixels beside
+  them (Pillow's decode, except the subsampled fixture, whose reference is the lossless input expanded to the
+  31 × 31 grid — `opj_decompress -upsample`'s reading) and read by `validate-jpx.py`; `JpxSamplesTests` asserts
+  each is reported as a variant and that each fixture states the field whose refusal it pins. `JpxSamples` now
+  also refuses non-zero image/tile origins and detects a tile that states more than one tile-part
+  (`TNsot > 1`). `docs/tools/make_jpx_variant_fixtures.py` regenerates the fixtures through `opj_compress`
+  (locally or in the validation container).
 - [x] **T014** `JpxWavelet.cs` — the inverse 5/3 lifting (port of OpenJPEG `dwt.c`'s two-pass
   `opj_dwt_decode_1_`): interleaving by the resolution origin's parity, the update and prediction steps with
   repeated edge samples, run over every level per tile component. `JpxCodestream` reads every `QCD` sub-band

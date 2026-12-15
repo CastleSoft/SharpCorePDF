@@ -389,7 +389,12 @@ Ten OpenJPEG-written fixtures state each form the decoder refuses and name its a
 | `jpx-variant-tileparts.jp2` | three tile-parts for one tile (`TNsot = 3`) |
 
 `docs/tools/make_jpx_variant_fixtures.py` regenerates them with `opj_compress` (2.5.0 in the validation image)
-and Pillow writes the reference pixels beside them; `docs/tools/validate-jpx.py` names all twenty fixtures.
+and Pillow writes the reference pixels beside them, except for the subsampled fixture: Pillow's decode of a
+codestream with subsampled components interleaves the component planes at the image size and is not a reading of
+it, so that reference is the lossless input expanded onto the 31 × 31 grid by nearest neighbour, which is what
+`opj_decompress -upsample` prints (2026-12-15). `docs/tools/validate-jpx.py` names all twenty fixtures and asks
+`opj_decompress` for `-upsample`, because without it the tool writes the component resolution (16 × 16); a run
+that falls back to Pillow reports the subsampled fixture as skipped rather than compared.
 `JpxSamplesTests` asserts each is reported as a variant and reads back the field each fixture states. The decoder
 also now refuses a non-zero image or tile origin up front, and detects a tile that declares more than one
 tile-part from `SOT`'s `TNsot` before trying to decode a partial tile-part as if it were the whole tile; a

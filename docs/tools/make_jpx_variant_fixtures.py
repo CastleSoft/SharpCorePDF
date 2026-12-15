@@ -8,8 +8,10 @@ Run with ``opj_compress`` on PATH, or through the validation container::
 The fixtures state the forms ``JpxSamples`` refuses as ``ImageFilterVariantUnsupported``: precincts, another
 progression order, each code-block style beyond the default, more than one tile-part per tile, non-unit
 subsampling and a non-zero image/tile origin.  ``opj_compress`` writes the codestreams (OpenJPEG 2.5.0 in
-``Dockerfile.validation``); Pillow's OpenJPEG build writes the reference pixels beside them, and
-``docs/tools/validate-jpx.py`` re-reads every one with the independent decoder.
+``Dockerfile.validation``); Pillow's OpenJPEG build writes the reference pixels beside them -- except for the
+subsampled fixture, whose reference is the lossless input expanded onto the codestream's image grid by nearest
+neighbour (see ``expanded_input_reference``) -- and ``docs/tools/validate-jpx.py`` re-reads every one with the
+independent decoder.
 """
 
 from __future__ import annotations
@@ -39,9 +41,15 @@ VARIANTS = [
     ("jpx-variant-tileparts.jp2", "gray.pgm", ["-TP", "R", "-n", "3"]),
 ]
 
+# The one fixture whose components are subsampled. Pillow's decode of a codestream with subsampled components
+# interleaves the component planes at the image size and is not a reading of the fixture, so its reference is
+# the lossless input expanded onto the codestream's image grid by nearest neighbour -- the reading
+# ``opj_decompress -upsample`` prints and ``validate-jpx.py`` compares.
+SUBSAMPLED_REFERENCES = {"jpx-variant-subsampling.jp2": ("rgb.ppm", 2)}
 
-def write_inputs(folder: Path) -> None:
-    """Writes the deterministic 16 x 16 gray and colour inputs opj_compress reads."""
+
+def write_inputs(folder: Path) -> dict[str, bytes]:
+    """Writes the deterministic 16 x 16 gray and colour inputs opj_compress reads and returns their bytes."""
     width = height = 16
     gray = bytearray(f"P5\n{width} {height}\n255\n".encode())
     colour = bytearray(f"P6\n{width} {height}\n255\n".encode())
@@ -53,6 +61,25 @@ def write_inputs(folder: Path) -> None:
 
     (folder / "gray.pgm").write_bytes(gray)
     (folder / "rgb.ppm").write_bytes(colour)
+    return {"gray.pgm": bytes(gray), "rgb.ppm": bytes(colour)}
+
+
+def expanded_input_reference(pnm: bytes, factor: int) -> bytes:
+    """Expands a PNM input onto the grid a codestream with ``factor`` subsampling states, by nearest neighbour."""
+    magic, size, _, pixels = pnm.split(b"\n", 3)
+    width, height = (int(part) for part in size.split())
+    channels = 3 if magic == b"P6" else 1
+    grid_width = ((width - 1) * factor) + 1
+    grid_height = ((height - 1) * factor) + 1
+    expanded = bytearray(grid_width * grid_height * channels)
+
+    for y in range(grid_height):
+        for x in range(grid_width):
+            source = ((y // factor) * width + (x // factor)) * channels
+            target = (y * grid_width + x) * channels
+            expanded[target : target + channels] = pixels[source : source + channels]
+
+    return bytes(expanded)
 
 
 def run_opj(input_dir: Path, output_dir: Path, docker: str | None) -> None:
@@ -105,14 +132,18 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(scratch)
-        write_inputs(folder)
+        inputs = write_inputs(folder)
         run_opj(folder, args.out, args.docker)
 
     for name, _, _ in VARIANTS:
         path = args.out / name
-        with Image.open(path) as decoded:
-            decoded.load()
-            expected = decoded.tobytes()
+        if name in SUBSAMPLED_REFERENCES:
+            source, factor = SUBSAMPLED_REFERENCES[name]
+            expected = expanded_input_reference(inputs[source], factor)
+        else:
+            with Image.open(path) as decoded:
+                decoded.load()
+                expected = decoded.tobytes()
         (args.out / f"{name}.expected.bin").write_bytes(expected)
         print(f"{name}: {path.stat().st_size} bytes")
 

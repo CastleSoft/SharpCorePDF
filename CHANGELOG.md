@@ -107,6 +107,7 @@ version that was published on 2026-12-11.
   samples when their length matched the declared geometry; it now excludes `JPXDecode` the way it already
   excluded `DCTDecode`, so the samples the reader reconstructed are what a caller receives.
 - Text and layout extraction stay fast on pages with very large numbers of lines. The lines found are unchanged.
+- **The JPEG 2000 fixture validator compared a subsampled codestream on the wrong grid.** `validate-jpx.py` asked `opj_decompress` without `-upsample`, which writes the 16 × 16 component resolution of `jpx-variant-subsampling.jp2` rather than its 31 × 31 image grid, and the reference pixels committed beside it were Pillow's decode of the subsampled codestream — Pillow interleaves the component planes at the image size, which is not a reading of the fixture. The reference is the lossless input expanded to the grid by nearest neighbour, `opj_decompress` is now asked for `-upsample` (and agrees exactly), the generator reproduces that reference, and a Pillow-only run reports that fixture as skipped; `validation.yml`'s JPEG 2000 check failed on the comparison before. No public member is added.
 
 ## [1.10.0] - 2026-12-11
 
