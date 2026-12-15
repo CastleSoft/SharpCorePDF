@@ -1179,3 +1179,39 @@ asymmetric HL/LH neighbour counts for both orientations. A change to a context l
 colour-transform equation or the plane guard therefore changes a sample or an exception a test asserts rather
 than a line that merely runs.
 
+## The lossy path and the irreversible colour transform (2026-12-14)
+
+The slice changes `Pdf/JpxCodestream.cs` (scalar-derived and scalar-expounded `QCD` reading with mantissas),
+`Pdf/JpxWavelet.cs` (the inverse 9/7 lifting), `Pdf/JpxSamples.cs` (floating-point tile buffers, band steps and
+the ICT call) and `Pdf/JpxColourTransform.cs` (the inverse ICT). Read in solution context with the pinned 5.2.0
+tool and a temporary copy of the configuration naming those four files as `mutate`:
+
+```powershell
+dotnet stryker --config-file stryker-config.jpx-lossy.json --solution SharpCorePDF.slnx `
+  --output artifacts/mutation/jpx-lossy
+```
+
+| File | Score | Killed | Timeout | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `Pdf/JpxCodestream.cs` | **100.00%** | 226 | 85 | 0 | 0 | 373 |
+| `Pdf/JpxColourTransform.cs` | **100.00%** | 38 | 0 | 0 | 0 | 45 |
+| `Pdf/JpxSamples.cs` | **100.00%** | 457 | 171 | 0 | 0 | 733 |
+| `Pdf/JpxWavelet.cs` | **100.00%** | 271 | 56 | 0 | 0 | 368 |
+
+**No survivor and no uncovered mutant, so there is nothing to explain.** The 186 ignored mutants (54, 7, 84 and
+41 in table order) sit outside what `Standard` mutates or remove a block already covered, and the 29 compile
+errors (8, 0, 21 and 0) are a loop header, initialiser or pattern the compiler cannot build from; neither takes
+part in the score. The run took **1 hour 12 minutes 21 seconds** for the 1,304 detected mutants. As in the two
+records above, the per-test coverage capture reported an `MtpRunner` timeout per project as Dubious and still
+completed; the warning is stated so a later reader does not mistake it for a killed run.
+
+That the score is 100% is the fixture comparison's doing for the sixth time. `JpxSamplesTests` now holds ten
+fixtures: eight reversible ones checked byte for byte and two lossy ones (`mct=0` and `mct=1`) checked within the
+two levels ADR-005 allows, and `PdfContentReaderTests` takes both lossy fixtures through `PdfImageInfo`.
+`JpxWaveletTests` pins the 9/7 even- and odd-origin lines, a single sample, zero levels and refused arguments;
+`JpxColourTransformTests` pins the ICT matrix, null guards and length refusals; `PdfJpxFilterTests` pins the
+scalar-derived expansion (including its floor at zero) and malformed scalar `QCD` payloads. A change to the
+quantization step, a lifting coefficient or edge rule, the ICT matrix, the wavelet/quantization gate, a float
+rounding rule or the ICT call therefore changes a decoded sample or a refusal a test asserts rather than a line
+that merely runs.
+
