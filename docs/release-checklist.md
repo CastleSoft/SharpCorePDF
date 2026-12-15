@@ -735,7 +735,9 @@ conversion checks the XObject entries, halftone transfer functions, `Separation`
 the remaining font dictionary, CMap and TrueType encoding rules, Type 3 glyph operators, the syntax bounds of
 6.1.6/6.1.13 and the page boundaries. No public member is added; one enum member,
 `PdfWarningKind.ImageFilterVariantUnsupported`, moves from `PublicAPI.Unshipped.txt` to
-`PublicAPI.Shipped.txt` in this commit.
+`PublicAPI.Shipped.txt` in this commit. Two lines that start on one baseline are also read left to right
+deterministically (`PdfPageContentReader.ReadingOrder`), which is what makes the manual's own heading check
+stable.
 
 | Gate | State at `1.11.0` (in the working tree) | Evidence |
 | --- | --- | --- |
@@ -748,7 +750,7 @@ the remaining font dictionary, CMap and TrueType encoding rules, Type 3 glyph op
 | G6 — a dry run on the commit to be tagged | **Not run yet** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit to be tagged |
 | G7 — the tag equals `<Version>` | **Not yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.11.0` / `1.11.0.0`; `v1.11.0` is the tag the owner pushes on the commit whose analysis is the newest on `main` |
 | G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
-| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,653 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; the scoped Stryker run over the seven PDF/A preflight files scored **100.00%** (1,262 detected, 0 survivors — `docs/mutation-testing.md`) and the JBIG2 runs are recorded there beside it; `validate-jpx.py --require-openjpeg` reads all 20 JPEG 2000 fixtures with 0 differences in the validation container and `validate-jbig2.py --require-jbig2dec` all 14 JBIG2 fixtures (`docs/validation.md` checks 13 and 14); the examples app runs all 22 examples and exits 0; the manual is rebuilt as the `1.11.0` edition — 28 chapters, 130 pages, 245 bookmarks — and its own verifier reports `check: ok` |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,660 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; the scoped Stryker run over the seven PDF/A preflight files scored **100.00%** (1,262 detected, 0 survivors — `docs/mutation-testing.md`), the text line order fix is recorded there beside the JBIG2 runs, `validate-jpx.py --require-openjpeg` reads all 20 JPEG 2000 fixtures with 0 differences in the validation container and `validate-jbig2.py --require-jbig2dec` all 14 JBIG2 fixtures (`docs/validation.md` checks 13 and 14); the examples app runs all 22 examples and exits 0; the manual is rebuilt as the `1.11.0` edition — 28 chapters, 130 pages, 245 bookmarks — and its own verifier reports `check: ok` |
 
 The manual is the `1.11.0` edition: `docs/SharpCorePDF-Manual-1.11.0.pdf`, 28 chapters, 130 pages, 245
 bookmarks, built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`). Chapter 27 gained the

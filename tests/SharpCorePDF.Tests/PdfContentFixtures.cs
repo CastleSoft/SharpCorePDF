@@ -1470,6 +1470,35 @@ internal static class PdfContentFixtures
     }
 
     /// <summary>
+    /// One page whose single line holds two words in two faces: the right word at 12pt on baseline 700 and the
+    /// left word at 10pt half a point lower — the shape a heading with a smaller code span has.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    public static byte[] TextMixedFace()
+    {
+        var builder = new PdfBuilder();
+
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        var page = builder.Reserve();
+
+        var regular = builder.Add(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+        var small = builder.Add(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+
+        var content = builder.Add(Content(
+            "BT /F1 12 Tf 1 0 0 1 120 700 Tm (right) Tj "
+            + "/F2 10 Tf 1 0 0 1 90 699.5 Tm (left) Tj ET"));
+
+        builder.Set(page, TextPage(pages, $"/F1 {regular} 0 R /F2 {small} 0 R", content));
+        builder.Set(pages, PageTree(page));
+        builder.Set(catalog, $"<< /Type /Catalog /Pages {pages} 0 R >>");
+
+        return builder.Build(catalog);
+    }
+
+    /// <summary>
     /// One page laid out in two columns, drawn right column first, so that the order of the content is not
     /// the order a reader takes the page in.
     /// </summary>

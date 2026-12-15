@@ -9,7 +9,7 @@ long-form reference for the API.
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 1,653 tests cover and why the repeated names are not duplicates.
+- **[Test inventory](test-inventory.md)** — what the 1,660 tests cover and why the repeated names are not duplicates.
 - **[Roadmap and feature history](history/roadmap.md)** — the eight workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 

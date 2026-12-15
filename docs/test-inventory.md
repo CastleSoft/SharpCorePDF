@@ -5,7 +5,7 @@ answers two questions: what the 125 files under `tests/SharpCorePDF.Tests` hold,
 duplication worth pruning. The second answer is no, and this record says how that was checked, so a later
 pass can be held to the same reading rather than to a feeling.
 
-Recorded: 2026-12-15, `Release`, 1,653 tests executed on each of `net10.0` and `net11.0`.
+Recorded: 2026-12-15, `Release`, 1,660 tests executed on each of `net10.0` and `net11.0`.
 
 ## How the numbers were taken
 
@@ -24,13 +24,13 @@ verdict — the run below shows why that distinction matters.
 | Measure | Value |
 | --- | --- |
 | Test files | 126 |
-| Test methods | 1,213 (1,103 `[Fact]`, 110 `[Theory]`) |
-| `[InlineData]` cases | 532 |
+| Test methods | 1,216 (1,105 `[Fact]`, 111 `[Theory]`) |
+| `[InlineData]` cases | 537 |
 | Cases fed by `[MemberData]`/`[ClassData]` | 18, from three theories |
-| Executable tests per target framework | 1,653 |
+| Executable tests per target framework | 1,660 |
 | Helper and fixture files with no tests | 9 |
 
-The 1,653 is 1,103 facts + 532 inline cases + 18 member-data cases. The same count runs on `net10.0` and
+The 1,660 is 1,105 facts + 537 inline cases + 18 member-data cases. The same count runs on `net10.0` and
 `net11.0`. An `[InlineData]` whose argument contains a `]` is one case; the script's earlier pattern
 dropped those, and it counts every attribute now. The nine helper files — `PdfContentFixtures`,
 `SigningFixtures`, `TestAssets`, `PdfBuilder`, `TestPng`, `TestGif`, `TestBmp`, `TestJpeg` and `TestLzw` —

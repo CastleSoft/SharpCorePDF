@@ -71,7 +71,7 @@ pinned by ten OpenJPEG-written variant fixtures, each refused with `ImageFilterV
 [`docs/adr/0005-image-filter-decoders.md`](../../adr/0005-image-filter-decoders.md) records the acceptance they
 are judged by, and `docs/parity.md` row 14 states where the row stands.
 
-### What JBIG2Decode answers today
+### What `JBIG2Decode` answers today
 
 A JBIG2 page is reconstructed too. The reader walks the segment structure and applies the page information and
 every region in order: MMR (T.6) and arithmetic (MQ) generic regions for templates 0–3 with or without typical

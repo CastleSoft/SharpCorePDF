@@ -1323,3 +1323,48 @@ The corpus reading in `docs/validation.md` is the other half of the evidence: th
 veraPDF false-success count from 229 to 148, and `robustness.yml`'s ratchet was lowered to match. No public
 member is added.
 
+
+## The text line order fix (2026-12-15)
+
+The manual builder failed its own check on the new `` `JBIG2Decode` `` heading. The heading is an `h3` whose code
+span is set in a smaller face, so its words arrive as two lines that start on one baseline; `BuildLines` ordered
+the lines of a page with `List.Sort` compared by the first word's baseline, and `List.Sort` is not stable. On
+that page the tie put "answers today" ahead of "What JBIG2Decode". `PdfPageContentReader.ReadingOrder` now
+breaks the tie by the left edge — the rule the words of a line already follow — and the manual's check passes
+again. The run is scoped to the file the fix touches, with `PdfContentReaderTests` as its filter (138 tests,
+`net11.0`, `Release`, `Standard`):
+
+```powershell
+$sdk = (& dotnet --version).Trim()
+$env:MSBUILD_EXE_PATH = "$env:ProgramFiles\dotnet\sdk\$sdk\MSBuild.dll"
+
+dotnet stryker --config-file stryker-config.json --solution SharpCorePDF.slnx `
+  --mutate "**/PdfPageContentReader.Text.cs" `
+  --test-case-filter "FullyQualifiedName~PdfContentReaderTests" `
+  --output artifacts/mutation/text-line-order-3
+```
+
+| Reading | Score | Killed | Survived | No coverage | Compile errors | Ignored | Mutants |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| the fix, before the tests it asked for | 63.74% | 58 | 32 | 1 | 3 | 24 | 118 |
+| after the null-guard test | 65.93% | 60 | 30 | 1 | 3 | 24 | 118 |
+| after the mixed-face test | 68.13% | 62 | 28 | 1 | 3 | 24 | 118 |
+
+The comparator's own mutants are all killed: `Orders_lines_top_to_bottom_and_then_left_to_right` fails on two
+of its five cases when the left tie-break is reverted (run, observed, restored). The first reading left 33
+undetected mutants; two of them were the null guards in `ReadingOrder`, killed by
+`Refuses_to_order_a_line_against_nothing`, and the third reading killed `BuildLines`'s in-line `line.Sort`
+statement with `Reads_a_line_left_to_right_when_a_smaller_word_sits_lower` — a page whose right word sits at
+12pt on baseline 700 and whose left word sits at 10pt half a point lower reads "left right", and reads "right
+left" when the sort is removed (run, observed, restored) — and the `-gap` term of `Continues`. What is left is
+28 survivors and one uncovered mutant, all in the word and paragraph rules this change does not touch.
+
+### What survives in the file, and why it is not a test in this change
+
+| Group | Mutants | Reading |
+| --- | --- | --- |
+| unobservable or equivalent | 3: `ConfigureAwait(false)` at 61, the `double.IsFinite(left)` arm of `Union` at 309, the whitespace flush at 134 | a continuation is not a byte a caller reads, and the test host installs no synchronization context; `Union` is only called with a non-empty sequence, so its empty-rectangle arm is unreachable; a space glyph's width breaks the word at the next gap check anyway, and only a zero-width separator between two touching glyphs could tell the flush apart — a shape no accepted document draws |
+| plumbing without a test | 4: `NoteClosedEncryption` at 66, the cancellation check inside the page loop at 70, `sizelessJoinsAnyBaseline: false` at 204, the zero-size line of `ParagraphContinues` at 274 (`NoCoverage`) | no text-read test reads an encrypted document's text for its warning, cancels between two pages (the tests cancel before the call, where `OpenAsync` throws), contains a zero-size word, or contains a zero-size line |
+| the word and paragraph thresholds | 19: `Continues` (`Max`/`Min`, `<= 0`, `>`/`>=`, `gap <=`/`<`, its overlap bound) and `ParagraphContinues` (`Max`/`Min`, `Average`/`Min`, `<= 0`, the four comparisons of `drop`, the five of the start and right edge) | every one is an exact boundary or a mixed font size in a rule the suite exercises at ordinary positions only: no page sits on `size * WordGap`, `size * LineGap` or `size * IndentTolerance`, and no word or paragraph mixes sizes. A case per boundary would pin the constants of the rule rather than a documented promise; the contract stated for the reading is the block order, which the two new tests pin |
+| the arrival order of the words | 3: the two `OrderBy` mutations at 203 and the `lines.Sort(ReadingOrder)` statement at 211 | the in-line `line.Sort` (now killed) and the line sort both normalise what the arrival order did, so sorting words bottom-up or right-to-left changes the work and not the blocks the suite reads; the line sort only matters for lines opened out of reading order, which takes two lines that overlap on the page — a shape no page in the suite has |
+

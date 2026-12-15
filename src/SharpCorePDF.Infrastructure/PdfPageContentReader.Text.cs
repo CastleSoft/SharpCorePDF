@@ -208,9 +208,31 @@ public sealed partial class PdfPageContentReader
             line.Sort((left, right) => left.BoundingBox.Left.CompareTo(right.BoundingBox.Left));
         }
 
-        lines.Sort((left, right) => right[0].BaselineY.CompareTo(left[0].BaselineY));
+        lines.Sort(ReadingOrder);
 
         return lines;
+    }
+
+    /// <summary>Orders two lines the way a reader meets them: top to bottom, and left to right on one baseline.</summary>
+    /// <param name="left">One line, its leftmost word first.</param>
+    /// <param name="right">The other line, its leftmost word first.</param>
+    /// <returns>A negative value when <paramref name="left"/> reads first, a positive one when it does not.</returns>
+    /// <remarks>
+    /// Two lines can start on one baseline when a heading's run is set in a smaller face than the text beside
+    /// it — the code span of a title, for one. <see cref="List{T}.Sort(Comparison{T})"/> is not stable, so a
+    /// comparison that answers zero for such a pair leaves their order to the sort's internal pivots rather
+    /// than to the page; the left edge decides the pair, as it decides the words of one line.
+    /// </remarks>
+    internal static int ReadingOrder(List<PdfWord> left, List<PdfWord> right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+
+        var byBaseline = right[0].BaselineY.CompareTo(left[0].BaselineY);
+
+        return byBaseline != 0
+            ? byBaseline
+            : left[0].BoundingBox.Left.CompareTo(right[0].BoundingBox.Left);
     }
 
     /// <summary>Groups lines into blocks: lines that follow one another down the page.</summary>

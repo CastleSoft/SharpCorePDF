@@ -1,6 +1,8 @@
 using SharpCorePDF.Application.Extensions;
 using SharpCorePDF.Domain.Ports;
+using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
+using SharpCorePDF.Infrastructure;
 using SharpCorePDF.Infrastructure.Pdf;
 
 namespace SharpCorePDF.Tests;
@@ -129,6 +131,25 @@ public sealed partial class PdfContentReaderTests
             result.Items.Select(block => block.Text));
         Assert.Equal([1, 2], result.Items.Select(block => block.ReadingOrder));
         Assert.True(result.Items[0].BoundingBox.Top > result.Items[1].BoundingBox.Top);
+    }
+
+    /// <summary>
+    /// A word set in a smaller face starts a fraction lower than the word beside it; the line still reads
+    /// left to right, because the left edge orders the two words and not the baseline they arrived on.
+    /// </summary>
+    [Fact]
+    public async Task Reads_a_line_left_to_right_when_a_smaller_word_sits_lower()
+    {
+        var source = Source(PdfContentFixtures.TextMixedFace(), "mixed-face.pdf");
+
+        var result = await Reader().ReadTextAsync(source, PageRange.All, cancellationToken: Token);
+
+        var block = Assert.Single(result.Items);
+
+        Assert.Equal("left right", block.Text);
+        Assert.Equal(["left", "right"], block.Words.Select(word => word.Text));
+        Assert.Equal(699.5d, block.Words[0].BaselineY, 0.001d);
+        Assert.Equal(700d, block.Words[1].BaselineY, 0.001d);
     }
 
     /// <summary>
@@ -318,5 +339,63 @@ public sealed partial class PdfContentReaderTests
         var result = await ((IPdfContentReader)Reader()).ReadTextAsync(source, 2, cancellationToken: Token);
 
         Assert.Equal("Page two", Assert.Single(result.Items).Text);
+    }
+
+    /// <summary>Lines on one page are read top to bottom, and two that start on one baseline left to right.</summary>
+    /// <param name="firstBaseline">The baseline of the first line.</param>
+    /// <param name="firstLeft">The left edge of the first line.</param>
+    /// <param name="secondBaseline">The baseline of the second line.</param>
+    /// <param name="secondLeft">The left edge of the second line.</param>
+    /// <param name="expectedSign">The sign the comparison has: negative when the first line reads first.</param>
+    [Theory]
+    [InlineData(300d, 300d, 200d, 0d, -1)]
+    [InlineData(200d, 0d, 300d, 300d, 1)]
+    [InlineData(298.591d, 48d, 298.591d, 134.962d, -1)]
+    [InlineData(298.591d, 134.962d, 298.591d, 48d, 1)]
+    [InlineData(300d, 48d, 300d, 48d, 0)]
+    public void Orders_lines_top_to_bottom_and_then_left_to_right(
+        double firstBaseline,
+        double firstLeft,
+        double secondBaseline,
+        double secondLeft,
+        int expectedSign)
+    {
+        var first = LineAt(firstBaseline, firstLeft);
+        var second = LineAt(secondBaseline, secondLeft);
+
+        Assert.Equal(expectedSign, Math.Sign(PdfPageContentReader.ReadingOrder(first, second)));
+    }
+
+    /// <summary>A line cannot be ordered against nothing: the guard names the argument rather than dereferencing it.</summary>
+    [Fact]
+    public void Refuses_to_order_a_line_against_nothing()
+    {
+        var line = LineAt(300d, 48d);
+
+        Assert.Throws<ArgumentNullException>(() => PdfPageContentReader.ReadingOrder(null!, line));
+        Assert.Throws<ArgumentNullException>(() => PdfPageContentReader.ReadingOrder(line, null!));
+    }
+
+    /// <summary>Builds one line holding one word, on the baseline and at the left edge given.</summary>
+    /// <param name="baseline">The baseline the word sits on.</param>
+    /// <param name="left">The left edge of the word.</param>
+    /// <returns>The line, its one word first.</returns>
+    private static List<PdfWord> LineAt(double baseline, double left)
+    {
+        var box = new PdfRectangle(left, baseline, left + 20d, baseline + 12d);
+
+        return
+        [
+            new PdfWord
+            {
+                Text = "w",
+                PageNumber = 1,
+                BoundingBox = box,
+                Glyphs =
+                [
+                    new PdfGlyph { Text = "w", PageNumber = 1, X = left, Y = baseline, Width = 20d, FontSize = 12d },
+                ],
+            },
+        ];
     }
 }
