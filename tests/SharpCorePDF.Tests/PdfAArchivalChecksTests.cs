@@ -356,6 +356,98 @@ public sealed class PdfAArchivalChecksTests
         Assert.True(result.IsWritten, string.Join(" ", result.UnsatisfiedRequirements));
     }
 
+    /// <summary>A rendering intent the standard does not define is refused in content and in a graphics state.</summary>
+    [Fact]
+    public async Task Refuses_a_rendering_intent_iso_19005_does_not_allow()
+    {
+        var (content, _) = await ConvertAsync(Plain("/BogusIntent ri 10 10 50 50 re f"), PdfAProfile.PdfA2B);
+        var source = Plain(
+            "/GS0 gs 10 10 50 50 re f",
+            pageExtra: "/Resources << /ExtGState << /GS0 << /Type /ExtGState /RI /BogusIntent >> >> >>");
+        var (state, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(content.IsWritten);
+        Assert.Contains(
+            content.UnsatisfiedRequirements,
+            requirement => requirement.Contains("rendering intent 'BogusIntent'", StringComparison.Ordinal));
+        Assert.False(state.IsWritten);
+        Assert.Contains(
+            state.UnsatisfiedRequirements,
+            requirement => requirement.Contains("rendering intent 'BogusIntent'", StringComparison.Ordinal));
+    }
+
+    /// <summary>The four rendering intents ISO 19005 allows are written, in content and in a graphics state.</summary>
+    [Theory]
+    [InlineData("RelativeColorimetric")]
+    [InlineData("AbsoluteColorimetric")]
+    [InlineData("Perceptual")]
+    [InlineData("Saturation")]
+    public async Task Writes_a_defined_rendering_intent(string intent)
+    {
+        var source = Plain(
+            $"/{intent} ri /GS0 gs 10 10 50 50 re f",
+            pageExtra: $"/Resources << /ExtGState << /GS0 << /Type /ExtGState /RI /{intent} >> >> >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.True(result.IsWritten, string.Join(" ", result.UnsatisfiedRequirements));
+    }
+
+    /// <summary>A composite font must state its encoding, one CID descendant, CIDSystemInfo and CIDToGIDMap.</summary>
+    [Fact]
+    public async Task Refuses_a_composite_font_missing_its_required_entries()
+    {
+        var source = FontDocument(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Test /DescendantFonts [6 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) >> /CIDToGIDMap /NotIdentity >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("omits /Encoding", StringComparison.Ordinal));
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("omits /CIDSystemInfo", StringComparison.Ordinal) || requirement.Contains("/Registry and /Ordering", StringComparison.Ordinal));
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("/CIDToGIDMap that is neither /Identity nor a stream", StringComparison.Ordinal));
+    }
+
+    /// <summary>A font descriptor must carry the entries PDF/A requires of it.</summary>
+    [Fact]
+    public async Task Refuses_a_font_descriptor_missing_required_entries()
+    {
+        var source = FontDocument(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Test /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 6 0 R >>",
+            "<< /Type /FontDescriptor /FontName /Test /Flags 32 /FontBBox [0 0 1 1] >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("omits /ItalicAngle", StringComparison.Ordinal));
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("omits /StemV", StringComparison.Ordinal));
+    }
+
+    /// <summary>Builds a one-page document whose font is object 5 and whose extra font-related objects follow it.</summary>
+    /// <param name="objects">The font dictionary and any object it names.</param>
+    /// <returns>The bytes of the document.</returns>
+    private static byte[] FontDocument(params string[] objects)
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
+            + "/Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.Latin1.GetBytes("BT /F1 12 Tf (A) Tj ET"));
+
+        foreach (var entry in objects)
+        {
+            builder.Add(entry);
+        }
+
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        return builder.Build(catalog);
+    }
+
     private static PdfAConversionOptions Options() => new()
     {
         ModificationDate = Moment,

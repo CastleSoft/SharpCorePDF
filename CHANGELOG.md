@@ -87,6 +87,12 @@ version that was published on 2026-12-11.
   combination operators onto a page cleared to its default pixel, and segment type codes follow the standard
   (39 immediate lossless generic, 40/42/43 generic refinement, 50 end of stripe, 51 end of file). `jbig2dec`
   validates 14 committed JBIG2 fixtures. No public member is added.
+- **PDF/A preflight reads the rendering-intent and core font rules.** Rendering intents selected by `ri` or an
+  extended graphics state `/RI` must be one of the four ISO 19005 allows; composite fonts must state `/Encoding`
+  as a name or CMap stream, have one CID descendant with `/CIDSystemInfo` (`Registry`, `Ordering`, `Supplement`),
+  and a `CIDFontType2` descendant must state `/CIDToGIDMap` as `/Identity` or a stream; non-Type3 font descriptors
+  must carry the required entries (`FontName`, `Flags`, `FontBBox`, `ItalicAngle`, `Ascent`, `Descent`, `CapHeight`,
+  `StemV`). No public member is added.
 
 ### Fixed
 

@@ -14,6 +14,29 @@ internal static partial class PdfARequirements
     };
 
     /// <summary>Checks the keys of an extended graphics state that the profiles forbid: halftone phase, transfer functions, halftones, odd blend modes.</summary>
+    private static readonly HashSet<string> RenderingIntents = new(StringComparer.Ordinal)
+    {
+        "RelativeColorimetric", "AbsoluteColorimetric", "Perceptual", "Saturation",
+    };
+
+    /// <summary>Checks the rendering intent of an extended graphics state dictionary.</summary>
+    /// <param name="state">The graphics state dictionary.</param>
+    /// <param name="where">The description of the state, used in the report.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    internal static void CheckRenderingIntent(
+        PdfDictionary state,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        if (state.GetName("RI") is { } intent && !RenderingIntents.Contains(intent))
+        {
+            unsatisfied.Add(
+                $"{where} states the rendering intent '{intent}', which {PdfAProfileRules.Name(profile)} does not allow; ISO 19005 allows RelativeColorimetric, AbsoluteColorimetric, Perceptual and Saturation.");
+        }
+    }
+
     private static void CheckGraphicsState(
         PdfFileReader reader,
         PdfDictionary state,
@@ -22,6 +45,7 @@ internal static partial class PdfARequirements
         List<string> unsatisfied)
     {
         var profileName = PdfAProfileRules.Name(profile);
+        CheckRenderingIntent(state, where, profile, unsatisfied);
 
         if (state.ContainsKey("HTP"))
         {

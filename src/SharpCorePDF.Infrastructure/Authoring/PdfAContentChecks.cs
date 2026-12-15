@@ -37,6 +37,11 @@ internal static class PdfAContentChecks
 
     private static readonly HashSet<string> Literals = new(StringComparer.Ordinal) { "true", "false", "null" };
 
+    private static readonly HashSet<string> RenderingIntents = new(StringComparer.Ordinal)
+    {
+        "RelativeColorimetric", "AbsoluteColorimetric", "Perceptual", "Saturation",
+    };
+
     /// <summary>The device colour spaces a stream painted in.</summary>
     [Flags]
     private enum Families
@@ -234,6 +239,11 @@ internal static class PdfAContentChecks
 
                 case "BI" when operation.InlineImage is { } image:
                     used |= FamiliesOf(reader, image.Get("ColorSpace") ?? image.Get("CS"), resources);
+                    break;
+
+                case "ri" when operation.Names.Count > 0 && !RenderingIntents.Contains(operation.Names[^1]):
+                    unsatisfied.Add(
+                        $"{where} selects the rendering intent '{operation.Names[^1]}', which ISO 19005 does not allow; it allows RelativeColorimetric, AbsoluteColorimetric, Perceptual and Saturation.");
                     break;
             }
         }

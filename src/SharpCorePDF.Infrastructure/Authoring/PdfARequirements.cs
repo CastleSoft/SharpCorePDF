@@ -335,6 +335,7 @@ internal static partial class PdfARequirements
                 var embedded = IsEmbedded(reader, font);
 
                 fonts[name] = fonts.TryGetValue(name, out var alreadyEmbedded) ? alreadyEmbedded && embedded : embedded;
+                CheckFont(reader, font, name, profile, unsatisfied);
 
                 if (embedded
                     && profile == PdfAProfile.PdfA1B

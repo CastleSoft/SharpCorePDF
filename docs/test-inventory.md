@@ -5,7 +5,7 @@ answers two questions: what the 125 files under `tests/SharpCorePDF.Tests` hold,
 duplication worth pruning. The second answer is no, and this record says how that was checked, so a later
 pass can be held to the same reading rather than to a feeling.
 
-Recorded: 2026-12-14, `Release`, 1,621 tests executed on each of `net10.0` and `net11.0`.
+Recorded: 2026-12-14, `Release`, 1,628 tests executed on each of `net10.0` and `net11.0`.
 
 ## How the numbers were taken
 
@@ -24,13 +24,13 @@ verdict — the run below shows why that distinction matters.
 | Measure | Value |
 | --- | --- |
 | Test files | 125 |
-| Test methods | 1,194 (1,090 `[Fact]`, 104 `[Theory]`) |
-| `[InlineData]` cases | 482 |
+| Test methods | 1,198 (1,093 `[Fact]`, 105 `[Theory]`) |
+| `[InlineData]` cases | 486 |
 | Cases fed by `[MemberData]`/`[ClassData]` | 49, from three theories |
-| Executable tests per target framework | 1,621 |
+| Executable tests per target framework | 1,628 |
 | Helper and fixture files with no tests | 9 |
 
-The 1,621 is 1,090 facts + 482 inline cases + 49 member-data cases. The same count runs on `net10.0` and
+The 1,628 is 1,093 facts + 486 inline cases + 49 member-data cases. The same count runs on `net10.0` and
 `net11.0`. The nine helper files — `PdfContentFixtures`, `SigningFixtures`, `TestAssets`, `PdfBuilder`,
 `TestPng`, `TestGif`, `TestBmp`, `TestJpeg` and `TestLzw` — hold no tests and are outside the count.
 
@@ -48,7 +48,7 @@ with the most tests:
 | `PdfImageFilter` | 46 |
 | `PdfA` | 32 |
 | `PdfMergeEngine` | 26 |
-| `PdfAArchivalChecks` | 25 |
+| `PdfAArchivalChecks` | 29 |
 | `PdfJpxFilter` | 28 |
 | `PdfPageCanvas` | 25 |
 | `PdfJpegFilter` | 22 |
