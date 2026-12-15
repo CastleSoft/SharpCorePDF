@@ -11,14 +11,14 @@ Story and epic numbers below come from the project's internal plan, which is not
 one of them is described where it is cited — "the story that narrows the shipped leg", "the changelog and
 symbols story" — so the gate reads without it, and nothing here depends on a document a reader cannot open.
 
-## Where the repository stands, 2026-12-11
+## Where the repository stands, 2026-12-15
 
-The table below is the `1.0.0` baseline, kept as it was written. **`1.10.0` is the newest version on
-nuget.org, pushed on 2026-12-11** (run `48779203123`, tag `v1.10.0` on `1a9b89e`). `1.9.0` never reached
+The table below is the `1.0.0` baseline, kept as it was written. **`1.11.0` is the newest version on
+nuget.org, pushed on 2026-12-15** (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
 or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
 below record how each version reached the feed rather than what the tree holds now; the
-[`G1–G9 at 1.10.0`](#g1g9-at-1100-cut-and-published-2026-12-11) section is the current one.
+[`G1–G9 at 1.11.0`](#g1g9-at-1110-cut-and-published-2026-12-15) section is the current one.
 
 | Fact | State |
 | --- | --- |
@@ -723,7 +723,7 @@ What is deliberately not in this version, and is tracked rather than implied:
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
 
-## G1–G9 at `1.11.0` (prepared, 2026-12-15)
+## G1–G9 at `1.11.0` (cut and published, 2026-12-15)
 
 This version completes the image readers and the PDF/A preflight the `1.10.0` section left open: JBIG2
 (`JBIG2Decode`) decodes MMR and arithmetic generic regions (templates 0-3, with and without typical
@@ -747,10 +747,14 @@ stable.
 | G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.11.0] - 2026-12-15`, written in the same commit as the bump, and `PackageReleaseNotes` in `src/Directory.Build.props` carries the summary onto all five package pages |
 | G4 — symbols and reproducible binaries | **Yes, mechanism unchanged since 2026-11-14** | five `.nupkg`, four `.snupkg`; the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
 | G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.11.0` needs no new subject |
-| G6 — a dry run on the commit to be tagged | **Not run yet** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit to be tagged |
-| G7 — the tag equals `<Version>` | **Not yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.11.0` / `1.11.0.0`; `v1.11.0` is the tag the owner pushes on the commit whose analysis is the newest on `main` |
-| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
+| G6 — a dry run on the commit to be tagged | **Yes, 2026-12-15 — `publish: false`, run `49643332662`** | dispatched on `main` at `ff1a3ae`, the commit whose analysis is the newest on `main`; sonar-gate, build, both test legs, pack and the package check all `success`, and the local-feed handshake pushed all five `.nupkg` into the runner's feed, with the two nuget.org push steps correctly `skipped` |
+| G7 — the tag equals `<Version>` | **Yes — `v1.11.0` on `ff1a3ae`, `<Version>` 1.11.0** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.11.0` / `1.11.0.0`; the tag is annotated, its message is `SharpCorePDF 1.11.0`, it was pushed on 2026-12-15, and `publish.yml` re-checks the match against `<Version>` before it packs anything |
+| G8 — the packages reach the feed | **Yes, 2026-12-15 — run `49643772415` pushed all five, and an install from the feed works** | five `PUT …/api/v2/package` answered `201 Created` and "Your package was pushed", one per id at `1.11.0`, and four `PUT …/api/v2/symbolpackage` answered the same for the `.snupkg` set; the `v3-flatcontainer` indexes then read `1.11.0` for every id, one id at a time over about ten minutes, which is NuGet validating a package after accepting it. A clean `net11.0` console app that referenced `SharpCorePDF 1.11.0` restored from the feed and ran: `PdfDocumentBuilder` wrote a 903-byte `%PDF-1.7` A4 page, `PdfDocumentReader` read it back as 1 page with 0 warnings, the assemblies reported `1.11.0.0`, and `Enum.IsDefined(PdfWarningKind.ImageFilterVariantUnsupported)` answered `True` |
 | G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,660 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; the scoped Stryker run over the seven PDF/A preflight files scored **100.00%** (1,262 detected, 0 survivors — `docs/mutation-testing.md`), the text line order fix is recorded there beside the JBIG2 runs, `validate-jpx.py --require-openjpeg` reads all 20 JPEG 2000 fixtures with 0 differences in the validation container and `validate-jbig2.py --require-jbig2dec` all 14 JBIG2 fixtures (`docs/validation.md` checks 13 and 14); the examples app runs all 22 examples and exits 0; the manual is rebuilt as the `1.11.0` edition — 28 chapters, 130 pages, 245 bookmarks — and its own verifier reports `check: ok` |
+
+**Published 2026-12-15.** Tag `v1.11.0` on `ff1a3ae`; `publish.yml` run `49643772415` pushed all five
+`.nupkg` and four `.snupkg` (`201 Created`, "Your package was pushed"), and the five `v3-flatcontainer`
+indexes read `1.11.0`.
 
 The manual is the `1.11.0` edition: `docs/SharpCorePDF-Manual-1.11.0.pdf`, 28 chapters, 130 pages, 245
 bookmarks, built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`). Chapter 27 gained the

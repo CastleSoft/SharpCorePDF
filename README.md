@@ -10,8 +10,8 @@
   question from a host that is. Read them as:
 
     nuget.org version  the vpre endpoint for the entry-point id, which read "unknown" until 1.0.0 was
-                       pushed on 2026-10-17, and reads 1.10.0 now; the four layer ids resolve too, at
-                       1.10.0 and 1.0.0-preview.1
+                       pushed on 2026-10-17, and reads 1.11.0 now; the four layer ids resolve too, at
+                       1.11.0 and 1.0.0-preview.1
     tests              the ci.yml runs: the build, both test legs and the SonarCloud analysis
     PDF/A              the compliance.yml runs: veraPDF 1.30.4, PDFBox preflight and Ghostscript
                        over the archival documents the archive-pdfa example writes

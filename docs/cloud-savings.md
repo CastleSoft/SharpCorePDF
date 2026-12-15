@@ -7,7 +7,7 @@ benchmark against a named competitor** — the repository measures itself.
 
 ## 1. The licence
 
-MIT. No seat, no runtime, no redistribution fee. The five packages are on nuget.org at `1.10.0`. If you are
+MIT. No seat, no runtime, no redistribution fee. The five packages are on nuget.org at `1.11.0`. If you are
 replacing a commercial library, put your own seat price into the model below; this repository does not name
 one.
 
