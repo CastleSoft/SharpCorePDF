@@ -122,13 +122,53 @@ public sealed partial class PdfReportStreamingTests
 
     private static string Sha256(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
-    private static PdfReportLayout StatementLayout(string? footer = "Page {page} of {pages}")
+    private static PdfReportLayout StatementLayout(string? footer = "Page {page} of {pages}", int? maxPages = null)
     {
         var header = PdfReportBand.Text("Monthly statement", Style(10, 14));
         var footerBand = footer is null ? null : PdfReportBand.Text(footer, Style(10, 14), PdfReportBandAlignment.Right);
-        var layout = new PdfReportLayout(Page(width: 300, height: 180, margin: 20, header: header, footer: footerBand));
+        var layout = new PdfReportLayout(Page(width: 300, height: 180, margin: 20, header: header, footer: footerBand, maxPages: maxPages));
         layout.AddParagraph(Lines("Statement line ", 70), Style(10, 12));
         return layout;
+    }
+
+    /// <summary>A destination that counts bytes and buffers none, like the measurement harness.</summary>
+    private sealed class CountingStream : Stream
+    {
+        public long Written { get; private set; }
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => Written;
+
+        public override long Position
+        {
+            get => Written;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => Written += count;
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Written += buffer.Length;
+            return ValueTask.CompletedTask;
+        }
     }
 
     /// <summary>A full text report with bands, table and page numbers streams with matching text and bytes.</summary>
