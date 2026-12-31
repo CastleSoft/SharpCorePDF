@@ -7,10 +7,15 @@ and footer band with page numbers. `Render(PdfDocumentBuilder)` emits its pages 
 builder, so fixed-position content, metadata, XMP, outlines and imported pages still live on the builder.
 `RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the same report model through the
 bounded-memory forward-only `PdfStreamingDocumentWriter` (Chapter 12 and the streaming section below).
+The additive rich flow layer adds inline styled runs, lists, multi-column sections, callout and quote
+boxes, captioned figures, summary panels, horizontal rules, footnotes, anchors, external and internal
+links, heading bookmarks and a table of contents whose page numbers resolve in a counting pass.
 
 The profile is deliberately narrow. It is not an HTML/CSS renderer and not a general layout engine; the
 decisions are recorded in
-[ADR-0007](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0007-paginated-report-layout.md).
+[ADR-0007](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0007-paginated-report-layout.md),
+[ADR-0009](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0009-streaming-report-rendering.md)
+and [ADR-0010](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0010-rich-flowable-report-content.md).
 
 ## A report in one builder
 
@@ -203,17 +208,19 @@ destination is touched. The writer options keep `Authoring` (including compressi
 ### Pass modes and replayability
 
 - **`Auto` (default)** — uses two-pass counting and emission when the report depends on its total page
-  count, namely a `{pages}` placeholder in a header/footer text band or any custom band callback (its
-  `PdfReportBandContext` carries the final `PageCount`). A report with only `{page}` numbering or no bands
-  emits single-pass.
+  count, namely a `{pages}` placeholder in a header/footer text band, any custom band callback (its
+  `PdfReportBandContext` carries the final `PageCount`), a table of contents or an internal anchor link
+  whose page number is only known after the counting pass. A report with only `{page}` numbering or no
+  bands and no anchor resolution emits single-pass.
 - **`TwoPass`** — always runs the pure, deterministic planner against a counting target that retains only
   page and line counters and writes nothing, then runs the planner again and paints each page immediately
   through `PdfStreamingPage`/`CompletePageAsync`, discarding its content buffer before the next page. The
   counting pass never invokes band callbacks; the emission pass invokes them once per page. Page counts from
   the two passes must agree or the render fails with an `InvalidOperationException`.
 - **`SinglePass`** — emits each completed page as soon as the planner closes it. Asking for single-pass mode
-  with a `{pages}` band or a custom band fails immediately with `InvalidOperationException` before the
-  destination is touched; use `TwoPass` or `Auto`, or replace the total-dependent band.
+  with a `{pages}` band, a custom band, a table of contents or an internal anchor link fails immediately
+  with `InvalidOperationException` before the destination is touched; use `TwoPass` or `Auto`, or remove
+  the total-dependent band or anchor resolution.
 
 `PdfReportLayout` materialises paragraphs as strings and table rows at `AddParagraph`/`AddTable`; the
 planner only reads that immutable model, so both passes see the same elements and rows. One-shot external
@@ -229,6 +236,9 @@ or materialise it explicitly. Custom band callbacks run only during emission, on
 | `MaxPlanBytes` | Concurrent planner state: the reusable paragraph line buffer and current table row/header estimates (default 16 MiB; `null` disables). |
 | `MaxResources` | Distinct fonts and images registered for the document (default 1,024; `null` disables). Fonts/images are registered once and reused across pages; duplicates do not count twice. |
 | `MaxPageContentBytes` | Uncompressed content stream bytes of one page, enforced by the writer while the page is drawn. |
+| `MaxNestingDepth`, `MaxListItems` | List nesting depth and total list items (layout options). |
+| `MaxFootnotes`, `MaxFootnotesPerPage` | Footnote references in the report and on one page (layout options). |
+| `MaxTocEntries`, `MaxColumns` | Table-of-contents entries per block and columns per section (layout options). |
 | `Deadline` | Wall-clock limit of the whole render (default none); an elapsed deadline throws `TimeoutException`. |
 
 `CancellationToken` cancellation throws `OperationCanceledException`, including while a slow destination
@@ -252,18 +262,225 @@ allocates 1,439 KB (983 KB uncompressed), scaling with the writer's per-page boo
 content height. `docs/measurements.md` section 16 records the harness rows and independent qpdf, pypdf,
 pdfminer.six and PDFium checks (`report-streaming.pdf` is byte-identical to `report-layout.pdf`).
 
+Rich flow constructs paint through the shared page surface: the planner emits styled text, rectangles,
+lines, images and link annotations as `PdfReportPageOperation` values, and each backend paints them.
+Link annotations and heading outline entries (collected through `AddBookmark`) are resolved at
+completion by the streaming writer; nothing retains a page canvas or its drawing operations after a page
+is emitted. For a 1,000-page mixed rich-flow report (inline runs, nested lists, callouts, an inline image,
+a heading/bookmark and a footnote on every page, two-pass `Page {page} of {pages}`) the reproducible
+`--report-flow` harness measured 102,468 KB allocated in the handler, 449.76 ms wall, 1,417,702 B Flate
+output and 5.11 MB live after GC; the 2,000-page control with the footnote quota raised allocated
+204,580 KB, 278.63 ms (median), 2,839,166 B and 9.74 MB live; live after GC includes the caller's
+prebuilt report model and the heading/bookmark records the streaming writer retains until completion.
+Allocation scales with pages (about 100 KB per page from per-page rich layout objects
+that become garbage) and not with retained page canvases; `PdfReportFlowTests` adds a bounded
+per-page allocation guard for the same shape. `docs/measurements.md` section 18 records the full rows,
+deterministic SHA-256 and independent checks; `report-flow-builder.pdf` and `report-flow-streaming.pdf`
+are validated by `validate-flow-report.py` with qpdf, pypdf, pdfminer.six, MuPDF and PDFium, including
+rendered-page equality between the backends and the two independent rasterisers.
+
+## Rich flowable content
+
+Every construct below is additive: a report that uses none of the new `Add*` methods produces the same
+bytes it produced before this layer existed. All flow constructs are planned by the same deterministic
+planner and painted through `PdfReportPageSurface`, so `Render(PdfDocumentBuilder)` and streaming
+`RenderAsync`/`RenderToWriterAsync` share one layout model. The exception is output object order for
+link annotations, bookmarks and resolved destinations, which the streaming writer emits at completion.
+
+### Inline styled runs
+
+`AddRichParagraph(IEnumerable<PdfReportInline>, PdfReportParagraphOptions?)` takes items created by
+`PdfReportInline.Text`, `UrlLink`, `AnchorLink`, `Image`, `Footnote` and the `LineBreak` singleton. Each
+text run carries a `PdfReportTextStyle` — face, size, colour, foreground (`PdfTextStyle`), background
+fill, underline and strike-through — plus a `PdfReportTextScript` (`Normal`, `Superscript` or
+`Subscript`). Superscript and subscript scale the run to 0.65 of its size and shift the baseline up by
+0.33 em or down by 0.15 em respectively; the box, background and decoration rectangles follow the
+effective style. A run may link to an absolute URL (`uri`) or a report anchor (`anchor`), never both.
+
+Line breaking is greedy across run boundaries using each run's own face and size, including the space
+between two runs in the style of the run that follows it. Runs of spaces collapse within a run, `\n` in
+a text run and `PdfReportInline.LineBreak` both force a hard break, and an empty run contributes no
+width but is accepted. A word wider than the available width is split by Unicode scalar value; a
+single glyph wider than the line is refused. Inline images are atomic words placed on the current line
+at their stated point width and height; an inline image wider than the line is refused, and an image can
+carry a URL or anchor link. The paragraph's `PdfReportParagraphOptions` (`Alignment`, `SpaceAfter`,
+`BreakPolicy`) apply to rich paragraphs and headings just as they do to plain paragraphs, including
+widow/orphan and keep-together rules. `AddHeading` and `AddRichHeading` place a styled heading made of
+lines or runs; `AddHeading` keeps its convenience parameters for level, anchor, bookmark, automatic
+table-of-contents inclusion, keep-with-next and open state.
+
+### Links, anchors, cross-references and outline
+
+`PdfReportInline.UrlLink` and `PdfReportInline.AnchorLink` (and the `uri`/`anchor` arguments of
+`PdfReportInline.Text` and `PdfReportInline.Image`) write a link annotation on the
+shared page surface: the builder adapter records it on the page canvas and `PdfAuthoringWriter` writes
+the `/Annots` array at document write time, while the streaming adapter forwards it to
+`PdfStreamingPage.AddLink` and the forward-only writer resolves the page and action objects at
+completion. Both backends emit a URI action for an external link and a `GoTo` destination at the top-left
+corner of the target line, figure, heading or anchor for an internal link. Adjacent inline fragments that
+link to the same URI or anchor are merged into one rectangle; a wrapped link contributes one rectangle
+per line. The rectangle's fill is invisible and the annotation has the printable flag.
+
+An anchor is defined by `AddAnchor(name)`, by a heading's explicit `anchor` (or a generated
+`heading-N` key), or by `PdfReportFigureOptions.Anchor`. Duplicate anchor names are refused with
+`ArgumentException`; an inline or table-of-contents link naming an anchor no element defines is refused
+with `InvalidOperationException` before any page is painted. A heading records its destination at the
+top-left corner of the heading's first line and, with `bookmark: true` (the default), adds an outline
+entry through the writer's bounded outline API. Heading levels are one-based (1 to 8); the outline
+clamps a level so it is at most one deeper than the previous heading, keeping the tree valid, and
+`isOpen` controls whether a parent shows its children by default. `PdfReportOutlineEntry` and the
+internal outline builder are shared by the builder and streaming targets.
+
+### Table of contents
+
+`AddTableOfContents(PdfReportTextStyle)` or `AddTableOfContents(PdfReportTableOfContentsOptions)` places
+a table-of-contents block in the flow. With `Entries` omitted, the block automatically lists every
+heading whose `IncludeInTableOfContents` is true and whose `Level` is at most `MaxLevel` (default 3).
+With explicit `PdfReportTocEntry` values, each states its anchor, optional title (when `null` the title
+of the heading at that anchor is used, and a non-heading anchor then needs an explicit title) and
+one-based indentation `Level`. Entry titles wrap to the content width less the indentation and a page
+number column; the resolved page number is right-aligned on the entry's last line, dotted leaders fill
+the gap when `DotLeaders` is true, and the whole entry is a clickable link to the anchor. Entries never
+split across pages; one taller than a full page is refused.
+
+The page number is the report page number recorded in the counting pass. In-memory `Render` runs a
+counting pass automatically when the report contains a table of contents or an internal anchor link.
+Streaming `Auto` and `TwoPass` run the same counting pass and feed the discovered anchors into the
+emission pass; pagination and page numbers are deterministic and both passes must agree. Streaming
+`SinglePass` cannot know an anchor's page number before emitting the page that defines it, so it refuses
+such a report immediately with `InvalidOperationException` before touching the destination; `Auto`
+chooses two-pass when a table of contents or internal anchor link is present.
+
+### Lists
+
+`AddList(IEnumerable<PdfReportListItem>, PdfReportListOptions?)` supports unordered bullets with a
+configurable glyph and ordered markers in `Numeric`, `LowerAlpha`, `UpperAlpha`, `LowerRoman` and
+`UpperRoman` kinds. An item has rich `Inlines`, optional nested `Children` items and optional
+`ChildOptions` controlling the child list's kind and spacing (inheriting the parent options when
+omitted). Items use a hanging indent: each nesting level adds `IndentPerLevel` points (default 18), the
+marker is right-aligned `MarkerGap` points (default 4) before the item text, and wrapped lines align at
+the item text column. `Loose` adds `LooseItemSpacing` (default 4) after each item; `SpaceAfter` adds
+space after the whole list. Item paragraphs obey `BreakPolicy` (default `AvoidWidowsAndOrphans`), so a
+split item keeps at least two lines on either side when the page can hold them; `KeepTogether` moves a
+one-page item whole and splits items taller than a page greedily. `MarkerStyle` overrides the marker
+drawing; otherwise the item's first text style is used. A nesting level deeper than `MaxNestingDepth`,
+a total item count above `MaxListItems`, an indent that leaves no positive text width, or a missing
+marker style is refused with a clear error. Markers reset per list and per nesting depth.
+
+### Multi-column sections
+
+`PdfReportColumns(columnCount, gap, fill, spaceAfter)` builds a section of two or more columns whose
+content area is `(contentWidth - gap * (columnCount - 1)) / columnCount` and which can contain plain
+paragraphs, rich paragraphs, headings, tables, lists, callout boxes, block quotes, figures, summary
+panels, anchors and horizontal rules. `PdfReportColumnFill.Sequential` fills each column from the top of
+its column area to the bottom of the content area before moving to the next column, then spills onto
+the next page's first column. `PdfReportColumnFill.Balanced` first measures the section at one column
+width with an unbounded page, computes per-column height targets for the section's pages (filling whole
+pages while the content exceeds them and splitting the remainder evenly over the last page's columns),
+and uses those targets as the column bottoms; if a balanced column's content still needs more room it
+expands that page's columns to the full content height rather than overflowing, keeping pagination
+deterministic.
+
+A section begins at the current flow position; if fewer than a quarter of the content height remains
+below it on the current page, the section starts on a fresh page first. The following outer element
+starts below the tallest column bottom used on the last page of the section (plus `spaceAfter`). Tables
+inside a column wrap cells to the column width and can split rows by their own policy; figures scale to
+the column width; callout and quote boxes and summary panels wrap inside the column and split across
+columns/pages by their normal rules. **Limits:** column sections may not be nested (refused with
+`InvalidOperationException`), footnote references are not supported inside a column section (refused at
+scan time), and balancing is defined over the section's own elements rather than arbitrary later
+content; `MaxColumns` (default 16) bounds the column count and a section whose columns or gap leave no
+positive width is refused.
+
+### Structured blocks
+
+- **Callouts and block quotes** — `AddCallout`/`AddRichCallout` and
+  `AddBlockQuote`/`AddRichBlockQuote` paint a `PdfReportBlockStyle`: background fill, optional border on
+  each edge, left accent bar, padding and space after. `PdfReportBlockStyle.Callout`, `Quote` and
+  `Summary` are starting presets and every value can be replaced with `with`. The box title (callout)
+  draws in `TitleStyle`, or the body's first text style when `TitleStyle` is omitted, separated by 3
+  points. A box that fits the content height moves to the next page rather than being split; one taller
+  than a page splits between lines, drawing the box frame around each fragment and repeating padding.
+  Footnote references inside boxes are refused.
+- **Captioned figures** — `AddFigure(image, caption?, captionStyle?, PdfReportFigureOptions?)` embeds a
+  PNG, JPEG, BMP or GIF image sized by `PdfReportImageStyle` (`Natural`, `Contain`, `Cover`, `Stretch`,
+  alignment and maximum size), scaled to the content width and to the content height less the caption;
+  `CaptionAlignment`, `CaptionGap`, `SpaceBefore`, `SpaceAfter`, `AltText` (stored as the image's
+  alternative text) and an optional anchor are supported. With `KeepTogether` (the default) the image and
+  first caption line stay together; an image taller than the content area or content width is refused.
+  Captions wrap in the content width and obey the figure's options; a figure anchor destination is the
+  image's top-left corner.
+- **Key/value summary panels** — `AddSummaryPanel(title?, fields, labelStyle, valueStyle, style?)` lays
+  out label and value columns (label column clamped to 45% of the inner width), wraps both sides, and
+  draws the panel frame. A panel that fits the content height moves to the next page to stay whole; a
+  taller panel splits between rows on the frame and repeats the padding and title rules per fragment.
+- **Horizontal rules** — `AddHorizontalRule(PdfReportRuleOptions?)` draws a line in the content width
+  with `Line` (`PdfReportBorderSide`, default 0.5pt grey), `SpaceBefore` and `SpaceAfter`; a rule that
+  does not fit the remaining space moves to the next page, and one that cannot fit a fresh page is
+  refused.
+
+### Footnotes
+
+A `PdfReportInline.Footnote(text, style)` item draws a superscript reference marker (the footnote
+number, derived from the footnote style's face and size) in the line like a two-digit wide word, and its
+body is drawn at the foot of the page that carries the line. Footnotes number from 1 on each page in
+order of appearance across the lines on that page; the body is prefixed with `"{n}. "` in the footnote
+style, wraps at the content width and is laid out above the bottom content edge. When the first footnote
+on a page is committed, a 0.5pt grey separator line, at most 180 points or 35% of the content width
+wide, is drawn above the footnote area with 4 points before and 2 points after it. Space
+for the footnote body (and separator, once) is reserved from the bottom of the page before the line
+carrying the reference is placed, so body lines do not overlap footnotes; a line and its footnote that
+cannot fit on an otherwise empty page are refused with an explicit error naming the page and height.
+`MaxFootnotes` (default 1,000) bounds total references in a report and `MaxFootnotesPerPage` (default
+50) bounds references on one page; both are checked before any destination is painted. Footnotes are
+allowed in top-level rich paragraphs, headings and list items; references inside boxes or column
+sections are refused rather than drawn in the wrong place. Footnotes are a report-flow feature and do
+not create PDF annotation objects.
+
+### Rich flow refusals and quotas
+
+The report scan validates the flow model before planning or painting and enforces these quotas, all
+configurable as positive `PdfReportLayoutOptions` properties:
+
+| Quota | Default | Applies to |
+| --- | ---: | --- |
+| `MaxNestingDepth` | 16 | Deepest list nesting level. |
+| `MaxListItems` | 100,000 | Total list items in the report, nested items included. |
+| `MaxFootnotes` | 1,000 | Total footnote references in the report. |
+| `MaxFootnotesPerPage` | 50 | Footnote references placed on one page. |
+| `MaxTocEntries` | 10,000 | Entries of one explicit table of contents, or headings an automatic one expands to. |
+| `MaxColumns` | 16 | Columns in one section. |
+
+Existing `MaxPages`, `MaxWork`, `MaxPlanBytes` and `MaxResources` apply unchanged. A quota violation
+throws `InvalidOperationException` naming the quota; malformed arguments (negative spacing, an undefined
+enum, an empty anchor, a missing image or a heading anchor duplicate) throw at construction or scan.
+Nested columns, footnotes in columns or boxes, an unresolved anchor, a duplicate anchor and a table of
+contents entry without a title or heading are refused with clear diagnostics. No input loops
+unboundedly: the scan bounds depth and item totals, the planner advances by at least one line per page
+break, and every planning pass observes the caller token, `Deadline`, `MaxWork` and `MaxPlanBytes`.
+
+Rich flow has no HTML/CSS import, no hyphenation, no arbitrary page floats or text wrapped around
+images, no complex-script shaping or bidirectional reordering (runs draw in logical order with the
+font's own glyphs), no footnotes inside boxes or columns, no nested column sections, no table borders or
+cell spans in the 1.13 table profile, and no footnote annotations. These are deliberate boundaries, not
+silent fallbacks.
+
 ## What it does not do
 
-There is no HTML or CSS import, no inline runs of mixed style inside one paragraph, no hyphenation, no
-columns, no text wrapped around images, no footnotes, no images inside the flowing content, no table
-borders or spans, and no shaped or bidirectional text. Paragraphs and tables are a flow of text; use
+There is no HTML or CSS import, no hyphenation, no text wrapped around images, no table borders or
+spans, and no shaped or bidirectional text. The original paragraph/table profile and the fixed-position
+builder remain a narrow flow of text; the rich flow layer above adds inline styled runs, lists, columns,
+footnotes, figures and navigation blocks through `PdfReportLayout` while keeping those boundaries. Use
 `PdfDocumentBuilder` for fixed-position drawings and images, or a reporting library when a general layout
-engine is required. Both backends exist: `Render(PdfDocumentBuilder)` holds the report in the builder until
-`ToArray` or `SaveAsync` returns, while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory pages
-through `PdfStreamingDocumentWriter` (Chapter 12). Custom bands that need their total page count require
-two-pass streaming; single-pass refuses them rather than passing an unknown total.
+engine is required. Both backends exist: `Render(PdfDocumentBuilder)` holds the report in the builder
+until `ToArray` or `SaveAsync` returns, while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory
+pages through `PdfStreamingDocumentWriter` (Chapter 12). Custom bands, `{pages}`, tables of contents and
+internal anchor links need the final page count and use two-pass streaming; single-pass refuses them
+rather than passing an unknown total.
 
-The regression suites are `PdfReportLayoutTests` and `PdfReportStreamingTests` in
-`tests/SharpCorePDF.Tests`; `docs/measurements.md` sections 8 and 16 record the builder and streaming
-1,000-page statement benchmarks, and the validation corpus includes `report-layout.pdf` and
-`report-streaming.pdf`, whose text is read back by pypdf, pdfminer.six and PDFium in `validate-text.py`.
+The regression suites are `PdfReportLayoutTests`, `PdfReportStreamingTests` and `PdfReportFlowTests` in
+`tests/SharpCorePDF.Tests`; `docs/measurements.md` sections 8, 16 and 18 record the builder, streaming
+statement and mixed rich-flow benchmarks, and the validation corpus includes `report-layout.pdf`,
+`report-streaming.pdf`, `report-flow-builder.pdf` and `report-flow-streaming.pdf`, whose text, links,
+outline and renders are read back by qpdf, pypdf, pdfminer.six, MuPDF and PDFium in `validate-text.py`
+and `validate-flow-report.py`.

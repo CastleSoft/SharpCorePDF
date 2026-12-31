@@ -304,13 +304,17 @@ is added, so a report fails at the offending page rather than after writing the 
 `MaxPageContentBytes` and `MaxPages` limits and all cancellation, backpressure and partial-output rules
 above apply unchanged while completion writes the XMP, outline and annotation objects.
 
-When the shared report page surface from the report-planning work is wired to the streaming adapter, its
-adapter should forward link rectangles and outline headings to these writer-level methods:
-`PdfStreamingPage.AddLink` for the active page, `PdfStreamingDocumentWriter.AddBookmark` for a heading
-with its level, and `WithOutline`/`WithXmp` for the document-level tree and packet. The builder adapter can
-use its `WithOutline`/`WithXmp` and annotation editing path, so a report model keeps one navigation model
-across both backends without exposing streaming internals to layout code. Existing streamed documents that
-use none of these methods keep byte-identical output.
+The shared report page surface is wired to these writer-level methods. A report link annotation paint
+on the surface becomes `PdfStreamingPage.AddLink` for the active page (a URI action or a `GoTo` action
+to the resolved target page and top-left corner), and a heading bookmark becomes
+`PdfStreamingDocumentWriter.AddBookmark` with its normalized nesting level and open state. The builder
+adapter records the same link annotation on the page canvas for `PdfAuthoringWriter` to write in the
+page's `/Annots`, and appends heading bookmarks to the builder outline, so one report model keeps one
+navigation model across both backends without exposing streaming internals to layout code. The rich flow
+report constructs of Chapter 28 (inline URL and anchor links, anchors/cross-references, heading
+bookmarks and tables of contents) use this path; existing streamed documents that use none of these
+methods keep byte-identical output.
+
 ## An XMP packet, bookmarks and imported pages
 
 ```csharp
@@ -363,12 +367,14 @@ bookmark that points at a page that was not imported points at the imported page
 This is an authoring API for fixed-position content, not a general page-flow engine. Text wraps, aligns
 and justifies inside a column — Chapter 16 — but the builder has no table, list, page break or column set
 of its own: the optional `PdfReportLayout` layer in Chapter 28 adds flowing paragraphs, simple fixed-column
-tables, repeating table headers and page headers/footers on top of it. What remains outside is text shaping
-(kerning and ligatures come from the font program, not from this library), mixed styles in one paragraph,
-hyphenation, columns, footnotes, images in the flow, form authoring, redaction and encryption of the
-authored page. SVG is not embedded, and neither is any format beyond the PNG, JPEG, BMP and GIF described
-in Chapter 17: a caller that has another format re-saves it. A document that needs any of those is better
-produced by a reporting library; SharpCorePDF can still merge the result.
+tables, repeating table headers and page headers/footers on top of it, and its rich flow layer adds inline
+styled runs, lists, multi-column sections, callout/quote boxes, captioned figures, summary panels,
+footnotes, links, anchors, heading bookmarks and tables of contents. What remains outside is text shaping
+(kerning and ligatures come from the font program, not from this library), hyphenation, text wrapped
+around images, complex-script shaping and bidirectional reordering, form authoring, redaction and
+encryption of the authored page. SVG is not embedded, and neither is any format beyond the PNG, JPEG, BMP
+and GIF described in Chapter 17: a caller that has another format re-saves it. A document that needs any
+of those is better produced by a reporting library; SharpCorePDF can still merge the result.
 
 Fixed-position **vector drawing** is part of this surface: lines, rectangles, ellipses, arbitrary paths of
 move/line/curve/close segments, filled or stroked with a colour and an alpha, dashed strokes, clipping and
@@ -384,7 +390,7 @@ image and font streams. The authoring surface does not itself claim PDF/A or PDF
 bookmarks, document information and an optional XMP packet; it still does not import pages. A streamed
 document carrying links, an outline and a caller-supplied XMP packet converts to PDF/A with the same
 `PdfAWriter` path: the caller's packet is replaced by the profile packet, links and bookmarks survive the
-rewrite, and the result validates with veraPDF (see `docs/measurements.md` section 16). `PdfReportLayout` (Chapter 28) streams its paragraphs, tables and bands through this writer with `RenderAsync`/`RenderToWriterAsync`.
+rewrite, and the result validates with veraPDF (see `docs/measurements.md` section 17). `PdfReportLayout` (Chapter 28) streams its paragraphs, tables, bands and rich flow blocks through this writer with `RenderAsync`/`RenderToWriterAsync`, including link annotations, heading bookmarks and two-pass table-of-contents and anchor page numbers.
 ## The surface at a glance
 
 | Member | What it does |
@@ -396,8 +402,9 @@ rewrite, and the result validates with veraPDF (see `docs/measurements.md` secti
 | `PdfStreamingPage.AddLink(...)` | Adds an external URL or internal page/coordinate link annotation on a streamed page; resolved at completion. |
 | `PdfStreamingDocumentWriter.WithOutline(...)` / `AddOutlineItem(...)` / `AddBookmark(...)` | Collects the bounded bookmark tree and streamed heading levels; written at completion. |
 | `PdfStreamingDocumentWriter.WithXmp(...)` | Writes an XMP packet at completion, with the same validation as the builder. |
-| `PdfReportLayout` (Chapter 28) | Flows paragraphs and simple fixed-column tables across pages through `PdfDocumentBuilder` (`Render`) or bounded-memory streaming (`RenderAsync` / `RenderToWriterAsync`), with repeating headers and page bands. |
-| `PdfReportStreamingOptions` | Wraps `PdfStreamingWriterOptions` and adds report pass mode, metadata, plan/work/resource quotas and a deadline. || `WithMetadata(metadata)` | Sets title, author, subject, keywords, creator, dates and custom entries. |
+| `PdfReportLayout` (Chapter 28) | Flows paragraphs, tables, bands and rich flow blocks (inline runs, lists, columns, boxes, figures, footnotes, links, anchors, bookmarks and tables of contents) through `PdfDocumentBuilder` (`Render`) or bounded-memory streaming (`RenderAsync` / `RenderToWriterAsync`). |
+| `PdfReportStreamingOptions` | Wraps `PdfStreamingWriterOptions` and adds report pass mode, metadata, plan/work/resource quotas and a deadline. |
+| `WithMetadata(metadata)` | Sets title, author, subject, keywords, creator, dates and custom entries. |
 | `WithXmp(packet)` / `WithXmp(xmpMetadata)` | Writes an XMP packet into the catalog exactly as given. |
 | `WithOutline(bookmarks)` | Writes the bookmark tree, with nesting, open state and page or URL destinations. |
 | `AddPage(size, draw?)` | Adds a page; `draw` receives a `PdfPageCanvas`, or `null` leaves the page blank. |

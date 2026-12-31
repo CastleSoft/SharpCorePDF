@@ -1034,3 +1034,79 @@ that does not call the new methods takes the baseline path unchanged.
   Flate, every count/depth/limit refusal, invalid destinations and pages, cancellation and mid-write failure
   during completion objects, bounded backpressure writes, `LeaveOpen`, and PDF/A-2b conversion. Existing
   streaming tests continue to prove byte-identical output without the new features.
+
+## 18. Rich flow report streaming (2026-12-31)
+
+Issue #66 adds rich flowable content to `PdfReportLayout` (inline styled runs, nested lists, multi-column
+sections, callout and block-quote boxes, captioned figures, summary panels, horizontal rules, footnotes,
+anchors, external/internal links, heading bookmarks and two-pass table-of-contents page numbers). The
+model and planner are described in [ADR-0010](adr/0010-rich-flowable-report-content.md) and Chapter 28 of
+the manual. Existing paragraph/table reports are untouched and keep their byte-identical output; this
+section records the cost of the new path on a mixed 1,000-page report.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-flow
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), with a
+200-group warm-up and the median of five measured rounds. Every page group carries: a level-1 heading with
+a bookmark, a rich paragraph with mixed bold/coloured/underlined runs, hard line breaks, an inline image
+and a footnote, a nested ordered/bulleted list, and a tinted callout with an accent bar. The report has a
+header band and a two-pass `Page {page} of {pages}` footer, so each measured render runs a counting pass and
+an emission pass. The layout is built before the measured window; the destination is a `CountingStream`
+that counts bytes and retains none; `ContentCompression.Flate`, fixed `CreationDate`
+(`2026-01-01T00:00:00Z`) and fixed `DocumentId` (`00112233445566778899AABBCCDDEEFF`) are used. Each group
+fills one page (1,000 groups produce exactly 1,000 pages; the 2,000-group control produces 2,000 pages with
+`MaxFootnotes` raised from its default 1,000, which the default quota correctly rejects as soon as the
+1,001st footnote is declared).
+
+| Workload (two-pass mixed rich flow, Flate) | Pages | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 page groups, default quotas | **1,000** | **102,468 KB** | 449.76 ms | 1,417,702 B | 5.11 MB |
+| 2,000 page groups, `MaxFootnotes = 2000` control | **2,000** | **204,580 KB** | 278.63 ms | 2,839,166 B | 9.74 MB |
+
+The allocation is about 100 KB per page and scales linearly with the number of pages, not with retained
+page canvases or drawing operations: it is the per-page working garbage of the rich line/wrapping objects,
+paragraph fragments, layout lists and the two-pass planner state, collected as each page completes. Live
+after GC includes the caller's prebuilt report model (built outside the measured window) and the
+heading/bookmark records the streaming writer retains until completion, so it grows by roughly 5 MB per
+1,000 headings; `MaxOutlines` (10,000), `MaxPages`, the layout quotas (`MaxNestingDepth`, `MaxListItems`,
+`MaxFootnotes`, `MaxFootnotesPerPage`, `MaxTocEntries`, `MaxColumns`) and the streaming quotas
+(`MaxWork`, `MaxPlanBytes`, `MaxResources`) bound the retained state. The 2,000-page control's lower wall
+time is tiered-JIT/GC timing variance in this run, not a property of the algorithm; allocation, output bytes
+and page counts are the reproducible columns.
+
+The deterministic Flate output of the 1,000-page mixed report with fixed identity has SHA-256
+`C59C415DC663DEF7630ADCE207FA79D72AB5365EF19F61AB880BEB3422E78C24`; repeated streams are byte-identical.
+`PdfReportFlowTests.Thousand_page_mixed_flow_report_streams_with_bounded_allocation_and_reads_back` runs the
+same shape (unshared helper, default quota exactly at 1,000 footnotes) against both test legs, asserts the
+per-page allocation bound (`170 KB/page`), renders twice and compares SHA-256, then reads back pages 1, 500
+and 1,000 with `PdfInspectorService` and the content reader (headings, footnote bodies, `Page n of 1000`
+footers).
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems for the validation corpus
+  `report-flow-builder.pdf` and `report-flow-streaming.pdf` (2 pages, 29 objects, 7 streams decoded, 0
+  failed each; 4 bookmarks and 6 annotations on page 1, 0 on page 2).
+* **`validate-flow-report.py`** reads both files through qpdf/pikepdf, pypdf 7.4.2 (`strict=True`),
+  pdfminer.six 20260107, MuPDF (`pymupdf`) and PDFium (`pypdfium2`): every expected token is present in
+  every reader, the four-level outline matches (one top-level heading with three level-2 children), the
+  external URI `https://example.com/rich` and five internal links (four TOC entries plus the inline anchor
+  link) resolve to valid target pages, and all four TOC titles on page 1 are followed by their resolved
+  page numbers (`Rich flow report` → 1, `Inline runs and links` → 1, `Two column section` → 1,
+  `Closing notes` → 2). MuPDF and PDFium paint both pages with ink-coverage agreement (mean absolute
+  difference 1.77/255 on page 1 and 0.75/255 on page 2), and the builder and streaming renders of every
+  page are pixel-identical in both engines (mean difference 0.0000/255).
+* **fontTools 4.69.1 and OTS 9.2.0** (`docs/tools/validate-fonts.py`): the embedded DejaVuSans subset
+  program (5,396 bytes) reads cleanly in both corpus files; the corpus also intentionally exercises the
+  standard Helvetica faces beside the embedded subset, so it is not an all-embedded PDF/A archival source.
+* **Golden renders**: `validate-flow-report.py --report-dir <dir>` writes the MuPDF and PDFium PNGs of both
+  pages of both files (`report-flow-*-page*.png`) for visual review; they are artifacts, not committed
+  binaries. `PdfReportFlowTests` adds 34 focused cases covering inline wrapping, measurement, mixed
+  fonts/sizes, scripts, long words, empty runs, hard breaks, nested lists, columns balancing and spill,
+  block/figure/summary/rules, links/anchors/outline/TOC, quotas and builder/streaming parity, plus the
+  thousand-page memory read-back case, on each target framework.
+* **Tests**: `PdfReportFlowTests` (the rich flow matrix and the bounded-memory read-back) runs on net10.0
+  and net11.0; existing `PdfReportLayoutTests` and `PdfReportStreamingTests` regression suites remain green
+  and the legacy report hash tests confirm unchanged output without the new blocks.

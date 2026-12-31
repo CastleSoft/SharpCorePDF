@@ -60,7 +60,7 @@ internal static class FlowReportCorpus
             },
             externalUris = new[] { "https://example.com/rich" },
             minimumInternalLinks = 5,
-            tocTitles = new[] { "Inline runs and links", "Two column section", "Closing notes" },
+            tocTitles = new[] { "Rich flow report", "Inline runs and links", "Two column section", "Closing notes" },
             tokens = new[]
             {
                 "Rich flow report", "Inline runs and links", "highlighted", "website", "columns",

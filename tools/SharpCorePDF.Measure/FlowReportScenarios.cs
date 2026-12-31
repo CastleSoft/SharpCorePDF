@@ -18,7 +18,7 @@ namespace SharpCorePDF.Measure;
 /// </summary>
 internal static class FlowReportScenarios
 {
-    private const int Rounds = 3;
+    private const int Rounds = 5;
     private const string SamplePngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAABgAAAAMCAYAAAB4MH11AAAAKUlEQVR4nGNkYJj2n4uBgYFWmIVBhIGmgGXUAkJgNIgIgtEgIghoHkQAddMDhf4wDO4AAAAASUVORK5CYII=";
 
@@ -43,7 +43,7 @@ internal static class FlowReportScenarios
         Console.WriteLine("flow report streaming: two-pass with header/footer {page} of {pages}; mixed rich content per page; destination counting only");
         Console.WriteLine();
 
-        await RenderAsync(MixedReport(20, helm), options).ConfigureAwait(false);
+        await RenderAsync(MixedReport(200, helm, maxFootnotes: 200), options).ConfigureAwait(false);
 
         foreach (var groups in new[] { 1_000, 2_000 })
         {
