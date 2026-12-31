@@ -14,7 +14,7 @@ pyhanko-certvalidator==0.33.2
 pypdf==7.4.2
 pdfminer.six==20260107
 pymupdf==2.3
-pypdfium2==5.16.0
+pypdfium2==5.16.1
 pillow==13.0.0
 numpy==2.5.5
 fonttools==4.69.1
