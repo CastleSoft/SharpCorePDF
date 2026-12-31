@@ -64,7 +64,19 @@ rather than clipped.
 `PdfReportBand.Custom(height, draw)` calls a delegate with the page canvas and a `PdfReportBandContext`
 carrying the band's `Left`, `Top`, `Width`, `Height`, `PageNumber` and `PageCount` in the canvas's
 top-left coordinates. Use it for a rule, a logo or a custom footer; the delegate is responsible for
-staying inside the band it was given.
+staying inside the band it was given. `PdfReportBand.CustomSurface(height, draw)` is the backend-neutral
+form: its delegate receives a `PdfReportPageSurface` instead of a builder canvas, so the same callback
+paints through the in-memory builder and through streaming rendering (Chapter 28's streaming section
+and Chapter 12). A legacy canvas callback is replayed onto the shared surface when a report uses another
+backend, keeping existing code working.
+
+`PdfReportPageSurface` carries the common authoring vocabulary reports need — text, laid-out lines,
+images, rectangles, ellipses, paths, clipping, transforms, alpha, colour spaces, graphics-state
+save/restore, resource registration and annotations — without referencing `PdfDocumentBuilder`,
+`PdfPageCanvas`, `PdfStreamingDocumentWriter` or `PdfStreamingPage`. The builder and streaming adapters
+live separately. Planning is pure and deterministic: it computes pages and placed text lines without
+creating a page canvas, invoking a band callback or mutating a builder, so a limit such as `MaxPages`
+fails before any target is touched.
 
 ## Paragraph profile
 

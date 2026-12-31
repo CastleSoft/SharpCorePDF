@@ -24,7 +24,7 @@ namespace SharpCorePDF.Infrastructure;
 /// of one page. It is not thread safe.
 /// </para>
 /// </remarks>
-public sealed class PdfPageCanvas
+public sealed partial class PdfPageCanvas
 {
     private readonly List<IPageOperation> operations = [];
     private int stateDepth;

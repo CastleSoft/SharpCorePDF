@@ -24,19 +24,22 @@ public sealed class PdfReportBand
     private readonly PdfTextStyle? style;
     private readonly PdfReportBandAlignment alignment;
     private readonly Action<PdfPageCanvas, PdfReportBandContext>? draw;
+    private readonly Action<PdfReportPageSurface, PdfReportBandContext>? surfaceDraw;
 
     private PdfReportBand(
         double height,
         string? template,
         PdfTextStyle? style,
         PdfReportBandAlignment alignment,
-        Action<PdfPageCanvas, PdfReportBandContext>? draw)
+        Action<PdfPageCanvas, PdfReportBandContext>? draw,
+        Action<PdfReportPageSurface, PdfReportBandContext>? surfaceDraw = null)
     {
         Height = height;
         this.template = template;
         this.style = style;
         this.alignment = alignment;
         this.draw = draw;
+        this.surfaceDraw = surfaceDraw;
     }
 
     /// <summary>Gets the height of the band in points.</summary>
@@ -93,11 +96,52 @@ public sealed class PdfReportBand
         return new PdfReportBand(height, template: null, style: null, PdfReportBandAlignment.Left, draw);
     }
 
-    internal void Draw(PdfPageCanvas canvas, PdfReportBandContext context)
+    /// <summary>Creates a band whose drawing is a caller-supplied callback on the backend-neutral page surface.</summary>
+    /// <param name="height">The height of the band in points; positive and finite.</param>
+    /// <param name="draw">The callback that draws the band on each page through the shared report page surface.</param>
+    /// <returns>The band.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="draw"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="height"/> is not finite or not greater than zero.</exception>
+    /// <remarks>
+    /// Unlike <see cref="Custom(double, Action{PdfPageCanvas, PdfReportBandContext})"/>, this callback works
+    /// through either report backend because it receives <see cref="PdfReportPageSurface"/> rather than a
+    /// builder canvas. Its callback receives a <see cref="PdfReportBandContext"/> that carries the final
+    /// page count, so single-pass streaming reports refused total-dependent custom bands.
+    /// </remarks>
+    public static PdfReportBand CustomSurface(double height, Action<PdfReportPageSurface, PdfReportBandContext> draw)
     {
+        ArgumentNullException.ThrowIfNull(draw);
+
+        if (!double.IsFinite(height) || height <= 0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(height), height, "A band height must be finite and greater than zero.");
+        }
+
+        return new PdfReportBand(height, template: null, style: null, PdfReportBandAlignment.Left, draw: null, surfaceDraw: draw);
+    }
+
+    /// <summary>Gets a value indicating whether drawing the band depends on the report's total page count.</summary>
+    internal bool RequiresPageCount =>
+        draw is not null
+        || surfaceDraw is not null
+        || (template?.Contains("{pages}", StringComparison.Ordinal) ?? false);
+
+    internal void Draw(PdfReportPageSurface surface, PdfReportBandContext context)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (surfaceDraw is not null)
+        {
+            surfaceDraw(surface, context);
+            return;
+        }
+
         if (draw is not null)
         {
+            var canvas = new PdfPageCanvas(surface.Size);
             draw(canvas, context);
+            PdfReportCanvasReplay.Paint(canvas, surface);
             return;
         }
 
@@ -112,7 +156,7 @@ public sealed class PdfReportBand
                 nameof(context));
         }
 
-        canvas.DrawTextLayout(layout, new PdfPoint(context.Left, context.Top));
+        surface.DrawTextLayout(layout, new PdfPoint(context.Left, context.Top));
     }
 
     private static string Resolve(string template, PdfReportBandContext context) =>

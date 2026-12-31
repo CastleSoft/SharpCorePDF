@@ -16,7 +16,7 @@ namespace SharpCorePDF.Infrastructure;
 /// next page starts; drawing on it afterwards is refused.
 /// </para>
 /// </remarks>
-public sealed class PdfStreamingPage
+public sealed partial class PdfStreamingPage
 {
     private readonly PdfStreamingDocumentWriter owner;
 

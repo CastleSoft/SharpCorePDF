@@ -14,6 +14,13 @@ What changed, from the point of view of someone who has to decide whether to ins
   and alignment (`PdfReportTextStyle`), image fit/DPI/max-size helpers (`PdfReportImageStyle`), and an
   immutable `PdfReportTheme` with named style tokens and layered `PdfReportStyleOverride` precedence.
   Existing report output is unchanged when no new style value is used.
+- **Backend-neutral report page surface and separated planning.** `PdfReportPageSurface` is a shared
+  drawing contract independent of `PdfDocumentBuilder`, `PdfPageCanvas`, `PdfStreamingDocumentWriter` and
+  `PdfStreamingPage`, with builder and streaming adapters, resource registration deduplication and
+  deterministic paint order. `PdfReportBand.CustomSurface` lets a band paint through the shared surface
+  in both backends while legacy `PdfReportBand.Custom` callbacks are replayed onto it; report planning is
+  pure, deterministic and forwards pages through an internal page target without touching a builder.
+  Existing 1.13.0 report rendering remains unchanged.
 
 ## [1.13.0] - 2026-12-31
 

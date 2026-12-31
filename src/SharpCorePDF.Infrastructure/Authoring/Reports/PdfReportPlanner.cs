@@ -13,7 +13,8 @@ internal sealed partial class PdfReportPlanner
 {
     private const double Tolerance = 1e-6;
     private readonly PdfReportLayoutOptions layoutOptions;
-    private readonly List<PdfReportPlannedPage> pages = [new()];
+    private IPdfReportPageTarget? target;
+    private int pageCount;
 
     /// <summary>Initializes a new instance of the <see cref="PdfReportPlanner"/> class.</summary>
     /// <param name="options">The page geometry, bands and guard rails.</param>
@@ -60,9 +61,6 @@ internal sealed partial class PdfReportPlanner
         CursorY = ContentTop;
     }
 
-    /// <summary>Gets the pages planned so far, including the first page of an empty report.</summary>
-    public IReadOnlyList<PdfReportPlannedPage> Pages => pages;
-
     /// <summary>Gets the x coordinate of the left edge of the content area.</summary>
     private double ContentLeft { get; }
 
@@ -87,14 +85,29 @@ internal sealed partial class PdfReportPlanner
     /// <summary>Gets the space left below the cursor on the current page.</summary>
     private double Remaining => ContentBottom - CursorY;
 
-    private PdfReportPlannedPage CurrentPage => pages[^1];
-
-    /// <summary>Plans every element in order into the pages.</summary>
+    /// <summary>Plans every element in order into a collected list of pages.</summary>
     /// <param name="elements">The elements to flow.</param>
     /// <returns>The planned pages, at least one.</returns>
     public IReadOnlyList<PdfReportPlannedPage> Plan(IReadOnlyList<IPdfReportElement> elements)
     {
+        var collector = new PdfReportCollectingTarget();
+        PlanTo(elements, collector);
+        return collector.Pages;
+    }
+
+    /// <summary>Plans every element in order and forwards each page and placed line to a target.</summary>
+    /// <param name="elements">The elements to flow.</param>
+    /// <param name="pageTarget">The target that receives pages and placed lines as they are produced.</param>
+    public void PlanTo(IReadOnlyList<IPdfReportElement> elements, IPdfReportPageTarget pageTarget)
+    {
         ArgumentNullException.ThrowIfNull(elements);
+        ArgumentNullException.ThrowIfNull(pageTarget);
+
+        target = pageTarget;
+        pageCount = 0;
+        CursorY = ContentTop;
+        pageCount = 1;
+        target.BeginPage(pageCount);
 
         foreach (var element in elements)
         {
@@ -114,20 +127,23 @@ internal sealed partial class PdfReportPlanner
             }
         }
 
-        return pages;
+        target.EndPage();
+        target = null;
     }
 
     /// <summary>Starts a new page and enforces the page limit.</summary>
     /// <exception cref="InvalidOperationException">The new page would exceed <see cref="PdfReportLayoutOptions.MaxPages"/>.</exception>
     private void NewPage()
     {
-        if (layoutOptions.MaxPages is { } maxPages && pages.Count >= maxPages)
+        if (layoutOptions.MaxPages is { } maxPages && pageCount >= maxPages)
         {
             throw new InvalidOperationException(
                 $"The report needs more than the {maxPages} page(s) allowed by MaxPages.");
         }
 
-        pages.Add(new PdfReportPlannedPage());
+        target!.EndPage();
+        pageCount++;
+        target.BeginPage(pageCount);
         CursorY = ContentTop;
     }
 
@@ -166,6 +182,6 @@ internal sealed partial class PdfReportPlanner
     /// <param name="baseline">The baseline y coordinate the line should land on, in canvas coordinates.</param>
     private void AddLine(PdfTextStyle style, PdfTextLine line, double left, double baseline)
     {
-        CurrentPage.Text.Add(new PdfReportTextOperation(style, line, new PdfPoint(left, baseline - line.Baseline)));
+        target!.AddLine(new PdfReportTextOperation(style, line, new PdfPoint(left, baseline - line.Baseline)));
     }
 }

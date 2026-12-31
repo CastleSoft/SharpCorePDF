@@ -86,13 +86,7 @@ public sealed class PdfReportLayout
         var planner = new PdfReportPlanner(options);
         var pages = planner.Plan(elements);
         var pageCount = pages.Count;
-        var margins = options.Margins;
         var pageSize = options.PageSize;
-        var contentWidth = pageSize.WidthPoints - margins.Left - margins.Right;
-        var headerHeight = options.Header?.Height ?? 0d;
-        var footerHeight = options.Footer?.Height ?? 0d;
-        var headerTop = margins.Top;
-        var footerTop = pageSize.HeightPoints - margins.Bottom - footerHeight;
 
         for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
         {
@@ -100,26 +94,12 @@ public sealed class PdfReportLayout
             var pageNumber = pageIndex + 1;
 
             builder.AddPage(pageSize, canvas =>
-            {
-                if (options.Header is { } header)
-                {
-                    header.Draw(
-                        canvas,
-                        new PdfReportBandContext(pageNumber, pageCount, margins.Left, headerTop, contentWidth, headerHeight));
-                }
-
-                foreach (var operation in page.Text)
-                {
-                    canvas.DrawTextLine(operation.Style, operation.Line, operation.Origin);
-                }
-
-                if (options.Footer is { } footer)
-                {
-                    footer.Draw(
-                        canvas,
-                        new PdfReportBandContext(pageNumber, pageCount, margins.Left, footerTop, contentWidth, footerHeight));
-                }
-            });
+                PdfReportPainter.PaintPage(
+                    options,
+                    new PdfReportBuilderPageSurface(canvas),
+                    page.Text,
+                    pageNumber,
+                    pageCount));
         }
 
         return builder;
