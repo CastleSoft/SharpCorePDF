@@ -197,6 +197,7 @@ public sealed partial class PdfReportStreamingTests
             new() { MaxResources = 0 },
             new() { Deadline = TimeSpan.Zero },
             new() { WriterOptions = null! },
+            new() { WriterOptions = new PdfStreamingWriterOptions { MaxPages = 0 } },
         ];
 
         foreach (var options in invalid)
@@ -212,6 +213,19 @@ public sealed partial class PdfReportStreamingTests
         }
 
         Assert.Empty(PdfReportStreamingOptions.Default.Validate());
+    }
+
+    /// <summary>Every quota and the deadline can be removed explicitly for unlimited streaming.</summary>
+    [Fact]
+    public async Task Unlimited_quotas_can_be_selected()
+    {
+        var layout = StatementLayout();
+        var options = StreamingOptions(maxPlanBytes: null, maxWork: null, maxResources: null, deadline: null);
+
+        var bytes = await RenderStreamAsync(layout, options);
+
+        Assert.True((await InspectAsync(bytes)).PageCount > 1);
+        Assert.Empty(options.Validate());
     }
 
     /// <summary>Null destinations, writers and null layout arguments are rejected.</summary>
