@@ -18,6 +18,10 @@ internal interface IPdfReportPageTarget
     /// <param name="operation">The operation to paint.</param>
     void AddOperation(IPdfReportPageOperation operation);
 
+    /// <summary>Receives one visual drawing operation of the active page.</summary>
+    /// <param name="operation">The visual operation.</param>
+    void AddVisual(IPdfReportVisualOperation operation);
+
     /// <summary>Finishes the active page.</summary>
     ValueTask EndPageAsync();
 }
@@ -70,7 +74,17 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
             throw new InvalidOperationException("No page is active.");
         }
 
-        current.Text.Add(operation);
+        current.AddText(operation);
+    }
+
+    public void AddVisual(IPdfReportVisualOperation operation)
+    {
+        if (current is null)
+        {
+            throw new InvalidOperationException("No page is active.");
+        }
+
+        current.AddVisual(operation);
     }
 
     public void AddOperation(IPdfReportPageOperation operation)
@@ -80,7 +94,7 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
             throw new InvalidOperationException("No page is active.");
         }
 
-        current.Operations.Add(operation);
+        current.AddOperation(operation);
     }
 
     public void AddOutline(PdfReportOutlineEntry entry) => outline.Add(entry);
@@ -108,6 +122,8 @@ internal sealed class PdfReportCountingTarget : IPdfReportDirectTextTarget
     public void AddLine(PdfReportTextOperation operation) => _ = operation;
 
     public void AddOperation(IPdfReportPageOperation operation) => _ = operation;
+
+    public void AddVisual(IPdfReportVisualOperation operation) => _ = operation;
 
     public void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline)
     {

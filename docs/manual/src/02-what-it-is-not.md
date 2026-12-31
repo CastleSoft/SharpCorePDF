@@ -13,20 +13,21 @@ transparency and clipping (Chapter 12, and Chapter 15 for the shape surface in f
 paragraph into a column, align or justify each line and draw it in one call (Chapter 16). That is enough for a
 cover page, an address block, a form-shaped frame or a fixed marker.
 
-An optional flow layer, `PdfReportLayout` (Chapter 28), places paragraphs and simple fixed-column tables
-across pages, repeats a table header, and draws header and footer bands with page numbers; it emits its
-pages through `PdfDocumentBuilder`. It is a deliberately narrow report profile, not a general page layout
-engine: there is no HTML or CSS rendering, no columns, hyphenation, footnotes, floats or text wrapped around
-images, no mixed styles within a paragraph, no borders or spans in a table, and no shaped or bidirectional
-text. Text is not shaped beyond what the font program itself does; the image formats are the four Chapter
-12 covers, with SVG and the rest re-saved by the caller; and no font is ever read from the machine the code
-runs on. The merge side still receives documents as a file, a byte array, a stream or a custom
-`IPdfContentSource`, copies the pages you select and combines them.
+An optional flow layer, `PdfReportLayout` (Chapter 28), places paragraphs and tables across pages, supports
+styled table borders, fills, rounded corners, images, spans, auto column sizing and repeating header and
+footer rows, and draws header and footer bands with page numbers; it emits its pages through
+`PdfDocumentBuilder` or the bounded-memory streaming writer. It is a deliberately narrow report profile,
+not a general page layout engine: there is no HTML or CSS rendering, no columns, hyphenation, footnotes,
+floats or text wrapped around images, no mixed styles within a paragraph, no nested tables and no shaped or
+bidirectional text. Text is not shaped beyond what the font program itself does; the image formats are the
+four Chapter 12 covers, with SVG and the rest re-saved by the caller; and no font is ever read from the
+machine the code runs on. The merge side still receives documents as a file, a byte array, a stream or a
+custom `IPdfContentSource`, copies the pages you select and combines them.
 
 **Use instead:** a general reporting or layout library when a report needs HTML/CSS layout, columns,
-hyphenation, mixed styles or footnotes. SharpCorePDF's report layer covers paragraphs, simple tables,
-repeating headers and page bands; it can merge the output of another library afterwards and add its own
-fixed-position cover.
+hyphenation, mixed styles or footnotes. SharpCorePDF's report layer covers paragraphs, styled tables,
+repeating headers/footers and page bands; it can merge the output of another library afterwards and add
+its own fixed-position cover.
 
 ## It does not rewrite page content yet
 

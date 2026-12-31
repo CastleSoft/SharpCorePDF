@@ -30,9 +30,12 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 15 | The three XLSX exports written with the SharpCorePDF font adapter (ClosedXML) and with the `DocumentFormat.OpenXml` prototype keep their contract | openpyxl | `validate-xlsx.py` | `validation.yml` |
 | 16 | The links, destinations, nested outline and XMP of a streamed report are read back as written | pikepdf (qpdf), pypdf in strict mode and MuPDF | `validate-report-navigation.py` | `validation.yml` |
 | 17 | The rich flow report's inline runs, lists, blocks, columns, footnotes, TOC page numbers, links and outline agree in the in-memory and streaming documents, and MuPDF and PDFium paint the same pages | qpdf (pikepdf), pypdf in strict mode, pdfminer.six, MuPDF and PDFium | `validate-flow-report.py` | `validation.yml` |
+| 18 | A styled 5-column visual table with fills, borders, spans, a repeated image and a repeating footer paints the same fills, image, border and merged rectangles in both engines | PDFium and MuPDF, plus qpdf, pypdf and pikepdf | `validate-report-tables.py` | `validation.yml` |
 
 The report layout corpus documents `report-layout.pdf` and `report-streaming.pdf` are checked by qpdf
 through `validate-pdf.py` and by the text extractors through `validate-text.py`. They each carry 69 expected lines
+across three pages, including the repeated table header and the `Page n of 3` footer. On 2026-12-31 pypdf
+
 across three pages, including the repeated table header and the `Page n of 3` footer. On 2026-12-31 pypdf
 7.4.2 and pdfminer.six 20260107 read every expected line from both documents, and qpdf reported no problems;
 `report-streaming.pdf` is written by `PdfReportLayout.RenderAsync` through the streaming writer and is
@@ -62,6 +65,17 @@ and the in-memory and streaming renders of every page pixel-identical in both en
 OTS 9.2.0 read the embedded DejaVuSans subset cleanly). The corpus keeps standard Helvetica faces beside the
 embedded subset to exercise both font kinds, so it is not an all-embedded archival source; PDF/A conversion
 is not claimed for it.
+
+The visual-table corpus documents `report-visual-table.pdf` and `report-visual-table-streaming.pdf` are
+byte-identical (32,443 bytes each, SHA-256
+`22751927970695F67B814353B590E1DD10C98C6300D683135521A0815F3E1D57`) and each carry 73 expected lines
+across two pages (two header rows, alternating filled body rows, a rowspan/colspan pair, a repeated table
+footer, an image cell and `Page n of 2`). On 2026-12-31 qpdf reported no problems with one `/Subtype /Image`
+object; pypdf 7.4.2, pdfminer.six 20260107 and MuPDF 1.28.2 read back every expected line; and
+`validate-report-tables.py` rendered both pages with PDFium 5.16.0 and MuPDF 1.28.2, compared solid pixels
+and darkness, and verified sampled RGB fills for the header, alternating rows, repeated footer, rowspan
+cell, colspan cell, logo and border line within the 14-level renderer tolerance.
+
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
@@ -106,6 +120,7 @@ a file is well formed, not that it carries what was written into it; the manifes
 | `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf`, `report-streaming.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, and a three-page flow-layout table with a repeating header row, page bands and page numbers written through the builder and through the streaming report renderer |
 | `report-streaming-navigation.pdf` | the lines of both pages, every link's page and URL or target page and `/FitR` area, the nested outline with its open/closed state, and the XMP text, under the `navigation` manifest key |
 | `report-flow-builder.pdf`, `report-flow-streaming.pdf` | the expected text tokens, the nested outline titles and levels, the external URL, the minimum count of internal links, and the table-of-contents titles whose resolved page numbers must follow them on page 1, under the `flow` manifest key |
+| `report-visual-table.pdf`, `report-visual-table-streaming.pdf` | the lines of both pages: two header rows, alternating filled body rows, a rowspan/colspan pair, a repeated table footer, an image cell and `Page n of 2`, under the `manifest` text list |
 | `encrypted-<algorithm>-<permissions>.pdf` (eight) and `encrypted-aes-256-owner-only.pdf` | the algorithm, `V`, `R` and key length, both passwords, the permissions, and the text |
 | `incremental.pdf` over `incremental-source.pdf` | three revisions, the rotations each one gives the pages, and the source's identifier |
 | `signed.pdf`, `signed-twice.pdf`, `signed-then-edited.pdf`, `signer.pem` | each signature field and the coverage pyHanko must report for it |

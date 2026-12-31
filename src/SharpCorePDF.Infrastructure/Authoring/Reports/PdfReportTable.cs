@@ -22,23 +22,7 @@ public sealed class PdfReportTable
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentNullException.ThrowIfNull(rows);
 
-        var columnList = new List<PdfReportTableColumn>();
-
-        foreach (var column in columns)
-        {
-            if (column is null)
-            {
-                throw new ArgumentException($"The column at position {columnList.Count} is null.", nameof(columns));
-            }
-
-            columnList.Add(column);
-        }
-
-        if (columnList.Count == 0)
-        {
-            throw new ArgumentException("A table needs at least one column.", nameof(columns));
-        }
-
+        var columnList = ReadColumns(columns);
         var rowList = new List<IReadOnlyList<string>>();
 
         foreach (var row in rows)
@@ -61,11 +45,219 @@ public sealed class PdfReportTable
 
         Columns = columnList.AsReadOnly();
         Rows = rowList.AsReadOnly();
+        RowDefinitions = [];
+        IsRichTable = false;
+    }
+
+    private PdfReportTable(
+        List<PdfReportTableColumn> columnList,
+        List<PdfReportTableRow> rowDefinitions)
+    {
+        Columns = columnList.AsReadOnly();
+        RowDefinitions = rowDefinitions.AsReadOnly();
+        IsRichTable = true;
+        var projected = rowDefinitions
+            .Select(row =>
+            {
+                var values = row.Cells
+                    .Select(cell => cell.Content is PdfReportTextContent text ? text.Text : string.Empty)
+                    .ToArray();
+                return (IReadOnlyList<string>)Array.AsReadOnly(values);
+            })
+            .ToList();
+        Rows = projected.AsReadOnly();
     }
 
     /// <summary>Gets the columns, from left to right.</summary>
     public IReadOnlyList<PdfReportTableColumn> Columns { get; }
 
     /// <summary>Gets the body rows, from top to bottom.</summary>
+    /// <remarks>
+    /// For a table created by the 1.13.0 constructor this is the wrapped text grid. For a visual table
+    /// created by <see cref="FromRows"/> it is a text projection of every defined rich row, used for
+    /// inspection; the visual content lives in <see cref="RowDefinitions"/>.
+    /// </remarks>
     public IReadOnlyList<IReadOnlyList<string>> Rows { get; }
+
+    /// <summary>Gets the visual row definitions, or an empty list for a table created by the 1.13.0 constructor.</summary>
+    public IReadOnlyList<PdfReportTableRow> RowDefinitions { get; }
+
+    internal bool IsRichTable { get; }
+
+    /// <summary>Creates a visual table from styled, rich rows with optional spans, images and custom cells.</summary>
+    /// <param name="columns">The columns, in left-to-right order; at least one.</param>
+    /// <param name="rows">The header, body and footer rows, in top-to-bottom order.</param>
+    /// <returns>The visual table.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="columns"/> or <paramref name="rows"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// There is no column, a column or row is <see langword="null"/>, rows are not ordered header, body and
+    /// footer, or cells do not form a complete grid of non-overlapping rectangles inside the table and inside
+    /// their row group.
+    /// </exception>
+    public static PdfReportTable FromRows(
+        IEnumerable<PdfReportTableColumn> columns,
+        IEnumerable<PdfReportTableRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var columnList = ReadColumns(columns);
+        var rowList = new List<PdfReportTableRow>();
+
+        foreach (var row in rows)
+        {
+            if (row is null)
+            {
+                throw new ArgumentException($"The row at position {rowList.Count} is null.", nameof(rows));
+            }
+
+            rowList.Add(row);
+        }
+
+        ValidateGrid(columnList.Count, rowList, nameof(rows));
+        return new PdfReportTable(columnList, rowList);
+    }
+
+    private static List<PdfReportTableColumn> ReadColumns(IEnumerable<PdfReportTableColumn> columns)
+    {
+        var columnList = new List<PdfReportTableColumn>();
+
+        foreach (var column in columns)
+        {
+            if (column is null)
+            {
+                throw new ArgumentException($"The column at position {columnList.Count} is null.", nameof(columns));
+            }
+
+            columnList.Add(column);
+        }
+
+        if (columnList.Count == 0)
+        {
+            throw new ArgumentException("A table needs at least one column.", nameof(columns));
+        }
+
+        return columnList;
+    }
+
+    private static void ValidateGrid(int columnCount, List<PdfReportTableRow> rows, string parameterName)
+    {
+        ValidateRowOrder(rows, parameterName);
+
+        var owner = new int[rows.Count, columnCount];
+
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            for (var columnIndex = 0; columnIndex < columnCount; columnIndex++)
+            {
+                owner[rowIndex, columnIndex] = -1;
+            }
+        }
+
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            var column = 0;
+            var cellIndex = 0;
+
+            while (column < columnCount && owner[rowIndex, column] >= 0)
+            {
+                column++;
+            }
+
+            while (cellIndex < row.Cells.Count)
+            {
+                while (column < columnCount && owner[rowIndex, column] >= 0)
+                {
+                    column++;
+                }
+
+                if (column >= columnCount)
+                {
+                    throw new ArgumentException(
+                        $"The row at position {rowIndex} has more cells than the {columnCount} column(s) and row spans leave free.",
+                        parameterName);
+                }
+
+                var cell = row.Cells[cellIndex++];
+                var right = column + cell.ColumnSpan;
+                var bottom = rowIndex + cell.RowSpan;
+
+                if (right > columnCount)
+                {
+                    throw new ArgumentException(
+                        $"The cell at row {rowIndex} column {column} spans {cell.ColumnSpan} column(s), past the {columnCount} column(s) of the table.",
+                        parameterName);
+                }
+
+                if (bottom > rows.Count)
+                {
+                    throw new ArgumentException(
+                        $"The cell at row {rowIndex} column {column} spans {cell.RowSpan} row(s), past the {rows.Count} row(s) of the table.",
+                        parameterName);
+                }
+
+                for (var end = rowIndex; end < bottom; end++)
+                {
+                    if (rows[end].Kind != row.Kind)
+                    {
+                        throw new ArgumentException(
+                            $"The cell at row {rowIndex} column {column} spans across the {row.Kind} row group boundary.",
+                            parameterName);
+                    }
+                }
+
+                for (var targetRow = rowIndex; targetRow < bottom; targetRow++)
+                {
+                    for (var targetColumn = column; targetColumn < right; targetColumn++)
+                    {
+                        if (owner[targetRow, targetColumn] >= 0)
+                        {
+                            throw new ArgumentException(
+                                $"The cell at row {rowIndex} column {column} overlaps another cell at row {targetRow} column {targetColumn}.",
+                                parameterName);
+                        }
+
+                        owner[targetRow, targetColumn] = rowIndex;
+                    }
+                }
+
+                column = right;
+            }
+
+            for (var covered = 0; covered < columnCount; covered++)
+            {
+                if (owner[rowIndex, covered] < 0)
+                {
+                    throw new ArgumentException(
+                        $"The row at position {rowIndex} leaves column {covered} uncovered; define a cell for the slot or cover it with a row span.",
+                        parameterName);
+                }
+            }
+        }
+    }
+
+    private static void ValidateRowOrder(List<PdfReportTableRow> rows, string parameterName)
+    {
+        var phase = 0;
+
+        foreach (var row in rows)
+        {
+            var kind = row.Kind switch
+            {
+                PdfReportTableRowKind.Header => 0,
+                PdfReportTableRowKind.Body => 1,
+                _ => 2,
+            };
+
+            if (kind < phase)
+            {
+                throw new ArgumentException(
+                    "Table rows must be ordered as header rows, then body rows, then footer rows.",
+                    parameterName);
+            }
+
+            phase = kind;
+        }
+    }
 }

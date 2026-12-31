@@ -62,6 +62,13 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPd
     }
 
     /// <inheritdoc />
+    public void AddVisual(IPdfReportVisualOperation operation)
+    {
+        guard.ThrowIfStopped();
+        PdfReportVisualOperationPainter.Paint(surface!, operation);
+    }
+
+    /// <inheritdoc />
     public void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline)
     {
         guard.ThrowIfStopped();

@@ -7,15 +7,18 @@ and footer band with page numbers. `Render(PdfDocumentBuilder)` emits its pages 
 builder, so fixed-position content, metadata, XMP, outlines and imported pages still live on the builder.
 `RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the same report model through the
 bounded-memory forward-only `PdfStreamingDocumentWriter` (Chapter 12 and the streaming section below).
-The additive rich flow layer adds inline styled runs, lists, multi-column sections, callout and quote
-boxes, captioned figures, summary panels, horizontal rules, footnotes, anchors, external and internal
-links, heading bookmarks and a table of contents whose page numbers resolve in a counting pass.
+Tables can also be styled with fills, per-edge borders, rounded corners, per-side padding, images, spans
+and auto/fixed/weighted column widths. The additive rich flow layer adds inline styled runs, lists,
+multi-column sections, callout and quote boxes, captioned figures, summary panels, horizontal rules,
+footnotes, anchors, external and internal links, heading bookmarks and a table of contents whose page
+numbers resolve in a counting pass.
 
 The profile is deliberately narrow. It is not an HTML/CSS renderer and not a general layout engine; the
 decisions are recorded in
 [ADR-0007](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0007-paginated-report-layout.md),
-[ADR-0009](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0009-streaming-report-rendering.md)
-and [ADR-0010](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0010-rich-flowable-report-content.md).
+[ADR-0009](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0009-streaming-report-rendering.md),
+[ADR-0010](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0010-rich-flowable-report-content.md)
+and [ADR-0011](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0011-visual-report-tables.md).
 
 ## A report in one builder
 
@@ -124,8 +127,11 @@ one-line chunk of a split row) must fit together, or the table starts on the nex
 | `KeepTogether` (default) | The row moves whole to the next page. If the row is taller than a page's table body area (the content height less the table header height), the render is refused with `InvalidOperationException`, and the message names `AllowSplit`. |
 | `AllowSplit` | A row that fits the table body area still moves whole to the next page. A row taller than the table body area is split between its wrapped lines across pages; each chunk gets the cell padding, the header repeats as above, and a one-line final chunk is avoided by moving a line from a chunk of three or more lines when it can. If even one padded line cannot fit, the render is refused. |
 
-The table profile draws text only: there are no borders, backgrounds, column or row spans, nested tables,
-images or footnotes.
+The table cells of the 1.13.0 `PdfReportTable(columns, rows)` constructor are text only. A table that sets
+any of the visual options described below ? rich rows from `PdfReportTable.FromRows`, table/column styles,
+width modes, border collapse or spacing, a repeating footer or a minimum row height ? is planned and
+painted by the visual table path; a table with only the 1.13.0 options keeps the original planning path
+and exactly the same bytes. There are no nested tables or footnotes in either path.
 
 ## Visual style primitives and themes
 
@@ -143,10 +149,148 @@ construction, and refuse negative or non-finite lengths rather than clamping the
 | `PdfReportImageStyle`, `PdfReportImageFit`, `PdfReportImagePlacement`, `PdfReportSize` | Image fit (`Natural`, `Contain`, `Cover`, `Stretch`), horizontal and vertical alignment, DPI-to-points conversion and optional maximum dimensions; `Place` computes the placed size and offset in a box. |
 | `PdfReportStyle`, `PdfReportStyleOverride`, `PdfReportStyleToken`, `PdfReportTheme` | Resolved style values, partial override layers (a null field inherits and an explicit `None` clears), and immutable named tokens. Resolution walks the base token chain from the document style upward and applies each layer deterministically; the caller can layer table, row, column and cell overrides with `Apply` or `Resolve(token, overrides)`. |
 
-Borders, fills, rounded corners, text styling and image fit helpers are the vocabulary the visual table
-and page-composition features build on; the 1.13.0 text-only layout itself does not yet paint them, so
-existing reports keep their exact bytes. The theme refuses duplicate token names, missing base tokens and
-inheritance cycles when it is constructed, and it has no mutable global state.
+The visual table model paints these primitives: a cell resolves its style from the base header/cell/footer
+text style, then the table options, column, row and cell overrides, so existing reports that do not use
+them keep their exact bytes. Borders, fills, rounded corners, text styling and image fit helpers are also
+the vocabulary the page-composition features build on. A theme resolves tokens to `PdfReportStyle` values
+that can be passed to a table, column, row or cell as its override layer. The theme refuses duplicate token
+names, missing base tokens and inheritance cycles when it is constructed, and it has no mutable global
+state.
+
+## Visual tables
+
+`PdfReportTable.FromRows(columns, rows)` creates a visual table of `PdfReportTableRow` values. Each row is
+`Header`, `Body` or `Footer` (rows must be ordered header, body, footer) and carries cells, an optional
+style override, a minimum height and a vertical alignment override. Each `PdfReportTableCell` carries a
+discriminated content value, a `ColumnSpan` and `RowSpan`, optional style and alignment overrides and
+optional alternative text metadata. Inline text, images and custom painters are the three cell contents:
+
+| Cell content | What is drawn |
+| --- | --- |
+| `PdfReportTextContent` / `PdfReportTableCell.Text` | Wrapped text in the resolved text style, with optional underline and strike-through, horizontal alignment (`Left`, `Center`, `Right`, `Justify`) and vertical alignment (`Top`, `Center`, `Bottom`). |
+| `PdfReportImageContent` / `PdfReportTableCell.Image` | A prepared `PdfImage` placed by `PdfReportImageStyle`: `Natural`, `Contain`, `Cover` or `Stretch`, DPI-to-point natural size, optional maximum width/height, and horizontal/vertical alignment. Aspect ratio is preserved except for `Stretch`; `Cover` and `Natural` overflow is clipped to the cell content box. The same image object is embedded once per document however many cells, rows or pages use it. The cell's `AltText` is retained as metadata for a future tagging pass; it is not yet written as a tagged-PDF structure. |
+| `PdfReportCustomContent` / `PdfReportTableCell.Custom` | A callback `(PdfReportCellPaintContext, PdfReportPageSurface)` invoked once per painted cell during emission, clipped to the cell content box. Its preferred `Size` sizes auto columns and rows; `Bounds` is the padded content box and `CellBounds` the merged cell. It works through both report backends and is never invoked during the counting pass. |
+
+Rows that contain no explicit `Header` row use the column `Header` texts as an implicit header row when
+any column header is non-empty; a legacy table converted to the visual path keeps its implicit header row.
+`PdfReportTableOptions` adds `TableStyle` (table-level override), `FooterStyle`, `BorderCollapse`,
+`BorderSpacing`, `RepeatFooter` and `MinRowHeight`. Columns add `WidthMode`, `FixedWidth`, `MinWidth`,
+`MaxWidth`, `VerticalAlignment` and `Style`.
+
+### Style inheritance, padding and alignment
+
+A cell's resolved style starts with the row kind's base text style (`HeaderStyle`, `CellStyle` or
+`FooterStyle`), the column alignment/vertical alignment and `CellPadding` on every side. The overrides are
+then applied in order: `TableStyle`, column `Style`, row `Style`, cell `Style`. A non-null override value
+replaces the inherited value; an explicit `PdfReportFill.None` or `PdfReportBorder.None` clears it; a null
+value inherits. Cell horizontal/vertical alignment overrides and the row/column alignment settings follow
+the same precedence. Padding is per side through `PdfReportStyle.Padding`; `CellPadding` is the uniform
+base. Row height is the tallest cell's content height plus that cell's vertical padding, never less than
+the row `MinHeight` or the table `MinRowHeight`.
+
+### Fills, rounded corners, opacity and borders
+
+A cell background is filled before its content, and the content is drawn before cell borders. A
+`PdfReportFill` opacity and a border edge opacity are written through the paint's alpha; rounded corners
+are fitted to the cell box and applied to the fill path, image clipping and a uniform separate border
+stroke. Per-edge borders carry width, colour, style (`None`, `Solid`, `Dashed`, `Dotted`) and opacity.
+
+- `PdfReportBorderCollapse.Collapse` (default) resolves collinear shared edges deterministically: painted
+  beats none, a wider edge wins, solid beats dashed beats dotted, and an earlier cell edge wins a complete
+  tie. Each winner is drawn once, after fills and content. Top and bottom edges are painted in coordinate
+  order, then vertical edges; rounded corners do not change the straight collapsed edge geometry.
+- `PdfReportBorderCollapse.Separate` paints every cell's own border independently, inset by half of
+  `BorderSpacing` on every side (a uniform painted border with non-zero radii is stroked as a rounded
+  rectangle path). `BorderSpacing` is ignored in collapse mode.
+
+### Spans and row breaks
+
+Cells are placed left to right into the free grid slots of their row, skipping slots occupied by a
+`RowSpan` from an earlier row. `FromRows` validates at construction that every row leaves no uncovered
+slot, that spans do not run past the table or overlap another cell, and that a span stays inside its
+header, body or footer row group; invalid geometry throws `ArgumentException`. A spanning cell paints one
+merged rectangle covering the sum of its columns and rows.
+
+`KeepTogether` moves a row that fits a page as a whole and refuses a row taller than the table body area,
+naming `AllowSplit`. `AllowSplit` splits a row taller than the body area between its wrapped text lines by
+the same rules as the text-only profile, repeating per-chunk fills and borders (the first chunk keeps the
+top border, the last keeps the bottom border, and side borders/backgrounds repeat). Rows containing a
+`RowSpan`, an image cell or a custom cell — and a whole connected rowspan block — are atomic: if they are
+taller than the body area they are refused with `InvalidOperationException` explaining the reason instead
+of slicing an image, custom drawing or span across pages. A split row chunk is top-aligned.
+
+### Column width modes and deterministic resolution
+
+| `WidthMode` | Width |
+| --- | --- |
+| `Weighted` (default) | The remaining width after fixed and auto columns is shared in proportion to `WidthWeight`, then water-filled against each column's `MinWidth`/`MaxWidth`; if every weighted column reaches its maximum the remaining space stays empty at the right edge. |
+| `Fixed` | Exactly `FixedWidth`; setting `FixedWidth` without `Fixed` mode, omitting it in `Fixed` mode, contradicting `MinWidth`/`MaxWidth`, or a width too narrow for the cell padding throws `InvalidOperationException` naming the column. |
+| `Auto` | The widest content in the column (text measured as one line, image natural width limited by max dimensions, custom preferred width), clamped to `MinWidth`/`MaxWidth`. If fixed plus auto widths exceed the content width, auto columns shrink toward their minimums; if minimums cannot fit, the render is refused with the required width, content width and padding in the message. Empty auto columns retain a positive 1-point content width plus padding. |
+
+After resolution every cell — including each spanning cell — must have a positive inner width after its
+padding or the render throws with the cell's row, column, spanned width and padding. The resolved table is
+left-aligned in the content area and its last column ends at the table's used width (the content right
+edge unless maximum constraints left space unused).
+
+### Repeated headers, footers and continuation pages
+
+All `Header` rows are drawn at the top of the table and, when `RepeatHeader` is true (default), again at
+the top of every continuation page with their fills, borders, backgrounds, images and spans. All `Footer`
+rows are drawn once at the end of the table, and when `RepeatFooter` is true their height is also reserved
+at the bottom of every table page and the footer rows are painted there before a page break (and after the
+last body row on the final page); `RepeatFooter` is false by default. Continuous tables keep their cell
+fills and collapsed borders on every continuation page, and table footer rows must fit together with the
+header rows in the content area.
+
+### Example
+
+```csharp
+var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
+var bodyStyle = new PdfTextStyle(helvetica, 9, leading: 11);
+var headerFill = PdfReportFill.Solid(PdfColor.FromRgb(30, 60, 110));
+var stripe = PdfReportFill.Solid(PdfColor.FromRgb(242, 244, 248));
+var rows = new List<PdfReportTableRow>
+{
+    PdfReportTableRow.Header(
+        [
+            PdfReportTableCell.Text("Code"),
+            PdfReportTableCell.Text("Description"),
+            PdfReportTableCell.Text("Quantity", horizontalAlignment: PdfTextAlignment.Right),
+        ],
+        style: new PdfReportStyleOverride(background: headerFill)),
+};
+
+for (var i = 1; i <= 120; i++)
+{
+    rows.Add(PdfReportTableRow.Body(
+        [
+            PdfReportTableCell.Text($"R{i:D3}"),
+            PdfReportTableCell.Text($"Item {i} with a wrapped description"),
+            PdfReportTableCell.Text(i.ToString(), horizontalAlignment: PdfTextAlignment.Right),
+        ],
+        style: i % 2 == 0 ? new PdfReportStyleOverride(background: stripe) : null));
+}
+
+var table = PdfReportTable.FromRows(
+    [
+        new PdfReportTableColumn("Code", 1) { WidthMode = PdfReportColumnWidthMode.Fixed, FixedWidth = 60 },
+        new PdfReportTableColumn("Description", 2) { MinWidth = 120 },
+        new PdfReportTableColumn("Quantity", 1) { WidthMode = PdfReportColumnWidthMode.Fixed, FixedWidth = 60 },
+    ],
+    rows);
+var options = new PdfReportTableOptions(bodyStyle, bodyStyle, cellPadding: 3)
+{
+    TableStyle = new PdfReportStyleOverride(
+        background: PdfReportFill.Solid(PdfColor.White),
+        border: PdfReportBorder.Uniform(0.75, PdfColor.Black),
+        padding: new PdfReportThickness(2, 4, 2, 4)),
+};
+report.AddTable(table, options);
+```
+
+The same visual table paints through `Render(PdfDocumentBuilder)` and through
+`RenderAsync`/`RenderToWriterAsync`; `docs/measurements.md` section 19 records a 100-page styled table
+whose streaming output is byte-identical to the builder and deterministic with fixed identity.
 
 ## Limits and refusals
 
@@ -160,8 +304,14 @@ destination is touched.
 The layout refuses, by throwing, a page size, margin or band combination that leaves no positive content
 area; a paragraph line taller than the content area; a table column too narrow for its padding; a table
 header taller than the content area; a row taller than the table body area under `KeepTogether`; a padded
-row line that cannot fit at all under `AllowSplit`; and band text wider than the content area. `null`
-arguments and undefined enum values are refused at the call that supplies them.
+row line that cannot fit at all under `AllowSplit`; and band text wider than the content area. A visual
+table additionally refuses invalid span rectangles at `FromRows` with `ArgumentException`, a missing or
+contradictory fixed width, column `MinWidth`/`MaxWidth` conflicts, combined fixed/auto/weighted minimums
+that exceed the content width (with the required width, content width and padding in the message), a
+fixed/auto/weighted column or spanning cell whose padding leaves no positive content width, a header plus
+repeating footer that leaves no room for rows, and an atomic row or connected rowspan block taller than
+the body area (naming the row span, image or custom content). `null` arguments and undefined enum values
+are refused at the call that supplies them.
 
 ## Streaming a report
 
@@ -232,8 +382,8 @@ or materialise it explicitly. Custom band callbacks run only during emission, on
 | Setting | Limit |
 | --- | --- |
 | `MaxPages` (layout and/or writer options) | Total report/document pages; the smaller remaining limit applies. |
-| `MaxWork` | Placed lines in one planning pass (default ten million; `null` disables). |
-| `MaxPlanBytes` | Concurrent planner state: the reusable paragraph line buffer and current table row/header estimates (default 16 MiB; `null` disables). |
+| `MaxWork` | Placed lines or visual table row/chunk placements in one planning pass (default ten million; `null` disables). |
+| `MaxPlanBytes` | Concurrent planner state: the reusable paragraph line buffer, current table row/header estimates and, for a visual table with rowspans, one double height per row (default 16 MiB; `null` disables). |
 | `MaxResources` | Distinct fonts and images registered for the document (default 1,024; `null` disables). Fonts/images are registered once and reused across pages; duplicates do not count twice. |
 | `MaxPageContentBytes` | Uncompressed content stream bytes of one page, enforced by the writer while the page is drawn. |
 | `MaxNestingDepth`, `MaxListItems` | List nesting depth and total list items (layout options). |
@@ -278,6 +428,16 @@ per-page allocation guard for the same shape. `docs/measurements.md` section 18 
 deterministic SHA-256 and independent checks; `report-flow-builder.pdf` and `report-flow-streaming.pdf`
 are validated by `validate-flow-report.py` with qpdf, pypdf, pdfminer.six, MuPDF and PDFium, including
 rendered-page equality between the backends and the two independent rasterisers.
+
+The visual table path is also byte-identical between the builder and streaming backends, uncompressed and
+Flate compressed, and repeats deterministically. A 100-page styled 5-column table (2,100 rows with borders,
+alternating fills, a repeated header and repeated image cells) measures 45,953 KB allocated transiently in
+the handler, 223 ms wall time, 295,360 bytes output and 2.52 MB live after GC in the reproducible harness
+(`docs/measurements.md` section 19); the 200-page control allocates 91,168 KB and stays 4.73 MB live. The
+allocation is per-row transient row layouts and paint operations discarded after each page, while the
+retained state is the caller's model, the header/footer layouts and the current page chunk; the test
+asserts a 64 MiB handler allocation ceiling for the 100-page table and the measurement records the live
+retained figure. The counting pass allocates no page operations and never invokes custom cell painters.
 
 ## Rich flowable content
 
@@ -467,20 +627,25 @@ silent fallbacks.
 
 ## What it does not do
 
-There is no HTML or CSS import, no hyphenation, no text wrapped around images, no table borders or
-spans, and no shaped or bidirectional text. The original paragraph/table profile and the fixed-position
-builder remain a narrow flow of text; the rich flow layer above adds inline styled runs, lists, columns,
-footnotes, figures and navigation blocks through `PdfReportLayout` while keeping those boundaries. Use
-`PdfDocumentBuilder` for fixed-position drawings and images, or a reporting library when a general layout
-engine is required. Both backends exist: `Render(PdfDocumentBuilder)` holds the report in the builder
-until `ToArray` or `SaveAsync` returns, while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory
-pages through `PdfStreamingDocumentWriter` (Chapter 12). Custom bands, `{pages}`, tables of contents and
-internal anchor links need the final page count and use two-pass streaming; single-pass refuses them
-rather than passing an unknown total.
+There is no HTML or CSS import, no hyphenation, no text wrapped around images, no nested tables, no
+tagged-PDF table structure, no table of contents or footnote annotations in the original 1.13.0 profile,
+and no shaped or bidirectional text. The original paragraph/table profile and the fixed-position builder
+remain a narrow flow of text; the visual table model adds fills, borders, rounded corners, spans, images
+and custom painted cells (images are only painted inside table cells, not floating around text), and the
+rich flow layer above adds inline styled runs, lists, columns, footnotes, figures and navigation blocks
+through `PdfReportLayout` while keeping those boundaries. Use `PdfDocumentBuilder` for fixed-position
+drawings and images, or a reporting library when a general layout engine is required. Both backends exist:
+`Render(PdfDocumentBuilder)` holds the report in the builder until `ToArray` or `SaveAsync` returns, while
+`RenderAsync`/`RenderToWriterAsync` emit bounded-memory pages through `PdfStreamingDocumentWriter`
+(Chapter 12). Custom bands, `{pages}`, tables of contents and internal anchor links need the final page
+count and use two-pass streaming; single-pass refuses them rather than passing an unknown total. Custom
+cell painters run only during emission.
 
-The regression suites are `PdfReportLayoutTests`, `PdfReportStreamingTests` and `PdfReportFlowTests` in
-`tests/SharpCorePDF.Tests`; `docs/measurements.md` sections 8, 16 and 18 record the builder, streaming
-statement and mixed rich-flow benchmarks, and the validation corpus includes `report-layout.pdf`,
-`report-streaming.pdf`, `report-flow-builder.pdf` and `report-flow-streaming.pdf`, whose text, links,
-outline and renders are read back by qpdf, pypdf, pdfminer.six, MuPDF and PDFium in `validate-text.py`
-and `validate-flow-report.py`.
+The regression suites are `PdfReportLayoutTests`, `PdfReportStreamingTests`, `PdfReportFlowTests`,
+`PdfReportVisualTableTests`, `PdfReportVisualTableRenderingTests`, `PdfReportVisualTableContentTests` and
+`PdfReportVisualTableStreamingTests` in `tests/SharpCorePDF.Tests`; `docs/measurements.md` sections 8, 16,
+18 and 19 record the builder, streaming statement, mixed rich-flow and visual-table benchmarks, and the
+validation corpus includes `report-layout.pdf`, `report-streaming.pdf`, `report-flow-builder.pdf`,
+`report-flow-streaming.pdf`, `report-visual-table.pdf` and `report-visual-table-streaming.pdf`, whose
+text, links, outline and renders are read back by qpdf, pypdf, pdfminer.six, MuPDF and PDFium in
+`validate-text.py`, `validate-flow-report.py` and `validate-report-tables.py`.

@@ -3,8 +3,11 @@ using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
+/// <summary>One ordered item of a planned report page.</summary>
+internal interface IPdfReportPageItem;
+
 /// <summary>One drawing operation of a planned report page, in the surface's top-left coordinates.</summary>
-internal interface IPdfReportPageOperation;
+internal interface IPdfReportPageOperation : IPdfReportPageItem;
 
 /// <summary>One styled text fragment positioned by its baseline.</summary>
 /// <param name="Text">The text to draw.</param>

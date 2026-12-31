@@ -32,7 +32,7 @@ internal static class PdfReportPainter
         PaintFooter(options, surface, pageNumber, pageCount);
     }
 
-    /// <summary>Paints a collected planned page, including rich, shape, image and annotation operations.</summary>
+    /// <summary>Paints a collected planned page, including text, rich, visual, shape, image and annotation operations in order.</summary>
     /// <param name="options">The page geometry and bands.</param>
     /// <param name="surface">The page surface to paint on.</param>
     /// <param name="page">The planned page.</param>
@@ -47,16 +47,34 @@ internal static class PdfReportPainter
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        PaintHeader(options, surface, pageNumber, pageCount);
-
-        foreach (var operation in page.Text)
+        if (!page.HasItems)
         {
-            surface.DrawTextLine(operation.Style, operation.Line, operation.Origin);
+            PaintPage(options, surface, page.Text, pageNumber, pageCount);
+            return;
         }
 
-        foreach (var operation in page.Operations)
+        PaintHeader(options, surface, pageNumber, pageCount);
+
+        foreach (var item in page.Items!)
         {
-            PdfReportOperationPainter.Paint(operation, surface);
+            switch (item)
+            {
+                case PdfReportTextOperation text:
+                    surface.DrawTextLine(text.Style, text.Line, text.Origin);
+                    break;
+
+                case IPdfReportPageOperation operation:
+                    PdfReportOperationPainter.Paint(operation, surface);
+                    break;
+
+                case IPdfReportVisualOperation visual:
+                    PdfReportVisualOperationPainter.Paint(surface, visual);
+                    break;
+
+                default:
+                    throw new InvalidOperationException(
+                        $"The planned page item type '{item.GetType().Name}' is not one the report painter knows.");
+            }
         }
 
         PaintFooter(options, surface, pageNumber, pageCount);

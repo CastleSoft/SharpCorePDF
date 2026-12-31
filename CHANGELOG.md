@@ -33,6 +33,21 @@ What changed, from the point of view of someone who has to decide whether to ins
   pypdf, pdfminer.six, MuPDF, PDFium and fontTools/OTS in `validate-flow-report.py`. Manual Chapter 28,
   Chapter 12 and ADR-0010 document the model, policies and boundaries (no HTML/CSS, shaping/bidi,
   hyphenation, nested columns or footnotes in boxes/columns).
+- **Visual report tables with fills, borders, images, spans and auto column sizing.** `PdfReportTable`
+  gains additive `FromRows` construction with rich `PdfReportTableRow`/`PdfReportTableCell` values:
+  text, prepared `PdfImage` cells with `Natural`/`Contain`/`Cover`/`Stretch` fit, alt text and one-time
+  image embedding, custom painters through the shared `PdfReportPageSurface`, `ColumnSpan`/`RowSpan`
+  rectangles validated at construction, and row/column/cell alignment and style overrides. Columns gain
+  `Weighted`/`Fixed`/`Auto` width modes with min/max constraints and deterministic overflow diagnostics;
+  options gain table/column/row/cell style inheritance, per-edge borders with collapse/separate painting,
+  fills, rounded corners, opacity, per-side padding, minimum row heights, multiple repeating header rows
+  and optional repeating footer rows. Atomic image/custom/rowspan rows are refused rather than split, while
+  text-only styled rows split across pages with repeated fills/borders. Every visual feature paints
+  through the shared page surface and streams byte-identically to the builder; existing 1.13.0 tables
+  without new styling keep their exact bytes and all additions are in `PublicAPI.Unshipped.txt`. Adds
+  model/rendering/streaming/golden regression tests, a 100/200-page measurement scenario (`--report-tables`,
+  `docs/measurements.md` §19), ADR-0011, the rewritten manual Chapter 28 and validation corpus
+  `report-visual-table.pdf`/`report-visual-table-streaming.pdf` with PDFium/MuPDF visual checks.
 - **Bounded-memory streaming report rendering with deterministic page numbers.** `PdfReportLayout` gains
   `RenderAsync(Stream, PdfReportStreamingOptions?, CancellationToken)` and
   `RenderToWriterAsync(PdfStreamingDocumentWriter, PdfReportStreamingOptions?, CancellationToken)`, both
