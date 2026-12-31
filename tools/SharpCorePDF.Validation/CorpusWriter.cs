@@ -109,6 +109,9 @@ internal static class CorpusWriter
         var streaming = await StreamingDocumentAsync().ConfigureAwait(false);
         var reportStreaming = await ReportStreamingDocumentAsync().ConfigureAwait(false);
         var navigation = await StreamingNavigationDocumentAsync().ConfigureAwait(false);
+        var flow = await FlowReportCorpus.BuildAsync().ConfigureAwait(false);
+        await SaveAsync(directory, "report-flow-builder.pdf", flow.Builder).ConfigureAwait(false);
+        await SaveAsync(directory, "report-flow-streaming.pdf", flow.Streaming).ConfigureAwait(false);
         await SaveAsync(directory, "text-standard.pdf", standard).ConfigureAwait(false);
         await SaveAsync(directory, "text-embedded.pdf", embedded).ConfigureAwait(false);
         await SaveAsync(directory, "text-compressed.pdf", compressed).ConfigureAwait(false);
@@ -140,8 +143,9 @@ internal static class CorpusWriter
         manifest["fonts"] = new[]
         {
             "text-standard.pdf", "text-embedded.pdf", "text-compressed.pdf", "text-streaming.pdf", "text-merged.pdf",
-            "report-streaming-navigation.pdf",
+            "report-streaming-navigation.pdf", "report-flow-builder.pdf", "report-flow-streaming.pdf",
         };
+        manifest["flow"] = flow.Manifest;
         manifest["navigation"] = new[]
         {
             new

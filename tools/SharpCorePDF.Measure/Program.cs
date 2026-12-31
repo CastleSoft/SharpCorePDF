@@ -70,6 +70,17 @@ if (args.Contains("--report-streaming"))
     return;
 }
 
+// The rich flow report rows measure the bounded-memory streaming renderer with mixed flow content per page
+// (inline runs, nested lists, callouts, images, headings/outlines and footnotes) on 1,000 pages and a
+// 2,000-page control:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-flow
+if (args.Contains("--report-flow"))
+{
+    await FlowReportScenarios.RunAsync();
+    return;
+}
+
 // The creator and editor rows are the Release 1.1 acceptance shapes. They are recorded before the
 // implementation so that the first passing phase already has a baseline to be judged against:
 //

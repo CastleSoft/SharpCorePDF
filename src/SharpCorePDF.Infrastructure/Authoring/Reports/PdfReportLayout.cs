@@ -31,6 +31,9 @@ public sealed class PdfReportLayout
     private readonly List<IPdfReportElement> elements = [];
     private readonly PdfReportLayoutOptions options;
 
+    /// <summary>Gets the elements added to the layout, in order, for focused planner tests.</summary>
+    internal IReadOnlyList<IPdfReportElement> Elements => elements;
+
     /// <summary>Initializes a new instance of the <see cref="PdfReportLayout"/> class.</summary>
     /// <param name="options">The page geometry, bands and page limit; the defaults when omitted.</param>
     public PdfReportLayout(PdfReportLayoutOptions? options = null) =>

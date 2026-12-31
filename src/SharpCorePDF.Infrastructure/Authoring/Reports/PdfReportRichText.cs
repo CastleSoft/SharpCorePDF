@@ -673,12 +673,37 @@ internal static class PdfReportRichTextLayouter
             double descent = 0d;
             double lineHeight = 0d;
             Word? previous = null;
+            PdfTextStyle? lastDrawStyle = null;
+            PdfReportTextStyle? lastSourceStyle = null;
 
             foreach (var word in lineWords)
             {
                 if (previous is not null && stretch > 0d)
                 {
                     cursor += stretch;
+                }
+
+                if (word.SpaceBefore > 0d && lastDrawStyle is not null && lastSourceStyle is not null)
+                {
+                    var spaceSegment = word.Segments.Count > 0 ? word.Segments[0] : null;
+                    var spaceDrawStyle = spaceSegment?.DrawStyle ?? lastDrawStyle;
+                    var spaceSourceStyle = spaceSegment?.Inline.Style ?? lastSourceStyle;
+                    fragments.Add(new PdfReportRichFragment
+                    {
+                        Text = " ",
+                        X = cursor,
+                        Width = word.SpaceBefore,
+                        DrawStyle = spaceDrawStyle,
+                        SourceStyle = spaceSourceStyle,
+                        Ascent = spaceSegment?.Ascent ?? ascent,
+                        Descent = spaceSegment?.Descent ?? descent,
+                        LineHeight = spaceSegment?.LineHeight ?? lineHeight,
+                        Uri = spaceSegment?.Inline.Uri,
+                        Anchor = spaceSegment?.Inline.Anchor,
+                    });
+                    ascent = Math.Max(ascent, spaceSegment?.Ascent ?? 0d);
+                    descent = Math.Max(descent, spaceSegment?.Descent ?? 0d);
+                    lineHeight = Math.Max(lineHeight, spaceSegment?.LineHeight ?? 0d);
                 }
 
                 cursor += word.SpaceBefore;
@@ -712,6 +737,8 @@ internal static class PdfReportRichTextLayouter
                         ascent = Math.Max(ascent, segment.Ascent);
                         descent = Math.Max(descent, segment.Descent);
                         lineHeight = Math.Max(lineHeight, segment.LineHeight);
+                        lastDrawStyle = segment.DrawStyle;
+                        lastSourceStyle = segment.Inline.Style;
                     }
                 }
 

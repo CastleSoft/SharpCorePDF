@@ -50,7 +50,6 @@ internal sealed partial class PdfReportPlanner
 
             var markerDraw = PdfReportRichTextLayouter.EffectiveDrawStyle(markerStyle, PdfReportTextScript.Normal);
             var markerWidth = PdfReportRichTextLayouter.Advance(marker, markerDraw);
-            var markerRight = textLeft - options.MarkerGap;
             var firstLineAscent = layout.Lines.Count > 0 ? layout.Lines[0].Ascent : 0d;
 
             await PlaceRichLayoutAsync(
@@ -58,7 +57,7 @@ internal sealed partial class PdfReportPlanner
                 paragraphOptions,
                 textLeft,
                 textWidth,
-                onFirstLine: top =>
+                onFirstLine: (lineLeft, top) =>
                 {
                     if (target is null || !target.RequiresLineContent)
                     {
@@ -67,7 +66,7 @@ internal sealed partial class PdfReportPlanner
 
                     target.AddOperation(new PdfReportStyledTextOperation(
                         marker,
-                        markerRight - markerWidth,
+                        lineLeft - options.MarkerGap - markerWidth,
                         top + firstLineAscent,
                         markerDraw));
                 },
@@ -170,7 +169,7 @@ internal sealed partial class PdfReportPlanner
 
         var padding = style.Padding;
         var accentWidth = style.AccentBar.IsNone ? 0d : style.AccentBar.Width;
-        var innerLeft = ContentLeft + padding.Left + accentWidth;
+        var innerInset = padding.Left + accentWidth;
         var innerWidth = ContentWidth - padding.Left - padding.Right - accentWidth;
 
         if (!double.IsFinite(innerWidth) || innerWidth <= 0d)
@@ -220,7 +219,7 @@ internal sealed partial class PdfReportPlanner
                     await NewPageAsync().ConfigureAwait(false);
                 }
 
-                PlaceBoxFragment(style, CursorY, boxHeight, lines, titleLineCount, innerLeft, padding.Top, 0, lines.Count);
+                PlaceBoxFragment(style, CursorY, boxHeight, lines, titleLineCount, innerInset, padding.Top, 0, lines.Count);
                 CursorY += boxHeight + style.SpaceAfter;
                 return;
             }
@@ -266,7 +265,7 @@ internal sealed partial class PdfReportPlanner
                 }
 
                 var fragmentHeight = padding.Top + chunkHeight + padding.Bottom;
-                PlaceBoxFragment(style, CursorY, fragmentHeight, lines, start == 0 ? titleLineCount : 0, innerLeft, padding.Top, start, lineIndex);
+                PlaceBoxFragment(style, CursorY, fragmentHeight, lines, start == 0 ? titleLineCount : 0, innerInset, padding.Top, start, lineIndex);
                 CursorY += fragmentHeight;
 
                 if (lineIndex < lines.Count)
@@ -400,7 +399,6 @@ internal sealed partial class PdfReportPlanner
             PdfReportHorizontalAlignment.Right => 1d,
             _ => 0d,
         };
-        var imageLeft = ContentLeft + Math.Max(0d, (ContentWidth - width) * horizontalFraction);
         var needed = height + captionGap + captionHeight;
         var top = CursorY + options.SpaceBefore;
 
@@ -426,6 +424,8 @@ internal sealed partial class PdfReportPlanner
         {
             RecordAnchor(anchor, ContentLeft, top);
         }
+
+        var imageLeft = ContentLeft + Math.Max(0d, (ContentWidth - width) * horizontalFraction);
 
         if (target is not null && target.RequiresLineContent)
         {
@@ -504,7 +504,7 @@ internal sealed partial class PdfReportPlanner
     {
         var style = panel.Style;
         var padding = style.Padding;
-        var innerLeft = ContentLeft + padding.Left;
+        var innerInset = padding.Left;
         var innerWidth = ContentWidth - padding.Left - padding.Right;
 
         if (!double.IsFinite(innerWidth) || innerWidth <= 0d)
@@ -572,10 +572,10 @@ internal sealed partial class PdfReportPlanner
                 var top = CursorY;
                 DrawBoxFrame(style, top, totalHeight);
                 var cursor = top + padding.Top;
-                EmitSummaryTitle(titleLines, innerLeft, ref cursor, TitleGap);
+                EmitSummaryTitle(titleLines, ContentLeft + innerInset, ref cursor, TitleGap);
                 foreach (var row in rows)
                 {
-                    EmitSummaryRow(row, innerLeft, labelWidth + LabelGap, cursor);
+                    EmitSummaryRow(row, ContentLeft + innerInset, labelWidth + LabelGap, cursor);
                     cursor += row.Height;
                 }
 
@@ -639,13 +639,13 @@ internal sealed partial class PdfReportPlanner
 
                 if (!titleEmitted)
                 {
-                    EmitSummaryTitle(titleLines, innerLeft, ref cursor, TitleGap);
+                    EmitSummaryTitle(titleLines, ContentLeft + innerInset, ref cursor, TitleGap);
                     titleEmitted = true;
                 }
 
                 for (var index = startRow; index < rowIndex; index++)
                 {
-                    EmitSummaryRow(rows[index], innerLeft, labelWidth + LabelGap, cursor);
+                    EmitSummaryRow(rows[index], ContentLeft + innerInset, labelWidth + LabelGap, cursor);
                     cursor += rows[index].Height;
                 }
 

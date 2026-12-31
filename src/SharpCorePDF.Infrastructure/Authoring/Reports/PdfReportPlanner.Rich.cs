@@ -17,7 +17,7 @@ internal sealed partial class PdfReportPlanner
 
     private async ValueTask PlanRichParagraphAsync(
         PdfReportRichParagraphElement paragraph,
-        Action<double>? onFirstLine)
+        Action<double, double>? onFirstLine)
     {
         var layout = PdfReportRichTextLayouter.Layout(
             paragraph.Inlines,
@@ -58,7 +58,7 @@ internal sealed partial class PdfReportPlanner
 
         var anchor = heading.Anchor ?? $"heading-{++autoHeadingOrdinal}";
         var started = false;
-        Action<double> onFirstLine = top =>
+        Action<double, double> onFirstLine = (lineLeft, top) =>
         {
             if (started)
             {
@@ -66,11 +66,11 @@ internal sealed partial class PdfReportPlanner
             }
 
             started = true;
-            RecordAnchor(anchor, left, top);
+            RecordAnchor(anchor, lineLeft, top);
 
             if (heading.Bookmark)
             {
-                EmitOutline(heading, left, top);
+                EmitOutline(heading, lineLeft, top);
             }
         };
 
@@ -96,10 +96,11 @@ internal sealed partial class PdfReportPlanner
         PdfReportParagraphOptions options,
         double left,
         double width,
-        Action<double>? onFirstLine,
+        Action<double, double>? onFirstLine,
         bool applySpaceAfter)
     {
         _ = width;
+        var leftInset = left - ContentLeft;
         budget.Reserve(layout.EstimatedBytes, "rich paragraph lines");
 
         try
@@ -189,14 +190,16 @@ internal sealed partial class PdfReportPlanner
                         break;
                     }
 
+                    var currentLeft = ContentLeft + leftInset;
+
                     if (!firstInvoked)
                     {
                         firstInvoked = true;
-                        onFirstLine?.Invoke(top);
+                        onFirstLine?.Invoke(currentLeft, top);
                     }
 
                     CommitLineFootnotes(entries, delta);
-                    EmitRichLine(line, left, top, markerNumbers);
+                    EmitRichLine(line, currentLeft, top, markerNumbers);
                     RecordWork();
                     CursorY = top + line.Height;
                     index++;
@@ -224,18 +227,13 @@ internal sealed partial class PdfReportPlanner
         {
             var next = used + lines[index].Height;
 
-            if (count > 0 && next > height + Tolerance)
+            if (next > height + Tolerance)
             {
                 break;
             }
 
             used = next;
             count++;
-
-            if (used > height + Tolerance)
-            {
-                break;
-            }
         }
 
         return count;
@@ -475,24 +473,49 @@ internal sealed partial class PdfReportPlanner
             }
         }
 
+        string? spanUri = null;
+        string? spanAnchor = null;
+        var spanLeft = 0d;
+        var spanRight = 0d;
+        var spanTop = 0d;
+        var spanBottom = 0d;
+        var hasSpan = false;
+
         for (var index = 0; index < line.Fragments.Count; index++)
         {
             var fragment = line.Fragments[index];
 
             if (fragment.Width <= 0d || (fragment.Uri is null && fragment.Anchor is null))
             {
+                FlushSpan();
                 continue;
             }
 
             var topY = baseline - fragment.Ascent;
             var bottomY = baseline + Math.Max(fragment.Descent, 0.5d);
-            var rectangle = new PdfRectangle(
-                left + fragment.X,
-                PageHeight - bottomY,
-                left + fragment.X + fragment.Width,
-                PageHeight - topY);
-            target.AddOperation(new PdfReportAnnotationOperation(CreateLinkAnnotation(rectangle, fragment.Uri, fragment.Anchor)));
+            var fragmentLeft = left + fragment.X;
+            var fragmentRight = fragmentLeft + fragment.Width;
+
+            if (hasSpan && spanUri == fragment.Uri && spanAnchor == fragment.Anchor && Math.Abs(fragmentLeft - spanRight) <= 0.01d)
+            {
+                spanRight = fragmentRight;
+                spanTop = Math.Min(spanTop, topY);
+                spanBottom = Math.Max(spanBottom, bottomY);
+            }
+            else
+            {
+                FlushSpan();
+                spanUri = fragment.Uri;
+                spanAnchor = fragment.Anchor;
+                spanLeft = fragmentLeft;
+                spanRight = fragmentRight;
+                spanTop = topY;
+                spanBottom = bottomY;
+                hasSpan = true;
+            }
         }
+
+        FlushSpan();
 
         foreach (var image in line.Images)
         {
@@ -507,6 +530,22 @@ internal sealed partial class PdfReportPlanner
                 left + image.X + image.Width,
                 PageHeight - (baseline - image.Height));
             target.AddOperation(new PdfReportAnnotationOperation(CreateLinkAnnotation(rectangle, image.Uri, image.Anchor)));
+        }
+
+        void FlushSpan()
+        {
+            if (!hasSpan)
+            {
+                return;
+            }
+
+            var rectangle = new PdfRectangle(
+                spanLeft,
+                PageHeight - spanBottom,
+                spanRight,
+                PageHeight - spanTop);
+            target.AddOperation(new PdfReportAnnotationOperation(CreateLinkAnnotation(rectangle, spanUri, spanAnchor)));
+            hasSpan = false;
         }
     }
 
