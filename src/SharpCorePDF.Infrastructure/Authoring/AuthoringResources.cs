@@ -22,6 +22,14 @@ internal sealed class AuthoringResources
     private readonly List<ImageResource> imagesInOrder = [];
     private int fontCount;
     private int imageCount;
+    private int? resourceLimit;
+
+    /// <summary>Gets the number of distinct fonts and images registered for the document.</summary>
+    public int Count => fontsInOrder.Count + imagesInOrder.Count;
+
+    /// <summary>Sets the largest number of distinct resources the document may register.</summary>
+    /// <param name="limit">The limit, or <see langword="null"/> for none.</param>
+    public void SetResourceLimit(int? limit) => resourceLimit = limit;
 
     /// <summary>Initializes a new instance of the <see cref="AuthoringResources"/> class.</summary>
     /// <param name="writer">The object sink of the document.</param>
@@ -40,6 +48,7 @@ internal sealed class AuthoringResources
         {
             if (!embedded.TryGetValue(typeface, out var resource))
             {
+                EnsureCapacity();
                 resource = new FontResource(writer, typeface, $"F{++fontCount}");
                 embedded[typeface] = resource;
                 fontsInOrder.Add(resource);
@@ -52,6 +61,7 @@ internal sealed class AuthoringResources
 
         if (!standard.TryGetValue(family, out var standardResource))
         {
+            EnsureCapacity();
             standardResource = new FontResource(writer, typeface, $"F{++fontCount}");
             standard[family] = standardResource;
             fontsInOrder.Add(standardResource);
@@ -69,12 +79,22 @@ internal sealed class AuthoringResources
 
         if (!images.TryGetValue(key, out var resource))
         {
+            EnsureCapacity();
             resource = new ImageResource(writer, image, key, $"Im{++imageCount}");
             images[key] = resource;
             imagesInOrder.Add(resource);
         }
 
         return resource;
+    }
+
+    private void EnsureCapacity()
+    {
+        if (resourceLimit is { } limit && Count >= limit)
+        {
+            throw new InvalidOperationException(
+                $"The document has reached the limit of {limit} distinct font and image resources set by PdfReportStreamingOptions.MaxResources.");
+        }
     }
 
     /// <summary>Writes every font and image object of the document.</summary>

@@ -37,6 +37,32 @@ public sealed partial class PdfStreamingPage
         }
     }
 
+    internal void DrawReportTextSpan(PdfTextStyle style, ReadOnlySpan<char> text, double x, double y)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        owner.EnsurePageActive(this);
+
+        if (text.IsEmpty)
+        {
+            return;
+        }
+
+        TextLayoutWriter.Write(
+            owner.ContentBuilder,
+            Height,
+            text,
+            x,
+            y,
+            style.Typeface,
+            style.FontSize,
+            style.Color,
+            style.CharacterSpacing,
+            style.WordSpacing,
+            style.HorizontalScale,
+            style.Rise,
+            owner.PageResources);
+    }
+
     internal void DrawReportTextOperation(TextOperation operation)
     {
         ArgumentNullException.ThrowIfNull(operation);

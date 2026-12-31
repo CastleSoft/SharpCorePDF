@@ -46,6 +46,9 @@ override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.Equal
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.GetHashCode() -> int
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.ToString() -> string!
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.GetHashCode() -> int
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Equals(object? obj) -> bool
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.GetHashCode() -> int
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.ToString() -> string!
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.Equals(object? obj) -> bool
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.GetHashCode() -> int
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.ToString() -> string!
@@ -141,6 +144,8 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.NaturalSize(do
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.PdfReportImageStyle(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageFit fit = SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageFit.Natural, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment horizontalAlignment = SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment.Left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportVerticalAlignment verticalAlignment = SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportVerticalAlignment.Top, double dpi = 72, double? maxWidth = null, double? maxHeight = null) -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.Place(double naturalWidth, double naturalHeight, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize box) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImagePlacement
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.VerticalAlignment.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportVerticalAlignment
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.RenderAsync(System.IO.Stream! destination, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.RenderToWriterAsync(SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter! writer, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.AddLink(SharpCorePDF.Domain.ValueObjects.PdfRectangle! bounds, SharpCorePDF.Domain.ReadModels.PdfDestination! destination) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.AddLink(SharpCorePDF.Domain.ValueObjects.PdfRectangle! bounds, string! uri) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!
@@ -154,6 +159,29 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.Height.get -> double
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.PdfReportSize() -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.PdfReportSize(double width, double height) -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.Width.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode.Auto = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode.SinglePass = 2 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode.TwoPass = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Deadline.get -> System.TimeSpan?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Deadline.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? other) -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.MaxPlanBytes.get -> int?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.MaxPlanBytes.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.MaxResources.get -> int?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.MaxResources.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.MaxWork.get -> long?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.MaxWork.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Metadata.get -> SharpCorePDF.Domain.ValueObjects.PdfMetadata?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Metadata.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Mode.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Mode.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.PdfReportStreamingOptions() -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Validate() -> System.Collections.Generic.IReadOnlyList<string!>!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.WriterOptions.get -> SharpCorePDF.Infrastructure.PdfStreamingWriterOptions!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.WriterOptions.init -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.Apply(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyleOverride? overrides) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle!
@@ -251,6 +279,9 @@ static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.operato
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Default.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions!
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.Empty.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle!
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle? right) -> bool

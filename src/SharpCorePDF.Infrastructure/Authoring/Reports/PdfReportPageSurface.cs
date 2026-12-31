@@ -252,6 +252,17 @@ public abstract class PdfReportPageSurface
         AddAnnotation(PdfAnnotations.Link(bounds, destination));
 }
 
+/// <summary>Internal fast path for painting one non-justified line without building a layout.</summary>
+internal interface IPdfReportDirectTextSurface
+{
+    /// <summary>Draws one line directly at a baseline.</summary>
+    /// <param name="style">The style the line is drawn with.</param>
+    /// <param name="text">The text to draw; it contains no line break.</param>
+    /// <param name="x">The x coordinate of the start of the baseline.</param>
+    /// <param name="y">The y coordinate of the baseline.</param>
+    void DrawSpanText(PdfTextStyle style, ReadOnlySpan<char> text, double x, double y);
+}
+
 /// <summary>Internal operation-level drawing hooks used by the legacy canvas callback bridge.</summary>
 internal interface IPdfReportPageSurfaceOperations
 {

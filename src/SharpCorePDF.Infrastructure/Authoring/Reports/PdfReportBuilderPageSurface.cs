@@ -177,7 +177,7 @@ internal sealed class PdfReportBuilderPageSurface : PdfReportPageSurface, IPdfRe
 }
 
 /// <summary>Paints report drawing calls onto a streaming writer page.</summary>
-internal sealed class PdfReportStreamingPageSurface : PdfReportPageSurface, IPdfReportPageSurfaceOperations
+internal sealed class PdfReportStreamingPageSurface : PdfReportPageSurface, IPdfReportPageSurfaceOperations, IPdfReportDirectTextSurface
 {
     private readonly PdfStreamingPage page;
 
@@ -208,6 +208,19 @@ internal sealed class PdfReportStreamingPageSurface : PdfReportPageSurface, IPdf
         PdfReportSurfaceValidation.ValidateTextLine(style, line, origin);
         page.DrawReportTextLine(style, line, origin);
         return this;
+    }
+
+    void IPdfReportDirectTextSurface.DrawSpanText(PdfTextStyle style, ReadOnlySpan<char> text, double x, double y)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+
+        if (text.IsEmpty)
+        {
+            return;
+        }
+
+        PageDrawing.ValidateText(text, x, y, style.FontSize);
+        page.DrawReportTextSpan(style, text, x, y);
     }
 
     public override PdfReportPageSurface DrawTextLayout(PdfTextLayout layout, PdfPoint origin)

@@ -104,4 +104,59 @@ public sealed class PdfReportLayout
 
         return builder;
     }
+
+    /// <summary>Renders the report to a caller-owned stream through a bounded-memory forward-only writer.</summary>
+    /// <param name="destination">The writable stream that receives the PDF.</param>
+    /// <param name="options">The pass mode, writer settings, quotas and deadline; the defaults when omitted.</param>
+    /// <param name="cancellationToken">A token that cancels the render.</param>
+    /// <returns>A task that completes when the PDF is valid and flushed to the destination.</returns>
+    /// <remarks>
+    /// With fixed authoring identity (<see cref="PdfAuthoringOptions.CreationDate"/> and
+    /// <see cref="PdfAuthoringOptions.DocumentId"/>) the output is reproducible byte for byte. The
+    /// destination is left open only when <see cref="PdfStreamingWriterOptions.LeaveOpen"/> is set; the
+    /// output is not a valid PDF until this method completes successfully, and partial bytes must be
+    /// discarded after a failure or cancellation. Reports that depend on the total page count
+    /// (<c>{pages}</c> or a custom band) use two-pass counting and emission by default; single-pass mode
+    /// refuses them before touching the destination.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="destination"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is not writable.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The options or report are not usable, the report exceeds a quota, or single-pass mode is asked to
+    /// render a report that depends on its total page count.
+    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <exception cref="TimeoutException"><see cref="PdfReportStreamingOptions.Deadline"/> elapsed.</exception>
+    public Task RenderAsync(
+        Stream destination,
+        PdfReportStreamingOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        PdfReportStreamingRenderer.RenderToStreamAsync(elements, this.options, destination, options, cancellationToken);
+
+    /// <summary>Renders the report's pages into an existing forward-only writer without completing it.</summary>
+    /// <param name="writer">The writer that receives the report pages.</param>
+    /// <param name="options">The pass mode, metadata, quotas and deadline; the defaults when omitted.</param>
+    /// <param name="cancellationToken">A token that cancels the render.</param>
+    /// <returns>A task that completes when every report page was written; the caller completes the writer.</returns>
+    /// <remarks>
+    /// The writer owns the destination, metadata when <see cref="PdfReportStreamingOptions.Metadata"/> is
+    /// omitted, and the final <see cref="PdfStreamingDocumentWriter.CompleteAsync"/> call, matching how
+    /// <see cref="Render(PdfDocumentBuilder)"/> appends pages without building the builder. The report
+    /// engine never falls back to <see cref="PdfDocumentBuilder"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="writer"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The options or report are not usable, the report exceeds a quota, or single-pass mode is asked to
+    /// render a report that depends on its total page count.
+    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <exception cref="TimeoutException"><see cref="PdfReportStreamingOptions.Deadline"/> elapsed.</exception>
+    public Task RenderToWriterAsync(
+        PdfStreamingDocumentWriter writer,
+        PdfReportStreamingOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return PdfReportStreamingRenderer.RenderToWriterAsync(elements, this.options, writer, options, cancellationToken);
+    }
 }

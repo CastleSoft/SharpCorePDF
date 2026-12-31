@@ -57,11 +57,17 @@ internal sealed class PdfReportRenderGuard : IDisposable
         Token.ThrowIfCancellationRequested();
     }
 
+    /// <summary>Creates the timeout exception that reports the elapsed deadline.</summary>
+    /// <param name="inner">The cancellation the deadline produced, when there is one.</param>
+    /// <returns>The exception to throw.</returns>
+    public TimeoutException CreateDeadlineException(Exception? inner = null) =>
+        new(
+            $"The streaming report render exceeded its Deadline of {deadline?.TotalMilliseconds:0.###} ms; raise PdfReportStreamingOptions.Deadline or split the report.",
+            inner);
+
     /// <summary>Throws the timeout exception that reports the elapsed deadline.</summary>
     /// <exception cref="TimeoutException">Always thrown.</exception>
-    public void ThrowDeadline() =>
-        throw new TimeoutException(
-            $"The streaming report render exceeded its Deadline of {deadline?.TotalMilliseconds:0.###} ms; raise PdfReportStreamingOptions.Deadline or split the report.");
+    public void ThrowDeadline() => throw CreateDeadlineException();
 
     /// <inheritdoc />
     public void Dispose() => deadlineSource?.Dispose();

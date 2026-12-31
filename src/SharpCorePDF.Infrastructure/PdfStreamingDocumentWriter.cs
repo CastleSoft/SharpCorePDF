@@ -67,6 +67,7 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
     private bool headerWritten;
     private WriterState state = WriterState.Active;
     private Exception? failure;
+    private int? resourceLimit;
     private readonly DateTimeOffset started = DateTimeOffset.UtcNow;
 
     private PdfStreamingDocumentWriter(Stream destination, PdfStreamingWriterOptions options)
@@ -395,6 +396,18 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
     internal ContentStreamBuilder ContentBuilder => content;
 
     internal PageResources PageResources => pageResources;
+
+    internal int ResourceCount => resources.Count;
+
+    internal int? ResourceLimit
+    {
+        get => resourceLimit;
+        set
+        {
+            resourceLimit = value;
+            resources.SetResourceLimit(value);
+        }
+    }
 
     private void EnsureActiveState()
     {
