@@ -345,9 +345,33 @@ What the rows say:
   plus the buffers of the writer. For a very large authored document, `SaveAsync(Stream)` writes to a
   caller's stream, but the builder still holds its pages until it is released.
 
-Not covered: fonts with tens of thousands of glyphs, pages with hundreds of operations, a builder shared
-by concurrent callers (it is not thread safe), and a 1000-page document — the 200-page row is the shape,
-not a limit.
+Not covered: fonts with tens of thousands of glyphs, pages with hundreds of operations, and a builder shared
+by concurrent callers (it is not thread safe). The 1,000-page shape is measured separately below through
+the paginated report layout.
+
+### Report layout: the 1,000-page statement (2026-12-31)
+
+`dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author` now also builds the statement the
+paginated report layout exists for: 42,000 body lines across 1,000 pages, placed from one `AddParagraph`
+through `PdfReportLayout` with a header band and a `Page {page} of {pages}` footer, without per-line
+coordinate bookkeeping. Recorded on 2026-12-31 with .NET 11.0.1, Arm64, 18 logical cores and workstation GC
+(`server GC False`), with the same one warm-up, five measured rounds, fixed creation date and document
+identifier as the other authoring rows:
+
+| Row | Allocated | Wall | Output | Live after GC |
+| --- | --- | --- | --- | --- |
+| 1000 pages, 42 lines each, report layout | 117,241 KB | 152.86 ms | 5,665,299 B | 14.78 MB |
+
+The 42,000 text lines are the same operation count as the manual 1,000-page statement that motivated the
+layer (the issue records 42,000 manually placed operations), and the output carries 1,000 header bands and
+1,000 page-number footers in addition. The row spends about 2.8 KB of allocation per body line and
+about 0.15 ms per page for the layout, wrapping, planning and `PdfDocumentBuilder` write together; the whole
+document, as with every `ToArray` row, is still held in memory before the bytes are returned. The layout
+tests (`PdfReportLayoutTests.Builds_a_thousand_page_statement_through_the_layout_api`) reopen the same
+shape and check pages 1, 500 and 1,000. Independently, qpdf via pikepdf 10.19.0 reports no problems over
+all 1,000 pages (1,000 streams decoded, 0 failed), and pypdf 7.4.2 and MuPDF 1.28.2 both extract the header,
+first line, last line and `Page n of 1000` footer on pages 1, 500 and 1,000. The validation corpus also puts
+a three-page table report through qpdf and three independent text extractors (`docs/validation.md`).
 
 ### Issue-closure re-run, 2026-10-22
 

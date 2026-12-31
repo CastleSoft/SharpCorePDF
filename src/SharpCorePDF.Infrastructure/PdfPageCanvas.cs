@@ -123,32 +123,39 @@ public sealed class PdfPageCanvas
         ArgumentNullException.ThrowIfNull(layout);
         ValidatePosition(origin.X, origin.Y, nameof(origin), nameof(origin));
 
-        var style = layout.Style;
-
         foreach (var line in layout.Lines)
         {
-            foreach (var run in line.Runs)
-            {
-                if (run.Text.Length == 0)
-                {
-                    continue;
-                }
-
-                operations.Add(new TextOperation(
-                    run.Text,
-                    origin.X + run.Start.X,
-                    origin.Y + run.Start.Y,
-                    style.Typeface,
-                    style.FontSize,
-                    style.Color,
-                    style.CharacterSpacing,
-                    style.WordSpacing,
-                    style.HorizontalScale,
-                    style.Rise));
-            }
+            DrawTextLine(layout.Style, line, origin);
         }
 
         return this;
+    }
+
+    /// <summary>Draws one laid-out line of a layout at an origin, without revalidating the origin.</summary>
+    /// <param name="style">The style the line was laid out with.</param>
+    /// <param name="line">The line whose runs are drawn.</param>
+    /// <param name="origin">The top-left corner of the layout box, added to every run start.</param>
+    internal void DrawTextLine(PdfTextStyle style, PdfTextLine line, PdfPoint origin)
+    {
+        foreach (var run in line.Runs)
+        {
+            if (run.Text.Length == 0)
+            {
+                continue;
+            }
+
+            operations.Add(new TextOperation(
+                run.Text,
+                origin.X + run.Start.X,
+                origin.Y + run.Start.Y,
+                style.Typeface,
+                style.FontSize,
+                style.Color,
+                style.CharacterSpacing,
+                style.WordSpacing,
+                style.HorizontalScale,
+                style.Rise));
+        }
     }
 
     /// <summary>Draws one straight line.</summary>

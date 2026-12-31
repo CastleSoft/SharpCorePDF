@@ -8,6 +8,8 @@ using SharpCorePDF.Domain.Entities;
 using SharpCorePDF.Domain.Ports;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure;
+using SharpCorePDF.Infrastructure.Authoring;
+using SharpCorePDF.Infrastructure.Authoring.Reports;
 using SharpCorePDF.Infrastructure.Sources;
 
 namespace SharpCorePDF.Validation;
@@ -60,6 +62,30 @@ internal static class CorpusWriter
         ],
     ];
 
+    /// <summary>The lines of the report-flow document: three pages of a table with a repeating header and page numbers.</summary>
+    private static readonly string[][] ReportText = BuildReportText();
+
+    private static string[][] BuildReportText()
+    {
+        var pages = new List<string[]>();
+
+        for (var page = 1; page <= 3; page++)
+        {
+            var lines = new List<string> { "Report validation", "Code", "Item", "Amount", $"Page {page} of 3" };
+
+            for (var row = ((page - 1) * 6) + 1; row <= page * 6; row++)
+            {
+                lines.Add($"R{row:D2}");
+                lines.Add($"Item {row}");
+                lines.Add($"{row}.00");
+            }
+
+            pages.Add([.. lines]);
+        }
+
+        return [.. pages];
+    }
+
     /// <summary>Writes the corpus.</summary>
     /// <param name="directory">The directory the documents and the manifest are written to.</param>
     /// <returns>0 when the corpus was written.</returns>
@@ -74,6 +100,7 @@ internal static class CorpusWriter
 
         await SaveAsync(directory, "text-standard.pdf", standard).ConfigureAwait(false);
         await SaveAsync(directory, "text-embedded.pdf", embedded).ConfigureAwait(false);
+        await SaveAsync(directory, "report-layout.pdf", ReportDocument()).ConfigureAwait(false);
 
         // The merge copies pages it did not write, so the text has to survive the copier as well as the writer.
         var merged = await services.GetRequiredService<IPdfMerger>().MergeToBytesAsync(
@@ -90,6 +117,7 @@ internal static class CorpusWriter
             new { file = "text-standard.pdf", pages = StandardText },
             new { file = "text-embedded.pdf", pages = EmbeddedText },
             new { file = "text-merged.pdf", pages = StandardText.Concat(EmbeddedText).ToArray() },
+            new { file = "report-layout.pdf", pages = ReportText },
         };
 
         manifest["fonts"] = new[] { "text-standard.pdf", "text-embedded.pdf", "text-merged.pdf" };
@@ -134,6 +162,36 @@ internal static class CorpusWriter
                 .DrawText(EmbeddedText[0][0], 72, 100, face, 12)
                 .DrawText(EmbeddedText[0][1], 72, 130, face, 12)
                 .DrawText(EmbeddedText[0][2], 72, 160, face, 12))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Writes the report-flow document: three pages of a simple table with a repeating header row and a footer
+    /// carrying the page number and page count, so the independent text extractors read the layout's output too.
+    /// </summary>
+    private static byte[] ReportDocument()
+    {
+        var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
+        var headerStyle = new PdfTextStyle(helvetica, 8, leading: 12);
+        var cellStyle = new PdfTextStyle(helvetica, 8, leading: 10);
+        var table = new PdfReportTable(
+            [
+                new("Code", 1),
+                new("Item", 2),
+                new("Amount", 1, PdfTextAlignment.Right),
+            ],
+            Enumerable.Range(1, 18).Select(index => new string?[] { $"R{index:D2}", $"Item {index}", $"{index}.00" }));
+        var layout = new PdfReportLayout(new PdfReportLayoutOptions
+        {
+            PageSize = PdfPageSize.FromPoints(400, 150),
+            Margins = PdfReportMargins.Uniform(10),
+            Header = PdfReportBand.Text("Report validation", headerStyle),
+            Footer = PdfReportBand.Text("Page {page} of {pages}", headerStyle, PdfReportBandAlignment.Right),
+        });
+        layout.AddTable(table, new PdfReportTableOptions(headerStyle, cellStyle, cellPadding: 2));
+
+        return layout
+            .Render(PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId }))
             .ToArray();
     }
 

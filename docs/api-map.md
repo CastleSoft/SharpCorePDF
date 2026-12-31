@@ -34,6 +34,7 @@ example runs with `dotnet run --project examples/SharpCorePDF.Examples -- <name>
 | Overlay, underlay, watermark, stationery | `PdfEditPlan.Overlay` / `.Underlay` / `.ApplyStationery` | [14](manual/src/14-editing.md) | `watermark`, `stationery` |
 | Add, update or remove annotations and form fields | `PdfEditPlan` annotation and form operations | [18](manual/src/18-annotations.md), [19](manual/src/19-forms.md) | `annotate`, `fill-form` |
 | Write a page from nothing: fixed position, images, shapes, text | `PdfDocumentBuilder`, `PdfPageCanvas`, `PdfTypeface` | [12](manual/src/12-authoring.md), [15](manual/src/15-drawing.md), [16](manual/src/16-text-layout.md) | `author-page`, `creator-parity`, `draw-shapes` |
+| Flow paragraphs and simple tables across pages with repeating headers, bands and page numbers | `PdfReportLayout`, `PdfReportTable`, `PdfReportBand` | [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --author`) |
 
 ## Trust and output
 

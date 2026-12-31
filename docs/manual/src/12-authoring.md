@@ -206,13 +206,15 @@ bookmark that points at a page that was not imported points at the imported page
 
 ## What it deliberately does not do
 
-This is an authoring API for fixed-position content, not a page-flow engine. Text wraps, aligns and
-justifies inside a column — Chapter 16 — but there is no table, no list, no page break, no column set, no
-text shaping (kerning and ligatures come from the font program, not from this library), no form authoring,
-no redaction and no encryption of the authored page. SVG is not embedded, and neither is any format
-beyond the PNG, JPEG, BMP and GIF described in Chapter 17: a caller that has another format re-saves it. A
-document that needs any of those is better produced by a reporting library; SharpCorePDF can still merge
-the result.
+This is an authoring API for fixed-position content, not a general page-flow engine. Text wraps, aligns
+and justifies inside a column — Chapter 16 — but the builder has no table, list, page break or column set
+of its own: the optional `PdfReportLayout` layer in Chapter 28 adds flowing paragraphs, simple fixed-column
+tables, repeating table headers and page headers/footers on top of it. What remains outside is text shaping
+(kerning and ligatures come from the font program, not from this library), mixed styles in one paragraph,
+hyphenation, columns, footnotes, images in the flow, form authoring, redaction and encryption of the
+authored page. SVG is not embedded, and neither is any format beyond the PNG, JPEG, BMP and GIF described
+in Chapter 17: a caller that has another format re-saves it. A document that needs any of those is better
+produced by a reporting library; SharpCorePDF can still merge the result.
 
 Fixed-position **vector drawing** is part of this surface: lines, rectangles, ellipses, arbitrary paths of
 move/line/curve/close segments, filled or stroked with a colour and an alpha, dashed strokes, clipping and

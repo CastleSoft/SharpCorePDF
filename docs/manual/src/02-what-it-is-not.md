@@ -4,24 +4,28 @@ A precise boundary is part of the API. This chapter states what the library does
 to use instead. If one of these lines is a requirement, SharpCorePDF is the wrong tool and no amount of
 configuration will change that.
 
-## It is not a page layout or reporting library
+## It is not a general page layout or reporting library
 
 SharpCorePDF can start a document from a blank page: `PdfDocumentBuilder` adds pages of a chosen size,
 draws lines of text in a standard or an embedded TrueType font, places images at fixed positions and
 draws fixed-position vector graphics — lines, rectangles, ellipses, arbitrary paths, dashed strokes,
 transparency and clipping (Chapter 12, and Chapter 15 for the shape surface in full). It can also wrap a
 paragraph into a column, align or justify each line and draw it in one call (Chapter 16). That is enough for a
-cover page, an address block, a form-shaped frame or a fixed marker, and it is where authorship stops. There is
-no **page flow**: no table or list layout, no page breaks, no columns, and no hyphenation — a block that does
-not fit its column is refused, broken by character, clipped or continued, and a block that does not fit its
-page runs off it. Text is not shaped beyond what the font program itself does; the image formats are the
-four Chapter 12 covers, with SVG and the rest re-saved by the caller; and no font is ever read from the
-machine the code runs on. The merge side still receives documents
-as a file, a byte array, a stream or a custom `IPdfContentSource`, copies the pages you select and combines
-them.
+cover page, an address block, a form-shaped frame or a fixed marker.
 
-**Use instead:** a reporting or layout library that produces PDF when a report has to flow across pages, lay
-out a table or hyphenate its text. SharpCorePDF can merge those reports afterwards and can add its own
+An optional flow layer, `PdfReportLayout` (Chapter 28), places paragraphs and simple fixed-column tables
+across pages, repeats a table header, and draws header and footer bands with page numbers; it emits its
+pages through `PdfDocumentBuilder`. It is a deliberately narrow report profile, not a general page layout
+engine: there is no HTML or CSS rendering, no columns, hyphenation, footnotes, floats or text wrapped around
+images, no mixed styles within a paragraph, no borders or spans in a table, and no shaped or bidirectional
+text. Text is not shaped beyond what the font program itself does; the image formats are the four Chapter
+12 covers, with SVG and the rest re-saved by the caller; and no font is ever read from the machine the code
+runs on. The merge side still receives documents as a file, a byte array, a stream or a custom
+`IPdfContentSource`, copies the pages you select and combines them.
+
+**Use instead:** a general reporting or layout library when a report needs HTML/CSS layout, columns,
+hyphenation, mixed styles or footnotes. SharpCorePDF's report layer covers paragraphs, simple tables,
+repeating headers and page bands; it can merge the output of another library afterwards and add its own
 fixed-position cover.
 
 ## It does not rewrite page content yet

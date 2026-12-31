@@ -166,15 +166,19 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
       .AddFile(@"C:\reports\statement.pdf");
   ```
 
-  It is authoring for fixed-position content, not a page-flow engine: no tables, page breaks or columns,
-  and vector drawing is shapes placed at coordinates rather than a scene graph. Images are PNG, JPEG, BMP
-  and GIF (with the refusals `docs/parity.md` names). A paragraph
-  does wrap and align inside a fixed box — `PdfTextLayouter.Layout` measures with the face's own data and
-  hands `DrawTextLayout` the lines to draw. Chapter 15 covers the shape surface — paths, fill and stroke,
-  dashes, clipping, transforms, the saved graphics state and the opacity and blend mode a page selects with
-  `SetAlpha` — and Chapter 16 covers measuring and wrapping. The
-  `author-page` and `draw-shapes` scenarios in `examples/` show both: one writes a cover and merges it in
-  front of a document, the other draws a clipped, dashed, rotated page from nothing.
+  The builder itself is authoring for fixed-position content: vector drawing is shapes placed at
+  coordinates rather than a scene graph, images are PNG, JPEG, BMP and GIF (with the refusals
+  `docs/parity.md` names), and a paragraph wraps and aligns inside a fixed box — `PdfTextLayouter.Layout`
+  measures with the face's own data and hands `DrawTextLayout` the lines to draw. Chapter 15 covers the
+  shape surface — paths, fill and stroke, dashes, clipping, transforms, the saved graphics state and the
+  opacity and blend mode a page selects with `SetAlpha` — and Chapter 16 covers measuring and wrapping.
+  For a report that flows across pages, the optional `PdfReportLayout` layer in
+  `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple tables, repeats table
+  header rows, draws header and footer bands with `{page}`/`{pages}` numbering and emits pages through the
+  same builder; it is a deliberately narrow report profile, not an HTML/CSS layout engine, and Chapter 28
+  documents its policy for widows, orphans and unbreakable rows. The `author-page` and `draw-shapes`
+  scenarios in `examples/` show the fixed-position builder: one writes a cover and merges it in front of a
+  document, the other draws a clipped, dashed, rotated page from nothing.
 * **An existing document can be edited into a new one.** `IPdfDocumentEditor` applies an immutable
   `PdfEditPlan` to a source: rotate a page, delete it, move it, duplicate it, and override document
   information. Page numbers are one-based and refer to the document state produced by the preceding
@@ -332,10 +336,10 @@ walks through each one.
 ## Documentation
 
 The [manual](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/README.md) is the long-form
-guide to the API: twenty-eight chapters, from the first merge to encryption, inspection, dependency
+guide to the API: twenty-nine chapters, from the first merge to encryption, inspection, dependency
 injection, the architecture, authoring a page, a cookbook of complete recipes, editing an existing document
 (including over/under layers and the stationery plan), extraction, layout analysis, the object graph, digital
-signatures, archival output, the fonts a document uses, and how the manual itself is built. Read it as
+signatures, archival output, the fonts a document uses, paginated report layout, and how the manual itself is built. Read it as
 [a PDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/SharpCorePDF-Manual-1.12.0.pdf)
 (the 1.12.0 edition) or chapter by chapter as Markdown, starting with
 [Installation and First Merge](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/manual/src/03-installation.md).
@@ -423,7 +427,7 @@ and what AOT does and does not change.
 # Everything at once, through the solution: the five packages, the tests,
 # the examples and the measurement harness.
 dotnet build .\SharpCorePDF.slnx -c Release
-dotnet test  .\SharpCorePDF.slnx                      # 1721 tests on each of net10.0 and net11.0
+dotnet test  .\SharpCorePDF.slnx                      # 1762 tests on each of net10.0 and net11.0
 dotnet run --project .\examples\SharpCorePDF.Examples -c Release
 
 # Or one project at a time:

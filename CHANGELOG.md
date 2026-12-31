@@ -2,6 +2,18 @@
 
 What changed, from the point of view of someone who has to decide whether to install this version.
 
+## [Unreleased]
+
+### Added
+
+- **A narrow paginated report flow layer beside the fixed-position builder.** `PdfReportLayout` in
+  `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple fixed-column tables across
+  pages through `PdfDocumentBuilder`, with a page size and margins, repeated table header rows, header and
+  footer bands, `{page}`/`{pages}` numbering, a `MaxPages` limit, and documented widow/orphan and
+  unbreakable-row policies (ADR-0007, manual Chapter 28). A 1,000-page statement with 42 lines per page is
+  built by the layout API and measured in `docs/measurements.md`; the validation corpus adds a three-page
+  table report read back by qpdf, pypdf, pdfminer.six and MuPDF.
+
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the version numbers
 follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version gets an entry here
 before it is tagged, not after: `docs/release-checklist.md` G3 refuses a release whose notes do not exist,
