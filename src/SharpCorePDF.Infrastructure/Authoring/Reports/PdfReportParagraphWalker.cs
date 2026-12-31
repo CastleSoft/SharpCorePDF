@@ -172,7 +172,7 @@ internal sealed class PdfReportParagraphWalker
             {
                 if (words.Count > 0)
                 {
-                    EmitOutput(paragraphEnd: true, last: true);
+                    EmitOutput(last: true);
                     words.Clear();
                     used = 0d;
                     paragraphEmittedLine = true;
@@ -207,7 +207,7 @@ internal sealed class PdfReportParagraphWalker
             {
                 if (words.Count > 0)
                 {
-                    EmitOutput(paragraphEnd: false, last: false);
+                    EmitOutput(last: false);
                     words.Clear();
                     used = 0d;
                     paragraphEmittedLine = true;
@@ -231,7 +231,7 @@ internal sealed class PdfReportParagraphWalker
 
             if (words.Count > 0 && candidate > maxWidth)
             {
-                EmitOutput(paragraphEnd: false, last: false);
+                EmitOutput(last: false);
                 paragraphEmittedLine = true;
                 words.Clear();
                 words.Add(new WordSlice(wordStart, wordLength));
@@ -374,9 +374,8 @@ internal sealed class PdfReportParagraphWalker
         return false;
     }
 
-    private void EmitOutput(bool paragraphEnd, bool last)
+    private void EmitOutput(bool last)
     {
-        _ = paragraphEnd;
         outputWords.Clear();
         outputWords.AddRange(words);
         PublishOutput(last);
