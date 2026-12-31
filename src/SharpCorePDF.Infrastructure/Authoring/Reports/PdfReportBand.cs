@@ -42,8 +42,13 @@ public sealed class PdfReportBand
         this.surfaceDraw = surfaceDraw;
     }
 
+    /// <summary>Gets a band that draws nothing and occupies no height, for suppressing an inherited template band.</summary>
+    public static PdfReportBand None { get; } = new(0d, template: null, style: null, PdfReportBandAlignment.Left, draw: null);
+
     /// <summary>Gets the height of the band in points.</summary>
     public double Height { get; }
+
+    internal bool IsNone => template is null && draw is null && surfaceDraw is null;
 
     /// <summary>Creates a one-line text band.</summary>
     /// <param name="text">The text, which may contain <c>{page}</c> and <c>{pages}</c>; no line breaks.</param>
@@ -131,6 +136,11 @@ public sealed class PdfReportBand
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(context);
 
+        if (IsNone)
+        {
+            return;
+        }
+
         if (surfaceDraw is not null)
         {
             surfaceDraw(surface, context);
@@ -170,7 +180,9 @@ public sealed class PdfReportBand
         var source = template!;
         Span<char> buffer = stackalloc char[1024];
 
-        if ((source.Length * 2) + 24 > buffer.Length)
+        if (source.Contains("{section}", StringComparison.Ordinal)
+            || source.Contains("{title}", StringComparison.Ordinal)
+            || (source.Length * 2) + 24 > buffer.Length)
         {
             var fallbackOptions = new PdfTextLayoutOptions(context.Width, MapAlignment(alignment));
             var fallback = PdfTextLayouter.Layout(Resolve(source, context), style!, fallbackOptions);
@@ -200,6 +212,13 @@ public sealed class PdfReportBand
         for (var index = 0; index < length; index++)
         {
             var character = buffer[index];
+
+            if (character is '\n' or '\r')
+            {
+                throw new ArgumentException(
+                    "A band draws one line of text; the resolved placeholder contains a line break, so remove it or use a custom band.",
+                    nameof(context));
+            }
 
             if (character == ' ')
             {
@@ -287,16 +306,32 @@ public sealed class PdfReportBand
             {
                 if (index + 6 <= source.Length && string.CompareOrdinal(source, index, "{page}", 0, 6) == 0)
                 {
-                    context.PageNumber.TryFormat(destination[position..], out var written, default, CultureInfo.InvariantCulture);
-                    position += written;
+                    context.PageLabel.AsSpan().CopyTo(destination[position..]);
+                    position += context.PageLabel.Length;
                     index += 6;
                     continue;
                 }
 
                 if (index + 7 <= source.Length && string.CompareOrdinal(source, index, "{pages}", 0, 7) == 0)
                 {
-                    context.PageCount.TryFormat(destination[position..], out var written, default, CultureInfo.InvariantCulture);
-                    position += written;
+                    context.PageCountLabel.AsSpan().CopyTo(destination[position..]);
+                    position += context.PageCountLabel.Length;
+                    index += 7;
+                    continue;
+                }
+
+                if (index + 9 <= source.Length && string.CompareOrdinal(source, index, "{section}", 0, 9) == 0)
+                {
+                    context.SectionTitle.AsSpan().CopyTo(destination[position..]);
+                    position += context.SectionTitle.Length;
+                    index += 9;
+                    continue;
+                }
+
+                if (index + 7 <= source.Length && string.CompareOrdinal(source, index, "{title}", 0, 7) == 0)
+                {
+                    context.DocumentTitle.AsSpan().CopyTo(destination[position..]);
+                    position += context.DocumentTitle.Length;
                     index += 7;
                     continue;
                 }
@@ -316,8 +351,10 @@ public sealed class PdfReportBand
 
     private static string Resolve(string template, PdfReportBandContext context) =>
         template
-            .Replace("{page}", context.PageNumber.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{pages}", context.PageCount.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            .Replace("{page}", context.PageLabel, StringComparison.Ordinal)
+            .Replace("{pages}", context.PageCountLabel, StringComparison.Ordinal)
+            .Replace("{section}", context.SectionTitle, StringComparison.Ordinal)
+            .Replace("{title}", context.DocumentTitle, StringComparison.Ordinal);
 
     private static PdfTextAlignment MapAlignment(PdfReportBandAlignment value) =>
         value switch

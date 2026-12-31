@@ -37,6 +37,11 @@ dotnet_diagnostic.CA1720.severity = none
 # decimal style; renaming it would put the API at odds with the documents it writes and reads.
 dotnet_diagnostic.CA1720.severity = none
 
+[**/Authoring/Reports/PdfReportPageNumberStyle.cs]
+# CA1720: Decimal is the numbering style PDF names /D and the report API states; renaming it would
+# make the style disagree with PdfPageLabeling and every PDF reference manual.
+dotnet_diagnostic.CA1720.severity = none
+
 [**/ValueObjects/PdfEditOperation.cs]
 # S1694: an edit operation is a closed hierarchy of values that the engine switches over; an
 # interface would let any type claim to be an operation the engine cannot execute.

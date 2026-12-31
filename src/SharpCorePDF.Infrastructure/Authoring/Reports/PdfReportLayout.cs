@@ -1,4 +1,5 @@
 using SharpCorePDF.Domain.ValueObjects;
+using SharpCorePDF.Infrastructure.Authoring;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
@@ -68,6 +69,114 @@ public sealed class PdfReportLayout
         return this;
     }
 
+    /// <summary>Adds a composition block to the report flow.</summary>
+    /// <param name="block">The heading, rule, spacer, text, figure or callout block.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="block"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddBlock(PdfReportBlock block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        elements.Add(new PdfReportBlockElement(block));
+        return this;
+    }
+
+    /// <summary>Adds a heading block.</summary>
+    /// <param name="text">The heading text.</param>
+    /// <param name="level">The heading level from 1 to 6.</param>
+    /// <param name="style">The text style the heading is drawn with.</param>
+    /// <param name="options">The spacing, break and keep options; the defaults when omitted.</param>
+    /// <param name="outlineTitle">The outline hint title, or <see langword="null"/> to use the heading text.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddHeading(
+        string text,
+        int level,
+        PdfTextStyle style,
+        PdfReportBlockOptions? options = null,
+        string? outlineTitle = null) =>
+        AddBlock(new PdfReportHeading(text, level, style, options, outlineTitle));
+
+    /// <summary>Adds a horizontal rule block.</summary>
+    /// <param name="line">The stroke style of the rule; a thin dark solid line when omitted.</param>
+    /// <param name="widthFraction">The fraction of the content width the rule spans.</param>
+    /// <param name="options">The spacing, break and keep options; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddHorizontalRule(
+        PdfReportBorderSide? line = null,
+        double widthFraction = 1d,
+        PdfReportBlockOptions? options = null) =>
+        AddBlock(new PdfReportHorizontalRule(line, widthFraction, options));
+
+    /// <summary>Adds vertical space to the report flow.</summary>
+    /// <param name="height">The vertical space in points.</param>
+    /// <param name="options">The spacing, break and keep options; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddSpacer(double height, PdfReportBlockOptions? options = null) =>
+        AddBlock(new PdfReportSpacer(height, options));
+
+    /// <summary>Adds an image figure block with an optional caption.</summary>
+    /// <param name="image">The prepared image to draw.</param>
+    /// <param name="style">The image fit, alignment, DPI and maximum dimensions; the defaults when omitted.</param>
+    /// <param name="width">The figure box width in points, or <see langword="null"/> to derive it.</param>
+    /// <param name="height">The figure box height in points, or <see langword="null"/> to keep the aspect ratio.</param>
+    /// <param name="caption">The caption text, or <see langword="null"/> for none.</param>
+    /// <param name="captionStyle">The caption text style; required when <paramref name="caption"/> is set.</param>
+    /// <param name="captionAlignment">How the caption lines are aligned within the content width.</param>
+    /// <param name="captionSpacing">The space between the image box and the caption, in points.</param>
+    /// <param name="options">The block spacing, break and keep options; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddFigure(
+        PdfImage image,
+        PdfReportImageStyle? style = null,
+        double? width = null,
+        double? height = null,
+        string? caption = null,
+        PdfTextStyle? captionStyle = null,
+        PdfTextAlignment captionAlignment = PdfTextAlignment.Center,
+        double captionSpacing = 2d,
+        PdfReportBlockOptions? options = null) =>
+        AddBlock(new PdfReportFigure(
+            image,
+            style,
+            width,
+            height,
+            caption,
+            captionStyle,
+            captionAlignment,
+            captionSpacing,
+            options));
+
+    /// <summary>Adds a callout or panel block with a background, border, padding and wrapped text.</summary>
+    /// <param name="text">The text of the callout.</param>
+    /// <param name="textStyle">The text style of the callout text.</param>
+    /// <param name="style">The panel background, border, padding and corner radius.</param>
+    /// <param name="options">The block spacing, break and keep options; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddCallout(
+        string text,
+        PdfReportTextStyle textStyle,
+        PdfReportStyle style,
+        PdfReportBlockOptions? options = null) =>
+        AddBlock(new PdfReportCallout(text, textStyle, style, options));
+
+    /// <summary>Adds an explicit page break between flow elements.</summary>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddPageBreak()
+    {
+        elements.Add(new PdfReportPageBreakElement());
+        return this;
+    }
+
+    /// <summary>Adds a report-local section marker with an optional title and page-numbering changes.</summary>
+    /// <param name="section">The section to start.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="section"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddSection(PdfReportSection section)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        elements.Add(new PdfReportSectionElement(section));
+        return this;
+    }
+
     /// <summary>Lays the report out and appends its pages to the builder through <see cref="PdfDocumentBuilder.AddPage"/>.</summary>
     /// <param name="builder">The builder that receives the pages.</param>
     /// <returns>The same builder, so calls can be chained.</returns>
@@ -91,14 +200,11 @@ public sealed class PdfReportLayout
         for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
         {
             var page = pages[pageIndex];
-            var pageNumber = pageIndex + 1;
 
             builder.AddPage(pageSize, canvas =>
                 PdfReportPainter.PaintPage(
-                    options,
+                    page,
                     new PdfReportBuilderPageSurface(canvas),
-                    page.Text,
-                    pageNumber,
                     pageCount));
         }
 

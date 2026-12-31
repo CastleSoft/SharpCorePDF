@@ -6,13 +6,17 @@ internal interface IPdfReportPageTarget
     /// <summary>Gets a value indicating whether the target needs the placed line objects.</summary>
     bool RequiresLineContent { get; }
 
-    /// <summary>Starts a page with its one-based page number.</summary>
-    /// <param name="pageNumber">The one-based page number.</param>
-    void BeginPage(int pageNumber);
+    /// <summary>Starts a page with its metadata and resolved template.</summary>
+    /// <param name="page">The page metadata.</param>
+    void BeginPage(PdfReportPageInfo page);
 
     /// <summary>Receives one placed text line of the active page.</summary>
     /// <param name="operation">The placed text line.</param>
     void AddLine(PdfReportTextOperation operation);
+
+    /// <summary>Receives one non-text drawing operation of the active page.</summary>
+    /// <param name="operation">The drawing operation.</param>
+    void AddDrawing(PdfReportPageOperation operation);
 
     /// <summary>Finishes the active page.</summary>
     ValueTask EndPageAsync();
@@ -40,10 +44,9 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget
 
     public bool RequiresLineContent => true;
 
-    public void BeginPage(int pageNumber)
+    public void BeginPage(PdfReportPageInfo page)
     {
-        _ = pageNumber;
-        current = new PdfReportPlannedPage();
+        current = new PdfReportPlannedPage { Info = page };
         pages.Add(current);
     }
 
@@ -54,7 +57,17 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget
             throw new InvalidOperationException("No page is active.");
         }
 
-        current.Text.Add(operation);
+        current.AddText(operation);
+    }
+
+    public void AddDrawing(PdfReportPageOperation operation)
+    {
+        if (current is null)
+        {
+            throw new InvalidOperationException("No page is active.");
+        }
+
+        current.AddDrawing(operation);
     }
 
     public ValueTask EndPageAsync()
@@ -71,13 +84,15 @@ internal sealed class PdfReportCountingTarget : IPdfReportDirectTextTarget
 
     public bool RequiresLineContent => false;
 
-    public void BeginPage(int pageNumber)
+    public void BeginPage(PdfReportPageInfo page)
     {
-        _ = pageNumber;
+        _ = page;
         PageCount++;
     }
 
     public void AddLine(PdfReportTextOperation operation) => _ = operation;
+
+    public void AddDrawing(PdfReportPageOperation operation) => _ = operation;
 
     public void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline)
     {

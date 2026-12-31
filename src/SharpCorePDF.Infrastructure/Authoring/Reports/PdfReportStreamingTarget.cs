@@ -6,26 +6,23 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget
 {
     private readonly PdfStreamingDocumentWriter writer;
-    private readonly PdfReportLayoutOptions options;
     private readonly int? expectedPageCount;
     private readonly PdfReportRenderGuard guard;
     private PdfReportStreamingPageSurface? surface;
-    private int currentPageNumber;
+    private PdfReportPageInfo? currentPage;
+    private PdfReportPageContext? currentContext;
     private int emittedPages;
 
     /// <summary>Initializes a new instance of the <see cref="PdfReportStreamingTarget"/> class.</summary>
     /// <param name="writer">The writer that receives each completed page.</param>
-    /// <param name="options">The page geometry and bands.</param>
     /// <param name="expectedPageCount">The counted page count in two-pass mode, or <see langword="null"/> in single-pass mode.</param>
     /// <param name="guard">Cancellation and deadline observer.</param>
     public PdfReportStreamingTarget(
         PdfStreamingDocumentWriter writer,
-        PdfReportLayoutOptions options,
         int? expectedPageCount,
         PdfReportRenderGuard guard)
     {
         this.writer = writer;
-        this.options = options;
         this.expectedPageCount = expectedPageCount;
         this.guard = guard;
     }
@@ -37,20 +34,23 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget
     public bool RequiresLineContent => true;
 
     /// <inheritdoc />
-    public void BeginPage(int pageNumber)
+    public void BeginPage(PdfReportPageInfo page)
     {
+        ArgumentNullException.ThrowIfNull(page);
         guard.ThrowIfStopped();
 
-        if (expectedPageCount is { } expected && pageNumber > expected)
+        if (expectedPageCount is { } expected && page.PageNumber > expected)
         {
             throw new InvalidOperationException(
-                $"The report emission started page {pageNumber} but the counting pass counted only {expected} page(s); the report model must be deterministic and replayable.");
+                $"The report emission started page {page.PageNumber} but the counting pass counted only {expected} page(s); the report model must be deterministic and replayable.");
         }
 
-        var page = writer.BeginPage(options.PageSize);
-        surface = new PdfReportStreamingPageSurface(page);
-        currentPageNumber = pageNumber;
-        PdfReportPainter.PaintHeader(options, surface, pageNumber, expectedPageCount ?? 0);
+        var streamingPage = writer.BeginPage(page.PageSize);
+        surface = new PdfReportStreamingPageSurface(streamingPage);
+        currentPage = page;
+        currentContext = page.CreateContext(expectedPageCount ?? 0);
+        PdfReportPainter.PaintBackground(page.Template, surface, currentContext);
+        PdfReportPainter.PaintHeader(page.Template, surface, currentContext);
         guard.ThrowIfStopped();
     }
 
@@ -59,6 +59,14 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget
     {
         guard.ThrowIfStopped();
         surface!.DrawTextLine(operation.Style, operation.Line, operation.Origin);
+    }
+
+    /// <inheritdoc />
+    public void AddDrawing(PdfReportPageOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        guard.ThrowIfStopped();
+        operation.Paint(surface);
     }
 
     /// <inheritdoc />
@@ -72,10 +80,14 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget
     public async ValueTask EndPageAsync()
     {
         guard.ThrowIfStopped();
-        PdfReportPainter.PaintFooter(options, surface!, currentPageNumber, expectedPageCount ?? 0);
+        var page = currentPage!;
+        PdfReportPainter.PaintWatermark(page.Template, surface!, currentContext!);
+        PdfReportPainter.PaintFooter(page.Template, surface!, currentContext!);
         guard.ThrowIfStopped();
         await writer.CompletePageAsync(guard.Token).ConfigureAwait(false);
         emittedPages++;
         surface = null;
+        currentPage = null;
+        currentContext = null;
     }
 }

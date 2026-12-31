@@ -13,14 +13,26 @@ internal sealed partial class PdfReportPlanner
 {
     private const double Tolerance = 1e-6;
     private readonly PdfReportLayoutOptions layoutOptions;
+    private readonly PdfReportTemplateSet templates;
     private readonly PdfReportRenderGuard? guard;
     private readonly long? maxWork;
     private readonly PdfReportPlanBudget budget;
     private readonly PdfReportParagraphWalker walker = new();
+    private readonly PdfReportParagraphWalker measureWalker = new();
     private IPdfReportPageTarget? target;
+    private PdfReportPageInfo? currentPage;
     private int pageCount;
     private long work;
     private long paragraphBudget;
+    private bool pageOpen;
+    private bool pageHasContent;
+    private bool pendingBreak;
+    private bool sectionDeclared;
+    private int sectionNumber = 1;
+    private string sectionTitle = string.Empty;
+    private PdfReportPageNumberStyle sectionStyle;
+    private bool sectionSuppress;
+    private int nextDisplayNumber;
 
     /// <summary>Initializes a new instance of the <see cref="PdfReportPlanner"/> class.</summary>
     /// <param name="options">The page geometry, bands and guard rails.</param>
@@ -67,40 +79,50 @@ internal sealed partial class PdfReportPlanner
                 "A report page needs a finite width and height greater than zero.");
         }
 
-        ContentLeft = options.Margins.Left;
-        ContentTop = options.Margins.Top + (options.Header?.Height ?? 0d);
-        ContentBottom = pageHeight - options.Margins.Bottom - (options.Footer?.Height ?? 0d);
-        ContentWidth = pageWidth - options.Margins.Left - options.Margins.Right;
-        ContentHeight = ContentBottom - ContentTop;
-
-        if (!double.IsFinite(ContentWidth) || !double.IsFinite(ContentHeight) || ContentWidth <= 0d || ContentHeight <= 0d)
+        if (!Enum.IsDefined(options.PageNumberStyle))
         {
-            throw new ArgumentException(
-                "The page size, margins and bands leave no positive content area for the report.",
-                nameof(options));
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.PageNumberStyle,
+                "The page-number style is not one the report layout defines.");
+        }
+
+        if (options.PageNumberStart <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.PageNumberStart,
+                "The first page number must be greater than zero.");
+        }
+
+        templates = PdfReportTemplateSet.Create(options);
+
+        foreach (var template in templates.All)
+        {
+            ValidateGeometry(options, template);
         }
 
         layoutOptions = options;
         this.guard = guard;
         this.maxWork = maxWork;
         budget = new PdfReportPlanBudget(maxPlanBytes);
-        CursorY = ContentTop;
+        ApplyGeometry(templates.Default);
     }
 
     /// <summary>Gets the x coordinate of the left edge of the content area.</summary>
-    private double ContentLeft { get; }
+    private double ContentLeft { get; set; }
 
     /// <summary>Gets the y coordinate of the top of the content area.</summary>
-    private double ContentTop { get; }
+    private double ContentTop { get; set; }
 
     /// <summary>Gets the y coordinate of the bottom of the content area.</summary>
-    private double ContentBottom { get; }
+    private double ContentBottom { get; set; }
 
     /// <summary>Gets the width of the content area.</summary>
-    private double ContentWidth { get; }
+    private double ContentWidth { get; set; }
 
     /// <summary>Gets the height of the content area.</summary>
-    private double ContentHeight { get; }
+    private double ContentHeight { get; set; }
 
     /// <summary>Gets the vertical position the next flow element starts at.</summary>
     private double CursorY { get; set; }
@@ -138,25 +160,51 @@ internal sealed partial class PdfReportPlanner
 
         target = pageTarget;
         pageCount = 0;
+        currentPage = null;
         work = 0;
         paragraphBudget = 0;
+        pageOpen = false;
+        pageHasContent = false;
+        pendingBreak = false;
+        sectionDeclared = false;
+        sectionNumber = 1;
+        sectionTitle = string.Empty;
+        sectionStyle = layoutOptions.PageNumberStyle;
+        sectionSuppress = layoutOptions.SuppressPageNumbers;
+        nextDisplayNumber = layoutOptions.PageNumberStart;
         CursorY = ContentTop;
         guard?.ThrowIfStopped();
-        pageCount = 1;
-        target.BeginPage(pageCount);
 
         try
         {
-            foreach (var element in elements)
+            var sequence = BuildSequence(elements);
+
+            for (var index = 0; index < sequence.Count; index++)
             {
+                var element = sequence[index];
+
                 switch (element)
                 {
                     case PdfReportParagraphElement paragraph:
+                        await PrepareFlowElementAsync().ConfigureAwait(false);
                         await PlanParagraphAsync(paragraph).ConfigureAwait(false);
                         break;
 
                     case PdfReportTableElement table:
+                        await PrepareFlowElementAsync().ConfigureAwait(false);
                         await PlanTableAsync(table).ConfigureAwait(false);
+                        break;
+
+                    case PdfReportBlockElement block:
+                        await PlanBlockAsync(block.Block, sequence, index).ConfigureAwait(false);
+                        break;
+
+                    case PdfReportSectionElement section:
+                        PlanSection(section.Section);
+                        break;
+
+                    case PdfReportPageBreakElement:
+                        PlanPageBreak();
                         break;
 
                     default:
@@ -165,7 +213,7 @@ internal sealed partial class PdfReportPlanner
                 }
             }
 
-            await target.EndPageAsync().ConfigureAwait(false);
+            await FinalizePagesAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -174,23 +222,67 @@ internal sealed partial class PdfReportPlanner
         }
     }
 
-    /// <summary>Starts a new page and enforces the page limit.</summary>
-    /// <returns>A task that completes when the previous page ended and the new one began.</returns>
-    /// <exception cref="InvalidOperationException">The new page would exceed <see cref="PdfReportLayoutOptions.MaxPages"/>.</exception>
-    private async ValueTask NewPageAsync()
+    /// <summary>Builds the planning sequence, appending the closing block's blocks after the report elements.</summary>
+    /// <param name="elements">The report elements.</param>
+    /// <returns>The sequence to plan.</returns>
+    private IReadOnlyList<IPdfReportElement> BuildSequence(IReadOnlyList<IPdfReportElement> elements)
     {
-        if (layoutOptions.MaxPages is { } maxPages && pageCount >= maxPages)
+        if (layoutOptions.ClosingBlock is not { } closing)
         {
-            throw new InvalidOperationException(
-                $"The report needs more than the {maxPages} page(s) allowed by MaxPages.");
+            return elements;
         }
 
-        guard?.ThrowIfStopped();
-        await target!.EndPageAsync().ConfigureAwait(false);
-        pageCount++;
-        target.BeginPage(pageCount);
+        var sequence = new List<IPdfReportElement>(elements.Count + closing.Blocks.Count);
+        sequence.AddRange(elements);
+
+        foreach (var block in closing.Blocks)
+        {
+            sequence.Add(new PdfReportBlockElement(block));
+        }
+
+        return sequence;
+    }
+
+    /// <summary>Validates that one resolved template leaves a positive content area.</summary>
+    /// <param name="options">The layout options, for the exception parameter name.</param>
+    /// <param name="template">The template to validate.</param>
+    private static void ValidateGeometry(PdfReportLayoutOptions options, PdfReportResolvedTemplate template)
+    {
+        var width = options.PageSize.WidthPoints - template.Margins.Left - template.Margins.Right;
+        var top = template.Margins.Top + (template.Header?.Height ?? 0d);
+        var bottom = options.PageSize.HeightPoints - template.Margins.Bottom - (template.Footer?.Height ?? 0d);
+        var height = bottom - top;
+
+        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0d || height <= 0d)
+        {
+            throw new ArgumentException(
+                "The page size, margins and bands leave no positive content area for the report.",
+                nameof(options));
+        }
+    }
+
+    /// <summary>Applies a resolved template's content geometry to the planner.</summary>
+    /// <param name="template">The template of the active page.</param>
+    private void ApplyGeometry(PdfReportResolvedTemplate template)
+    {
+        ContentLeft = template.Margins.Left;
+        ContentTop = template.Margins.Top + (template.Header?.Height ?? 0d);
+        ContentBottom = layoutOptions.PageSize.HeightPoints - template.Margins.Bottom - (template.Footer?.Height ?? 0d);
+        ContentWidth = layoutOptions.PageSize.WidthPoints - template.Margins.Left - template.Margins.Right;
+        ContentHeight = ContentBottom - ContentTop;
         CursorY = ContentTop;
-        guard?.ThrowIfStopped();
+    }
+
+    /// <summary>Records one non-text drawing operation on the current page.</summary>
+    /// <param name="operation">The drawing operation.</param>
+    private void AddDrawing(PdfReportPageOperation operation)
+    {
+        RecordWork();
+
+        if (target!.RequiresLineContent)
+        {
+            target.AddDrawing(operation);
+        }
     }
 
     /// <summary>Computes how many whole lines of a height fit in the available height.</summary>
@@ -243,6 +335,7 @@ internal sealed partial class PdfReportPlanner
     private void RecordWork()
     {
         work++;
+        pageHasContent = true;
 
         if (maxWork is { } limit && work > limit)
         {

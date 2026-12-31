@@ -20,3 +20,14 @@ internal sealed record PdfReportParagraphElement(
 internal sealed record PdfReportTableElement(
     PdfReportTable Table,
     PdfReportTableOptions Options) : IPdfReportElement;
+
+/// <summary>A composition block to place in the report flow.</summary>
+/// <param name="Block">The block.</param>
+internal sealed record PdfReportBlockElement(PdfReportBlock Block) : IPdfReportElement;
+
+/// <summary>A report-local section marker.</summary>
+/// <param name="Section">The section.</param>
+internal sealed record PdfReportSectionElement(PdfReportSection Section) : IPdfReportElement;
+
+/// <summary>An explicit page break between flow elements.</summary>
+internal sealed record PdfReportPageBreakElement : IPdfReportElement;
