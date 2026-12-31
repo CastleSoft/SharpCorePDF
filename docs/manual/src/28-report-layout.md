@@ -2,8 +2,12 @@
 
 `PdfDocumentBuilder` places everything at a coordinate. When a statement, invoice or tabular report has to
 flow across pages, the optional report layer in `SharpCorePDF.Infrastructure.Authoring.Reports` adds
-paragraphs and simple tables in reading order, breaks pages, repeats a table header and draws a header
-and footer band with page numbers. `Render(PdfDocumentBuilder)` emits its pages through the in-memory
+paragraphs, rich flowable content, styled visual tables and page templates in reading order, breaks pages,
+repeats table headers and footers and draws header and footer bands with section-aware page numbers.
+The additive 1.14.0 surface composes rich inline runs, nested lists, multi-column sections, callouts, block
+quotes, figures, summary panels, rules, footnotes, links, anchors, heading bookmarks and a two-pass table
+of contents with styled table fills/borders/spans/images, first/odd/even/default page templates, sections,
+a closing block and heading/rule/spacer/text/figure/callout composition blocks. `Render(PdfDocumentBuilder)` emits its pages through the in-memory
 builder, so fixed-position content, metadata, XMP, outlines and imported pages still live on the builder.
 `RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the same report model through the
 bounded-memory forward-only `PdfStreamingDocumentWriter` (Chapter 12 and the streaming section below).

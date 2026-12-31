@@ -101,6 +101,16 @@ if (args.Contains("--report-composition"))
     return;
 }
 
+// The visual report scenarios measure a styled 5-page invoice table, a mixed visual report and the
+// 100/1,000-page styled statement across the in-memory and streaming backends:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-visual
+if (args.Contains("--report-visual"))
+{
+    await ReportVisualScenarios.RunAsync();
+    return;
+}
+
 // The creator and editor rows are the Release 1.1 acceptance shapes. They are recorded before the
 // implementation so that the first passing phase already has a baseline to be judged against:
 //

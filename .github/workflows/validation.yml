@@ -105,7 +105,7 @@ jobs:
         run: python docs/tools/validate-report-navigation.py "$RUNNER_TEMP/corpus"
 
       - name: Rich flow report, qpdf against MuPDF against PDFium
-        run: python docs/tools/validate-flow-report.py --report-dir artifacts/flow-rendering "$RUNNER_TEMP/corpus"
+        run: python docs/tools/validate-flow-report.py "$RUNNER_TEMP/corpus" --report-dir artifacts/flow-rendering
 
       - name: Encryption matrix
         run: |
@@ -119,7 +119,8 @@ jobs:
           python docs/tools/validate-fonts.py \
             "$RUNNER_TEMP/SharpCorePDF.Examples/output" \
             "$RUNNER_TEMP/corpus/text-embedded.pdf" "$RUNNER_TEMP/corpus/text-merged.pdf" \
-            "$RUNNER_TEMP/corpus/report-flow-builder.pdf" "$RUNNER_TEMP/corpus/report-flow-streaming.pdf"
+            "$RUNNER_TEMP/corpus/report-flow-builder.pdf" "$RUNNER_TEMP/corpus/report-flow-streaming.pdf" \
+            "$RUNNER_TEMP/corpus/report-composition.pdf" "$RUNNER_TEMP/corpus/report-composition-streaming.pdf"
 
       - name: Rendering, PDFium against MuPDF
         run: |
@@ -127,7 +128,9 @@ jobs:
             "$RUNNER_TEMP/SharpCorePDF.Examples/output" \
             "$RUNNER_TEMP/corpus/text-standard.pdf" "$RUNNER_TEMP/corpus/text-embedded.pdf" \
             "$RUNNER_TEMP/corpus/text-merged.pdf" "$RUNNER_TEMP/corpus/incremental.pdf" \
-            "$RUNNER_TEMP/corpus/signed.pdf" "$RUNNER_TEMP/corpus/report-visual-table.pdf"
+            "$RUNNER_TEMP/corpus/signed.pdf" "$RUNNER_TEMP/corpus/report-visual-table.pdf" \
+            "$RUNNER_TEMP/corpus/report-visual-table-streaming.pdf" \
+            "$RUNNER_TEMP/corpus/report-composition.pdf" "$RUNNER_TEMP/corpus/report-composition-streaming.pdf"
 
       - name: Visual table golden checks
         run: python docs/tools/validate-report-tables.py "$RUNNER_TEMP/corpus"

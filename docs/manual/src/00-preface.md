@@ -6,7 +6,7 @@ pages from nothing, and changes the assembly of an existing document — which p
 order and with what rotation. It does all of that without calling a native library, a command line
 tool or a third-party PDF engine.
 
-This manual describes version **1.13.0** of the library. It is written for the developer who has to ship a
+This manual describes version **1.14.0** of the library. It is written for the developer who has to ship a
 feature, not only for the developer who wants to read source code: every chapter explains the behaviour you
 can rely on, the behaviour you should not rely on, and the code that exercises it.
 
@@ -42,9 +42,9 @@ its four export formats, the layout analysis that decides what a block is and wh
 and the object graph and content operators that describe the file itself. Chapters 23 and 24 cover the
 trust surface: digital signatures and archival (PDF/A) output. Chapter 25 turns the lens on this book: the
 converter that reads these chapters, the browser that lays the pages out, and the finishing pass this
-library writes. Chapter 26 is the font inspector: the fonts a document uses and whether each program travels with it. Chapter 27 is the image decoders of the read side: the filters that turn a payload into pixels, and the bounds and hardening that keep an untrusted file from reading as an instruction to allocate. Chapter 28 is the optional paginated report flow layer: paragraphs and simple tables that flow across pages with repeating headers and page bands.
+library writes. Chapter 26 is the font inspector: the fonts a document uses and whether each program travels with it. Chapter 27 is the image decoders of the read side: the filters that turn a payload into pixels, and the bounds and hardening that keep an untrusted file from reading as an instruction to allocate. Chapter 28 is the optional paginated report layer: paragraphs, rich flowable content, styled visual tables, page templates and composition blocks flow across pages with repeating headers, page bands and deterministic bounded-memory streaming.
 
-**This edition describes `1.13.0`, and every chapter describes what the package ships.** Since `1.4.0` the
+**This edition describes `1.14.0`, and every chapter describes what the package ships.** Since `1.4.0` the
 changes a caller can see in the API are additive: a page can paint in a colour space the caller names
 (Chapter 15), the layout reader can read a page as horizontal row bands for a document known to be a table
 (Chapter 21), and a session keeps one parse open across several questions about the same document
@@ -61,7 +61,11 @@ refused (Chapter 24) — and adds `PdfSignatureProblemKind.TimestampTrustUnsuppo
 timestamp to be checked is told that it was not (Chapter 23); `1.13.0` adds content-stream compression and a
 forward-only streaming writer for fixed-position authoring (Chapter 12), an optional paginated report flow
 layout for paragraphs and simple tables (Chapter 28), and an opt-in seek-based lazy read path through
-positioned reads and a bounded page cache (Chapters 8, 10 and 11). Chapters 16 to 19 were written
+positioned reads and a bounded page cache (Chapters 8, 10 and 11); `1.14.0` adds rich flowable report content
+(inline styled runs, lists, columns, callouts, figures, summary panels, rules, footnotes, anchors, links and a
+two-pass table of contents), styled visual report tables (fills, borders, spans, images and auto/fixed/weighted
+columns), report page templates with sections, closing and composition blocks, and bounded-memory streaming
+report rendering with deterministic page numbers, links, outlines and XMP (Chapters 12 and 28). Chapters 16 to 19 were written
 while `1.1.0` was the package on the feed, and each of their heads used to say which part of its surface
 `1.1.0` already carried; they now describe the surface as it stands. The numbers are kept rather than
 reassigned so that a cross-reference in one edition keeps pointing at the same chapter in the next.
@@ -89,9 +93,9 @@ GitHub documentation and the PDF. If you find a discrepancy between this text an
 is the source of truth; please open an issue so the text can be corrected. Chapter 25 describes how those
 files become the PDF you are reading.
 
-> **Version note.** This manual is written against 1.13.0. The public API is covered by an approved snapshot
+> **Version note.** This manual is written against 1.14.0. The public API is covered by an approved snapshot
 > in each project, so a change to a public member is a deliberate, reviewed event rather than an accident of
-> a refactoring. Code that compiles against `1.12.0` keeps compiling across this minor release — every addition
+> a refactoring. Code that compiles against `1.13.0` keeps compiling across this minor release — every addition
 > is additive — and the changelog records every addition and every change of behaviour.
 
 ## What you need

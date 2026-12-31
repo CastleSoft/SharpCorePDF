@@ -51,11 +51,11 @@
       a change to it a build error. This is the other half: pack compares the package it just produced with
       the one nuget.org served - the assemblies, their target frameworks, the dependency groups and the
       contents - so a break that is not a line in the API text (a leg that silently disappears, a dependency
-      that moves, an assembly that leaves a package) fails the pack instead of reaching a feed. 1.12.0 is the
+      that moves, an assembly that leaves a package) fails the pack instead of reaching a feed. 1.13.0 is the
       baseline because it is what the feed holds; raise it in the change that publishes.
     -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>1.12.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>1.13.0</PackageValidationBaselineVersion>
 
     <!--
       Trimming and Native AOT.
@@ -70,9 +70,9 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
 
-    <Version>1.13.0</Version>
-    <AssemblyVersion>1.13.0.0</AssemblyVersion>
-    <FileVersion>1.13.0.0</FileVersion>
+    <Version>1.14.0</Version>
+    <AssemblyVersion>1.14.0.0</AssemblyVersion>
+    <FileVersion>1.14.0.0</FileVersion>
     <Authors>MPCoreDeveloper</Authors>
     <Company>SharpCorePDF</Company>
     <Product>SharpCorePDF</Product>
@@ -88,7 +88,7 @@
       consumer reads before downloading. It stays a pointer rather than a copy: the changelog is the
       detail, and two copies of the same notes drift the moment one of them is edited.
     -->
-    <PackageReleaseNotes>1.13.0 - Adds content-stream compression, a forward-only streaming writer, an optional paginated report flow layout and an opt-in seek-based lazy read path. PdfAuthoringOptions.ContentCompression selects None (the default, byte-identical output) or Flate for drawn page content, with XMP and imported pages unchanged and every PDF/A profile supported. PdfStreamingDocumentWriter and PdfStreamingPage write completed fixed-position pages once with bounded buffers, async backpressure, cancellation and explicit limits. PdfReportLayout in SharpCorePDF.Infrastructure.Authoring.Reports flows paragraphs and simple fixed-column tables across pages through PdfDocumentBuilder, with repeating table headers, header/footer bands and {page}/{pages} numbering. PdfEngineOptions.UseSeekBasedRead reads seekable sources through positioned reads behind a bounded page cache with byte-budget, deadline and cancellation limits; encrypted documents are refused on that path, the byte[] path remains the default and fallback, and merge/edit/text outputs match the full-read path. Verified with veraPDF 1.30.4, fontTools 4.69.1 and OTS 9.2.0 over the new outputs. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>1.14.0 - Adds rich flowable report content, styled visual report tables, page templates and composition blocks, and bounded-memory streaming report rendering with links, outlines and XMP. PdfReportLayout now flows inline styled runs, lists, columns, callouts, figures, summary panels, rules, footnotes, anchors, heading bookmarks and two-pass tables of contents; paints styled tables with fills, per-edge borders, rounded corners, padding, images, spans and auto/fixed/weighted columns; and composes first/odd/even/default templates with section page-number styles, closing blocks and keep/break policies. The report layer shares one page surface between PdfDocumentBuilder and PdfStreamingDocumentWriter, produces byte-identical deterministic output where both backends are supported, and bounds streaming with quotas and deadlines. Existing 1.13.0 report output remains byte-identical when the new options are unused; all public API changes are additive. Validated with qpdf/pikepdf, pypdf, pdfminer.six, MuPDF, PDFium, fontTools/OTS, veraPDF 1.30.4, combined parity tests and same-machine measurements against OpenNetPDF 0.1.0 (with documented profile differences). Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <!--

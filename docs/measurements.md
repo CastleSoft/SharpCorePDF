@@ -1149,6 +1149,27 @@ The 100-page regression test asserts a 64 MiB handler-allocation ceiling and det
 output; the counting pass allocates no paint operations, never invokes custom cell painters, and rejects
 `MaxPages`/`MaxWork` before touching the destination.
 
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
+  `report-visual-table.pdf` and `report-visual-table-streaming.pdf` (2 pages each, 3 streams decoded,
+  0 failed); the two files are byte-identical (SHA-256
+  `22751927970695F67B814353B590E1DD10C98C6300D683135521A0815F3E1D57`, 32,443 bytes after the span fills
+  were added to the corpus) and contain one `/Subtype /Image` object for the repeated logo.
+* **pypdf 7.4.2**, **pdfminer.six 20260107** and **MuPDF 1.28.2** (`docs/tools/validate-text.py`): every
+  expected line (73 per visual-table file) reads back on both visual-table files, including two header
+  rows' text, the repeated header/footer, the span texts and `Page 1 of 2` / `Page 2 of 2`.
+* **PDFium via pypdfium2 5.16.0** and **MuPDF 1.28.2** (`docs/tools/render-compare.py`): both engines
+  agree on both pages of `report-visual-table.pdf` at 96 dpi (0 solid differing pixels, darkness differs
+  2.0% and 1.9%) and at 144 dpi (0 solid pixels, 1.1% and 1.3%).
+* **Golden colour/shape checks** (`docs/tools/validate-report-tables.py`, same two independent renderers at
+  144 dpi): checks the MediaBox (360 x 220), one embedded image object, pypdf text, PDFium/MuPDF solid
+  pixel and darkness agreement, and sampled RGB fills for the dark header on both pages, alternating white
+  and stripe body rows, the green repeated table footer, the pale-blue rowspan cell and pale-yellow colspan
+  cell on page 2, a non-white logo cell and a dark border line at the shared column boundary; all checks
+  pass with a 14-level colour tolerance between the renderers.
+* **fontTools/OTS** (`docs/tools/validate-fonts.py`): the visual-table corpus documents use standard
+  Helvetica and embed no font program, so they report no font failures; the embedded-font report tests
+  continue to reuse the DejaVu subset font.
+
 ## 20. Page templates and composition blocks (2026-12-31)
 
 [`adr/0012-report-page-templates-and-composition-blocks.md`](adr/0012-report-page-templates-and-composition-blocks.md)
@@ -1182,26 +1203,6 @@ bounded allocation and reads the first, second, third, 1,000th and closing pages
 ### Independent checks
 
 * **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
-  `report-visual-table.pdf` and `report-visual-table-streaming.pdf` (2 pages each, 3 streams decoded,
-  0 failed); the two files are byte-identical (SHA-256
-  `22751927970695F67B814353B590E1DD10C98C6300D683135521A0815F3E1D57`, 32,443 bytes after the span fills
-  were added to the corpus) and contain one `/Subtype /Image` object for the repeated logo.
-* **pypdf 7.4.2**, **pdfminer.six 20260107** and **MuPDF 1.28.2** (`docs/tools/validate-text.py`): every
-  expected line (73 per visual-table file) reads back on both visual-table files, including two header
-  rows' text, the repeated header/footer, the span texts and `Page 1 of 2` / `Page 2 of 2`.
-* **PDFium via pypdfium2 5.16.0** and **MuPDF 1.28.2** (`docs/tools/render-compare.py`): both engines
-  agree on both pages of `report-visual-table.pdf` at 96 dpi (0 solid differing pixels, darkness differs
-  2.0% and 1.9%) and at 144 dpi (0 solid pixels, 1.1% and 1.3%).
-* **Golden colour/shape checks** (`docs/tools/validate-report-tables.py`, same two independent renderers at
-  144 dpi): checks the MediaBox (360 x 220), one embedded image object, pypdf text, PDFium/MuPDF solid
-  pixel and darkness agreement, and sampled RGB fills for the dark header on both pages, alternating white
-  and stripe body rows, the green repeated table footer, the pale-blue rowspan cell and pale-yellow colspan
-  cell on page 2, a non-white logo cell and a dark border line at the shared column boundary; all checks
-  pass with a 14-level colour tolerance between the renderers.
-* **fontTools/OTS** (`docs/tools/validate-fonts.py`): the visual-table corpus documents use standard
-  Helvetica and embed no font program, so they report no font failures; the embedded-font report tests
-  continue to reuse the DejaVu subset font.
-* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
   `report-composition.pdf` and `report-composition-streaming.pdf` (3 pages, 17 objects, 7 streams decoded,
   0 failed each). The two files are byte-identical (9,950 bytes, SHA-256
   `3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`) with fixed identity, proving
@@ -1215,3 +1216,91 @@ bounded allocation and reads the first, second, third, 1,000th and closing pages
   every page with 0 solid differing pixels on pages 1–3 (darkness differences 7.8%, 9.7% and 8.4%, inside
   the documented anti-aliasing/transparency tolerance), covering the background fill, watermark ellipse,
   figure image, callout panel and text.
+
+## 21. Combined visual report benchmarks and OpenNetPDF comparison (2026-12-31)
+
+Issue #67 adds `--report-visual` to `tools/SharpCorePDF.Measure` and combined builder/streaming parity
+tests in `tests/SharpCorePDF.Tests/PdfReportIntegrationTests.cs`. The benchmark builds the same styled 5-column
+invoice table (header plus 21 striped body rows per page, fixed Code/Qty/Amount/Logo columns, weighted
+Description, dark header fill, alternating body fills, uniform borders, repeated embedded logo image and
+`Page {page} of {pages}` footer), a 5-page mixed visual report (first/odd/even templates with bands and
+background painters, a styled table, rich flow with inline runs/callout, a closing block and a figure) and
+100/1,000-page styled statements. Fixed identity `00112233445566778899AABBCCDDEEFF`, fixed CreationDate
+`2026-01-01T00:00:00Z`, Flate content compression and DejaVuSans-subset are prepared before the measured
+window; the streaming destination is a counting stream. One warm-up and the median of three rounds are used.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-visual
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`):
+
+| Workload | Allocated (median) | Wall (median) | Output | Live after GC | Deterministic SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 5-page styled invoice table, in-memory builder | **2,896 KB** | 14.95 ms | 21,101 B | 0.87 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
+| 5-page styled invoice table, streaming two-pass | **2,496 KB** | 15.90 ms | 21,101 B | 0.56 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
+| 5-page mixed visual report, in-memory builder | **3,362 KB** | 17.87 ms | 23,558 B | 0.91 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
+| 5-page mixed visual report, streaming two-pass | **2,597 KB** | 16.39 ms | 23,558 B | 0.58 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
+| 100-page styled statement, in-memory builder | **55,214 KB** | 323.89 ms | 295,360 B | 8.98 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
+| 100-page styled statement, streaming two-pass | **44,817 KB** | 147.68 ms | 295,360 B | 4.88 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
+| 1,000-page styled statement, streaming two-pass | **446,255 KB** | 738.93 ms | 2,907,041 B | 22.45 MB | `6FF60CF1128193A2D1D95580EF0E0E8B7F7AD15C2565346BB6C922677F333D27` |
+
+The builder and streaming backends are byte-identical for the 5-page invoice, the 5-page mixed report and
+the 100-page styled statement (identical output bytes and SHA-256 above), and repeated rounds are
+deterministic. The 1,000-page styled statement streams at 446 MB total allocation, about 446 KB per page,
+with live heap after GC dominated by caller-owned font/image/writer bookkeeping plus the benchmark's
+output capture buffer; the streaming accounting excludes the destination. The 100-page test and streaming
+memory assertions live in the existing visual-table/composition suites, and `PdfReportIntegrationTests`
+adds combined feature parity and determinism checks.
+
+### Same-machine OpenNetPDF 0.1.0 comparison (directional, not apples-to-apples)
+
+A scratch local benchmark (`%TEMP%\scpdf-opennet-bench`, not committed) ran `OpenNetPdf` +
+`OpenNetPdf.Layout` 0.1.0 on the same machine and .NET 11.0.1 runtime. It produced a text-only 5-column
+table with borders, repeating header, `Page x of y` style footer, Flate save, comparable column widths
+(48/198/42/60/40 points), page size 420 x 320, 16-point margins, full `Lato-Regular.ttf` (the package
+rejected the DejaVu subset with `EmbedTrueTypeFont failed (PDF-012): UnsupportedFeature` for its Cmap) and
+the same row counts (105, 2,100 and 21,000 rows -> 5, 100 and 1,000 pages). One warm-up produced a
+1-page, 89,777 B document. The package's default per-operation quota failed at 2,100 rows
+(`ResourceLimitExceeded (MaxWorkPerOperation)`), so the scratch run raised explicit `PdfBuildOptions`
+limits; this is recorded here so the numbers are not mistaken for default-limit behaviour.
+
+| OpenNetPDF 0.1.0 workload (in-memory only, text-only table, Flate) | Allocated | Wall | Output | Live after GC | SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 105 rows, 5 pages | 6,643 KB | 43.91 ms | 111,193 B | 0.24 MB | `C636AF0E7596E86B61FFF4C8449F0376D3390B42E255201BCA77DB92A1D2D8FD` |
+| 2,100 rows, 100 pages | 122,271 KB | 448.89 ms | 574,438 B | 0.24 MB | `BF30F2B936AC31DB8AD3BB1A83032055F3822B537562BE53B74E7102141D24E6` |
+| 21,000 rows, 1,000 pages | 1,213,928 KB | 4,164.55 ms | 4,991,054 B | 0.24 MB | `6657C9FE6F06E1EBE8AF8F66D88D3233B1E87275669F8DC90182D87F2F25F329` |
+
+Caveats that make this a directional sanity check rather than a fair feature-for-feature benchmark:
+
+- OpenNetPDF 0.1.0 is an in-memory builder here; it has no equivalent streaming writer, rich flow,
+  styled fills/borders/spans, templates, images or composition blocks, so only the plain table shape is
+  compared. The SharpCorePDF 5-page row includes fills, borders, an embedded image and styling.
+- OpenNetPDF embeds the full Lato font; SharpCorePDF embeds a subset of DejaVuSans. Output sizes
+  therefore include different font bytes and cannot be compared as equivalent documents.
+- OpenNetPDF's `Live after GC` is measured after its builder is disposed, so it does not include retained
+  builder state; allocation and wall time are the meaningful columns. SharpCorePDF's live figure includes
+  writer/font/image bookkeeping and, for builder rows, the retained document.
+- 0.1.0 is an alpha/research release; published alpha/research figures were not used as same-machine
+  evidence because no reproducible published snapshot was present in the repository. The table above is
+  the only OpenNetPDF evidence claimed here.
+
+### Independent checks (2026-12-31)
+
+The generated corpus and example output were rechecked locally with the pinned tools: qpdf via pikepdf
+10.19.0 reported no problems and 0 failed streams across the corpus and example output; pypdf 7.4.2
+(`strict=True`), pdfminer.six 20260107 and MuPDF 1.28.2 read every expected line; the navigation, rich-flow,
+visual-table and composition validators all passed (rich-flow builder/streaming MuPDF and PDFium render
+difference 0.0000/255; visual-table golden fills/borders/spans/image checks passed; PDFium/MuPDF render
+agreement on every page of both visual-table and both composition documents); fontTools 4.69.1 and OTS
+9.2.0 passed normal and `--strict-ots` validation on every embedded program including the rich-flow and
+composition subsets; pyHanko signatures, incremental revisions and the encryption matrix all passed.
+veraPDF 1.30.4 passed all archival example outputs and conversions as 1b/2b/2u/3b/3u/4 (129/144/146/146/148/109
+rules respectively), both signed archive examples as 3b, and the converted `report-streaming-navigation.pdf`
+as 2b (144 rules, 0 failed). The visual-table, rich-flow and composition samples use standard
+Helvetica/Helvetica-Bold, so PDF/A-2b conversion refuses them with the missing-embedded-font reason rather
+than producing invalid archival output. The rebuilt 1.14.0 manual (148 pages, 278 bookmarks) passed its
+own verifier, qpdf (`1067` decoded streams, 0 failed), pypdf strict (148 pages) and MuPDF (148 pages,
+278 TOC entries); fontTools/OTS reports Chrome's Segoe UI Light subset width table mismatch in the manual,
+a pre-existing browser-print caveat unrelated to the library's embedded report fonts.
+

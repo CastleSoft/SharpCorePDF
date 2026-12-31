@@ -10,8 +10,8 @@
   question from a host that is. Read them as:
 
     nuget.org version  the vpre endpoint for the entry-point id, which read "unknown" until 1.0.0 was
-                       pushed on 2026-10-17, and reads 1.13.0 now; the four layer ids resolve too, at
-                       1.13.0 and 1.0.0-preview.1
+                       pushed on 2026-10-17, and reads 1.13.0 now; 1.14.0 is prepared for the scheduled
+                       release on 2027-01-01 00:00 CET, and the four layer ids resolve too
     tests              the ci.yml runs: the build, both test legs and the SonarCloud analysis
     PDF/A              the compliance.yml runs: veraPDF 1.30.4, PDFBox preflight and Ghostscript
                        over the archival documents the archive-pdfa example writes
@@ -64,8 +64,9 @@ illustrative cloud-cost model are on [`docs/cloud-savings.md`](docs/cloud-saving
 The product boundary is recorded in [ADR-001](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0001-pdf-platform-boundary.md).
 The capability target is PDFsharp 6.5 for creation and processing and PdfPig 0.1.x for reading and layout
 analysis; rendering, conversion, OCR, conformance validation, services and CLIs stay outside the product.
-`1.13.0` ships that target for creation, editing and reading — authoring, page editing, over/under layers
-and stationery, reading with layout analysis, signatures and PDF/A — with the exceptions [`docs/parity.md`](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/parity.md)
+`1.14.0` ships that target for creation, editing and reading — authoring (including rich report flow,
+styled visual tables, page templates and composition blocks with bounded-memory streaming), page editing,
+over/under layers and stationery, reading with layout analysis, signatures and PDF/A — with the exceptions [`docs/parity.md`](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/parity.md)
 still records; that file names the release of every row and the test and external command behind it.
 Current capability is described below, not the target.
 
@@ -182,15 +183,20 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   shape surface — paths, fill and stroke, dashes, clipping, transforms, the saved graphics state and the
   opacity and blend mode a page selects with `SetAlpha` — and Chapter 16 covers measuring and wrapping.
   For a report that flows across pages, the optional `PdfReportLayout` layer in
-  `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple tables, repeats table
-  header rows, applies first/odd/even/default page templates with per-template margins, header/footer bands,
-  shared-surface background/watermark painters and `{page}`/`{pages}`/`{section}`/`{title}` numbering, adds
-  report-local sections, a flowing closing block and heading/rule/spacer/figure/callout composition blocks
-  with keep and break constraints, and emits pages through the same builder or, with
-  `RenderAsync`/`RenderToWriterAsync`, through the bounded-memory streaming writer with deterministic
-  two-pass page numbers; it is a deliberately narrow report profile, not an HTML/CSS layout engine, and
-  Chapter 28 documents the templates, blocks, policies for widows/orphans and unbreakable rows, and
-  streaming quotas. The
+  `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple or styled visual tables,
+  repeats header and footer rows, applies first/odd/even/default page templates with per-template margins,
+  header/footer bands, shared-surface background/watermark painters and `{page}`/`{pages}`/`{section}`/`{title}`
+  numbering, adds report-local sections, a flowing closing block and heading/rule/spacer/figure/callout
+  composition blocks with keep and break constraints, and supports rich flowable content: inline styled runs
+  and images, nested lists, multi-column sections, callouts, block quotes, summary panels, footnotes, links,
+  anchors, heading bookmarks and a two-pass table of contents. Styled tables add fills, per-edge borders,
+  rounded corners, padding, images, spans and auto/fixed/weighted sizing. It emits pages through the same
+  builder or, with `RenderAsync`/`RenderToWriterAsync`, through the bounded-memory streaming writer with
+  deterministic two-pass page numbers and byte-identical output where both backends apply; it is a
+  deliberately narrow report profile, not an HTML/CSS layout engine, and Chapter 28 documents the
+  templates, rich flow, visual tables, policies for widows/orphans and unbreakable rows, and streaming
+  quotas while existing 1.13.0 reports stay byte-identical when the new options are unused, apart from the
+  default `/Producer` version string that follows the release version. The
   `author-page` and `draw-shapes`
   scenarios in `examples/` show the fixed-position builder: one writes a cover and merges it in front of a
   document, the other draws a clipped, dashed, rotated page from nothing.
@@ -355,9 +361,10 @@ guide to the API: twenty-nine chapters, from the first merge to encryption, insp
 injection, the architecture, authoring a page with content-stream compression and the forward-only streaming
 writer, a cookbook of complete recipes, editing an existing document (including over/under layers and the
 stationery plan), extraction, layout analysis, the object graph, digital signatures, archival output, the
-fonts a document uses, the seek-based lazy read path, paginated report layout, and how the manual itself is built. Read it as
-[a PDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/SharpCorePDF-Manual-1.13.0.pdf)
-(the 1.13.0 edition) or chapter by chapter as Markdown, starting with
+fonts a document uses, the seek-based lazy read path, paginated report layout with rich flow, styled tables
+and page templates, and how the manual itself is built. Read it as
+[a PDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/SharpCorePDF-Manual-1.14.0.pdf)
+(the 1.14.0 edition) or chapter by chapter as Markdown, starting with
 [Installation and First Merge](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/manual/src/03-installation.md).
 The [documentation index](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/README.md)
 links every chapter and the supporting measurement, release and governance documents. The

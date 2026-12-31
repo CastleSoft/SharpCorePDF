@@ -32,26 +32,21 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 17 | The rich flow report's inline runs, lists, blocks, columns, footnotes, TOC page numbers, links and outline agree in the in-memory and streaming documents, and MuPDF and PDFium paint the same pages | qpdf (pikepdf), pypdf in strict mode, pdfminer.six, MuPDF and PDFium | `validate-flow-report.py` | `validation.yml` |
 | 18 | A styled 5-column visual table with fills, borders, spans, a repeated image and a repeating footer paints the same fills, image, border and merged rectangles in both engines | PDFium and MuPDF, plus qpdf, pypdf and pikepdf | `validate-report-tables.py` | `validation.yml` |
 | 19 | The templated composition report's bands, section page labels, background/watermark painters, figure, callout and closing block agree in the in-memory and streaming documents and render identically | qpdf (pikepdf), pypdf in strict mode, pdfminer.six, MuPDF, PDFium and fontTools/OTS | `validate-text.py`, `render-compare.py` | `validation.yml` |
+| 20 | Rich flow, styled visual tables, page templates, composition blocks, links, outlines and XMP compose together with byte-identical builder/streaming output and matching text, annotations and outline | xUnit combined integration suite | `PdfReportIntegrationTests` | test suite on `net10.0` and `net11.0` |
 
 The report layout corpus documents `report-layout.pdf` and `report-streaming.pdf` are checked by qpdf
 through `validate-pdf.py` and by the text extractors through `validate-text.py`. They each carry 69 expected lines
 across three pages, including the repeated table header and the `Page n of 3` footer. On 2026-12-31 pypdf
-
-across three pages, including the repeated table header and the `Page n of 3` footer. On 2026-12-31 pypdf
-7.4.2 and pdfminer.six 20260107 read every expected line from both documents, and qpdf reported no problems;
-`report-streaming.pdf` is written by `PdfReportLayout.RenderAsync` through the streaming writer and is
-byte-identical to `report-layout.pdf` (6,834 bytes each). `report-composition.pdf` and
+7.4.2, pdfminer.six 20260107 and MuPDF 1.28.2 read every expected line from both documents, and qpdf reported
+no problems; `report-streaming.pdf` is written by `PdfReportLayout.RenderAsync` through the streaming writer
+and is byte-identical to `report-layout.pdf` (6,834 bytes each). `report-composition.pdf` and
 `report-composition-streaming.pdf` carry 15 expected lines across three pages each (first-page header,
 odd/even running headers, heading, figure caption, callout, closing totals block and `Page n of 3` footers)
 and are byte-identical (9,950 bytes each, SHA-256
 `3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`); qpdf/pikepdf 10.19.0, pypdf 7.4.2
 (`strict=True`), pdfminer.six 20260107 and MuPDF 1.28.2 read them cleanly, fontTools 4.69.1/OTS 9.2.0 accept
 the embedded TrueType subset and PDFium/pypdfium2 5.16.0 versus MuPDF agree on every page (0 solid differing
-pixels). A streamed 1,000-page statement was also checked
-locally with qpdf (1,000 pages, 1,003 streams decoded, 0 failed) and read back with pypdf, pdfminer.six and
-PDFium/pypdfium2 (pages 1, 500 and 1,000). MuPDF (`pymupdf`) was not installed in that local validation venv
-and the pinned wheel could not be installed offline, so PDFium stood in as the third independent reader for
-the streaming checks; the MuPDF line of `validate-text.py` remains part of the CI validation run.
+pixels).
 
 The streamed report corpus document `report-streaming-navigation.pdf` (two pages with a URL link, an internal
 `/FitR` link, an internal `/Fit` link, a closed parent bookmark, an open child, a URL bookmark and an XMP
@@ -152,12 +147,19 @@ dotnet run --project .\tools\SharpCorePDF.Validation -c Release -- corpus $env:T
 
 python docs/tools/validate-text.py $env:TEMP\corpus
 python docs/tools/validate-report-navigation.py $env:TEMP\corpus
-python docs/tools/validate-flow-report.py $env:TEMP\corpus
+python docs/tools/validate-flow-report.py $env:TEMP\corpus --report-dir artifacts\flow-rendering
+python docs/tools/validate-report-tables.py $env:TEMP\corpus
 python docs/tools/validate-encryption.py $env:TEMP\corpus
 python docs/tools/validate-incremental.py $env:TEMP\corpus
 python docs/tools/validate-signatures.py --manifest $env:TEMP\corpus\manifest.json
-python docs/tools/validate-fonts.py $env:TEMP\SharpCorePDF.Examples\output
-python docs/tools/render-compare.py --exclude protected.pdf $env:TEMP\SharpCorePDF.Examples\output
+python docs/tools/validate-fonts.py $env:TEMP\SharpCorePDF.Examples\output `
+  $env:TEMP\corpus\text-embedded.pdf $env:TEMP\corpus\text-merged.pdf `
+  $env:TEMP\corpus\report-flow-builder.pdf $env:TEMP\corpus\report-flow-streaming.pdf `
+  $env:TEMP\corpus\report-composition.pdf $env:TEMP\corpus\report-composition-streaming.pdf
+python docs/tools/render-compare.py --report-dir artifacts\rendering --exclude protected.pdf `
+  $env:TEMP\SharpCorePDF.Examples\output $env:TEMP\corpus\report-visual-table.pdf `
+  $env:TEMP\corpus\report-visual-table-streaming.pdf $env:TEMP\corpus\report-composition.pdf `
+  $env:TEMP\corpus\report-composition-streaming.pdf
 
 # PDF/A conformance with veraPDF 1.30.4 and a Java 17 runtime (see compliance.yml)
 python docs/tools/validate-pdfa.py --require-version 1.30.4 --profile 2b `
@@ -192,7 +194,20 @@ On 2026-12-31 the example archival documents (`archive-1b.pdf` through `archive-
 `archive-source-*` conversions of `SafeWebCore.pdf`, the six compressed-content PDF/A conversions of the
 authored page and the signed archival examples all passed veraPDF 1.30.4 for the profiles they declare;
 fontTools 4.69.1 and OTS 9.2.0 also read every embedded program in the example output and validation
-corpus cleanly. `docs/measurements.md` records the exact rule counts and checked documents.
+corpus cleanly. The same local run rechecked the 1.14.0 report corpus: qpdf/pikepdf 10.19.0 opened every
+document with 0 failed streams; pypdf 7.4.2 strict, pdfminer.six and MuPDF 1.28.2 read every expected text
+line; `validate-report-navigation.py` verified the streamed links, nested outline and XMP against pikepdf,
+pypdf strict and MuPDF; `validate-flow-report.py` verified 2 pages, 6 links and 4 bookmarks in both rich-flow
+documents with MuPDF/PDFium builder-vs-streaming mean difference 0.0000/255; `validate-report-tables.py`
+passed all golden fills/borders/spans/image checks; `render-compare.py` reported 0 solid differing pixels
+and agreement on every page of the example output plus both visual-table and both composition documents;
+fontTools/OTS passed normal and `--strict-ots` on every embedded program including the rich-flow and
+composition subsets; incremental, encryption and pyHanko signature checks passed. The converted
+`report-streaming-navigation.pdf` passed veraPDF 1.30.4 PDF/A-2b (144 rules, 0 failed); the visual-table,
+rich-flow and composition samples declare standard Helvetica/Helvetica-Bold and therefore are refused a
+PDF/A-2b conversion when those fonts are not embedded, which is reported honestly rather than claimed as
+archival output. `docs/measurements.md` records the exact rule counts, checked documents and section 21
+benchmarks.
 
 `docker-compose.validation.yml` exists because the JPEG 2000 reading is the one check whose tool a Windows
 workstation does not usually have: the container installs `opj_decompress` and `jbig2dec`, mounts the tree

@@ -1,0 +1,361 @@
+# Scheduled, guarded release for SharpCorePDF 1.14.0.
+#
+# The release content arrives as a reviewed pull request titled exactly "Release 1.14.0". This workflow
+# waits until Europe/Amsterdam is on or after 2027-01-01 00:00, merges that preparation PR with
+# --match-head-commit, waits for CI and the SonarCloud quality gate on the merge commit, tags the merge
+# commit v1.14.0 and dispatches publish.yml on that tag with publish=true.
+#
+# The cron fires at 23:00 UTC on 31 December, which is 00:00 CET on 1 January 2027. The time guard is
+# evaluated before any mutation so a delayed or manually dispatched run can never publish early.
+
+name: scheduled-release-1.14.0
+
+on:
+  schedule:
+    - cron: '0 23 31 12 *'
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why this guarded release replay is being run
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: scheduled-release-1.14.0
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Merge Release 1.14.0 and publish v1.14.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      VERSION: '1.14.0'
+      TAG: 'v1.14.0'
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Require Europe/Amsterdam on or after 2027-01-01 00:00
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE:-}" != "branch" ] || [ "${GITHUB_REF_NAME:-}" != "main" ]; then
+            echo "::error::Run this workflow from the main branch (got ${GITHUB_REF_TYPE:-unknown}/${GITHUB_REF_NAME:-unknown})."
+            exit 1
+          fi
+          now_text=$(TZ=Europe/Amsterdam date '+%Y-%m-%d %H:%M:%S %Z')
+          cutoff_epoch=$(TZ=Europe/Amsterdam date -d '2027-01-01 00:00:00' '+%s')
+          now_epoch=$(date -u '+%s')
+          echo "Europe/Amsterdam now: $now_text"
+          if [ "$now_epoch" -lt "$cutoff_epoch" ]; then
+            echo "::error::Refusing to release before 2027-01-01 00:00 CET (Europe/Amsterdam)."
+            exit 1
+          fi
+          echo "Time guard passed: the release window has opened."
+
+      - name: Skip when 1.14.0 is already published
+        id: already
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "GitHub release $TAG already exists; nothing to publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for id in SharpCorePDF SharpCorePDF.Domain SharpCorePDF.Application SharpCorePDF.Infrastructure SharpCorePDF.DependencyInjection; do
+            lower=$(echo "$id" | tr '[:upper:]' '[:lower:]')
+            if curl -fsSL "https://api.nuget.org/v3-flatcontainer/$lower/index.json" \
+              | jq -e --arg v "$VERSION" '.versions | index($v) != null' >/dev/null 2>&1; then
+              echo "NuGet package $id already lists version $VERSION; refusing to publish again."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      # A retried run after a failed publish can reuse the tag that was already created, as long as no
+      # NuGet version or GitHub release exists yet. The tag-push event made with GITHUB_TOKEN does not
+      # start publish.yml, so workflow_dispatch below is the only publish trigger.
+      - name: Reuse an existing tag only when it has not been published
+        id: existing_tag
+        if: steps.already.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            tag_sha=$(git rev-parse "$TAG^{commit}")
+            echo "Tag $TAG already exists on $tag_sha; skipping PR merge and publishing it."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "MERGE_SHA=$tag_sha" >> "$GITHUB_ENV"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find the single Release 1.14.0 pull request
+        id: pr
+        if: steps.already.outputs.skip != 'true' && steps.existing_tag.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="Release $VERSION"
+          prs=$(gh pr list --repo "$REPO" --base main --state open --limit 100 --json number,title,headRefOid,mergeStateStatus,isDraft,url)
+          count=$(jq --arg title "$title" '[.[] | select(.title == $title)] | length' <<<"$prs")
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected exactly one open PR targeting main with title '$title', found $count."
+            echo "$prs" | jq -r '.[] | "#\(.number) \(.title) [\(.mergeStateStatus)] \(.url)"' || true
+            exit 1
+          fi
+          pr=$(jq -r --arg title "$title" '.[] | select(.title == $title) | .number' <<<"$prs")
+          echo "PR_NUMBER=$pr" >> "$GITHUB_ENV"
+          {
+            echo "## Scheduled release $VERSION"
+            echo "- Release PR: #$pr ($(jq -r --arg title "$title" '.[] | select(.title == $title) | .url' <<<"$prs"))"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the release pull request is clean and all checks are green
+        if: steps.already.outputs.skip != 'true' && steps.existing_tag.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr="$PR_NUMBER"
+          for attempt in $(seq 1 20); do
+            pr_json=$(gh pr view "$pr" --repo "$REPO" --json title,state,isDraft,mergeStateStatus,mergeable,headRefOid,baseRefName,url)
+            title=$(jq -r .title <<<"$pr_json")
+            state=$(jq -r .state <<<"$pr_json")
+            draft=$(jq -r .isDraft <<<"$pr_json")
+            merge_state=$(jq -r .mergeStateStatus <<<"$pr_json")
+            base_ref=$(jq -r .baseRefName <<<"$pr_json")
+            head_sha=$(jq -r .headRefOid <<<"$pr_json")
+            if [ "$title" != "Release $VERSION" ] || [ "$state" != "OPEN" ] || [ "$base_ref" != "main" ]; then
+              echo "::error::Unexpected release PR state: $pr_json"
+              exit 1
+            fi
+            if [ "$draft" = "true" ] || [ "$merge_state" = "DIRTY" ] || [ "$merge_state" = "BLOCKED" ] || [ "$merge_state" = "BEHIND" ]; then
+              echo "Attempt $attempt: PR #$pr is not ready (draft=$draft mergeStateStatus=$merge_state); waiting."
+              sleep 15
+              continue
+            fi
+            checks=$(gh pr checks "$pr" --repo "$REPO" --json name,bucket,state 2>/dev/null || true)
+            if [ -z "$checks" ]; then
+              echo "Attempt $attempt: no check data yet; waiting."
+              sleep 15
+              continue
+            fi
+            failing=$(jq '[.[] | select(.bucket == "fail" or .bucket == "pending" or .bucket == "cancel")] | length' <<<"$checks")
+            if [ "$failing" -ne 0 ]; then
+              echo "Attempt $attempt: $failing check(s) are not green yet; waiting."
+              echo "$checks" | jq -r '.[] | select(.bucket == "fail" or .bucket == "pending" or .bucket == "cancel") | "  \(.name): \(.bucket) \(.state)"'
+              sleep 15
+              continue
+            fi
+            echo "PR #$pr is mergeable ($merge_state), head $head_sha, and all checks are green."
+            echo "PR_HEAD_SHA=$head_sha" >> "$GITHUB_ENV"
+            echo "- Head: $head_sha" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          done
+          echo "::error::PR #$pr did not become clean with all checks green within the wait window."
+          exit 1
+
+      - name: Merge the release pull request with --match-head-commit
+        if: steps.already.outputs.skip != 'true' && steps.existing_tag.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr="$PR_NUMBER"
+          head_sha="$PR_HEAD_SHA"
+          gh pr merge "$pr" --repo "$REPO" --merge --match-head-commit "$head_sha" \
+            --subject "Merge release $VERSION (#$pr)" \
+            --body "Scheduled release merge of the reviewed Release $VERSION pull request."
+          merge_sha=$(gh pr view "$pr" --repo "$REPO" --json mergeCommit --jq '.mergeCommit.oid // empty')
+          if [ -z "$merge_sha" ] || [ "$merge_sha" = "null" ]; then
+            echo "::error::GitHub did not report a merge commit for PR #$pr."
+            exit 1
+          fi
+          echo "Merged PR #$pr as $merge_sha."
+          echo "MERGE_SHA=$merge_sha" >> "$GITHUB_ENV"
+          echo "- Merge commit: $merge_sha" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait for CI on the merge commit
+        if: steps.already.outputs.skip != 'true' && steps.existing_tag.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          merge_sha="$MERGE_SHA"
+          run_id=""
+          for attempt in $(seq 1 36); do
+            runs=$(gh run list --repo "$REPO" --workflow ci.yml --branch main --limit 50 --json databaseId,headSha,status,conclusion,url,event,createdAt)
+            run_id=$(jq -r --arg sha "$merge_sha" '[.[] | select(.headSha == $sha)] | sort_by(.createdAt) | last | .databaseId // empty' <<<"$runs")
+            if [ -n "$run_id" ]; then
+              echo "Found CI run $run_id for $merge_sha."
+              break
+            fi
+            echo "Attempt $attempt: waiting for a CI run on $merge_sha..."
+            sleep 10
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error::No CI run appeared for merge commit $merge_sha."
+            exit 1
+          fi
+          gh run watch "$run_id" --repo "$REPO" --exit-status --interval 20
+          conclusion=$(gh run view "$run_id" --repo "$REPO" --json status,conclusion,url --jq '.status + "/" + (.conclusion // "none") + " " + .url')
+          echo "CI result: $conclusion"
+          if [[ "$conclusion" != completed/success* ]]; then
+            echo "::error::CI did not succeed for $merge_sha: $conclusion"
+            exit 1
+          fi
+          echo "- CI run on merge commit: $conclusion" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait for the SonarCloud quality gate on the merge commit
+        if: steps.already.outputs.skip != 'true' && steps.existing_tag.outputs.exists != 'true'
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SONAR_TOKEN:-}" ]; then
+            echo "::error::SONAR_TOKEN is not set; refusing to tag or publish without verifying the quality gate."
+            exit 1
+          fi
+          merge_sha="$MERGE_SHA"
+          api='https://sonarcloud.io/api'
+          project='MPCoreDeveloper_SharpCorePDF'
+          for attempt in $(seq 1 80); do
+            analyses=$(curl -fsS -H "Authorization: Bearer $SONAR_TOKEN" \
+              "$api/project_analyses/search?project=$project&branch=main&ps=5")
+            latest_rev=$(jq -r '.analyses[0].revision // empty' <<<"$analyses")
+            if [ "$latest_rev" = "$merge_sha" ]; then
+              gate=$(curl -fsS -H "Authorization: Bearer $SONAR_TOKEN" \
+                "$api/qualitygates/project_status?projectKey=$project&branch=main")
+              gate_status=$(jq -r '.projectStatus.status // empty' <<<"$gate")
+              has_cov=$(jq -r '[.projectStatus.conditions[]? | select(.metricKey == "new_coverage")] | length' <<<"$gate")
+              echo "Attempt $attempt: latest main analysis=$latest_rev gate=$gate_status new_coverage_conditions=$has_cov"
+              if [ "$gate_status" = "OK" ] && [ "$has_cov" -gt 0 ]; then
+                echo "Quality gate is OK for $merge_sha with coverage judged."
+                echo "- SonarCloud gate: OK for $merge_sha" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              if [ "$gate_status" = "ERROR" ]; then
+                echo "$gate" | jq -r '.projectStatus.conditions[]? | "  \(.metricKey): \(.status) (\(.comparator) \(.errorThreshold), measured \(.actualValue))"'
+                echo "::error::SonarCloud quality gate is $gate_status for $merge_sha; refusing to tag or publish."
+                exit 1
+              fi
+            else
+              echo "Attempt $attempt: newest main analysis is $latest_rev, waiting for $merge_sha..."
+            fi
+            sleep 30
+          done
+          echo "::error::Timed out waiting for the SonarCloud analysis and green quality gate for $merge_sha."
+          exit 1
+
+      - name: Create and push tag v1.14.0
+        if: steps.already.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists on the remote; reusing it."
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git tag -a "$TAG" "$MERGE_SHA" -m "SharpCorePDF $VERSION"
+            git push origin "refs/tags/$TAG"
+          fi
+
+      - name: Dispatch publish.yml on v1.14.0 with publish=true
+        id: dispatch
+        if: steps.already.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          start_time=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+          echo "DISPATCH_START=$start_time" >> "$GITHUB_ENV"
+          gh workflow run publish.yml --repo "$REPO" --ref "$TAG" -f publish=true
+          run_id=""
+          for attempt in $(seq 1 30); do
+            runs=$(gh run list --repo "$REPO" --workflow publish.yml --event workflow_dispatch --limit 20 --json databaseId,headSha,status,conclusion,url,createdAt)
+            run_id=$(jq -r --arg sha "$MERGE_SHA" --arg start "$start_time" \
+              '[.[] | select(.headSha == $sha and .createdAt >= $start)] | sort_by(.createdAt) | last | .databaseId // empty' <<<"$runs")
+            if [ -n "$run_id" ]; then
+              echo "Dispatched publish run $run_id."
+              break
+            fi
+            echo "Attempt $attempt: waiting for the publish.yml dispatch run to appear..."
+            sleep 5
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error::The publish.yml dispatch for $TAG did not create a run."
+            exit 1
+          fi
+          echo "PUBLISH_RUN_ID=$run_id" >> "$GITHUB_ENV"
+          gh run watch "$run_id" --repo "$REPO" --exit-status --interval 20
+          result=$(gh run view "$run_id" --repo "$REPO" --json status,conclusion,url --jq '.status + "/" + (.conclusion // "none") + " " + .url')
+          echo "Publish result: $result"
+          if [[ "$result" != completed/success* ]]; then
+            echo "::error::publish.yml did not succeed for $TAG: $result"
+            exit 1
+          fi
+          echo "- Publish run: $result" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify all five NuGet packages list 1.14.0
+        if: steps.already.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 24); do
+            missing=()
+            for id in SharpCorePDF SharpCorePDF.Domain SharpCorePDF.Application SharpCorePDF.Infrastructure SharpCorePDF.DependencyInjection; do
+              lower=$(echo "$id" | tr '[:upper:]' '[:lower:]')
+              if ! curl -fsSL "https://api.nuget.org/v3-flatcontainer/$lower/index.json" \
+                | jq -e --arg v "$VERSION" '.versions | index($v) != null' >/dev/null 2>&1; then
+                missing+=("$id")
+              fi
+            done
+            if [ "${#missing[@]}" -eq 0 ]; then
+              echo "All five NuGet packages list $VERSION."
+              echo "- NuGet: all five packages list $VERSION" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Attempt $attempt: waiting for NuGet indexing of $VERSION (missing: ${missing[*]})..."
+            sleep 10
+          done
+          echo "::error::Not all five NuGet packages listed $VERSION after the publish run."
+          exit 1
+
+      - name: Create GitHub release from the changelog after successful publication
+        if: steps.already.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "GitHub release $TAG already exists."
+            exit 0
+          fi
+          git fetch origin main
+          notes=$(mktemp)
+          if ! git show origin/main:CHANGELOG.md | awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { printing=1; print; next }
+            printing && /^## \[/ { exit }
+            printing { print }
+          ' > "$notes" || [ ! -s "$notes" ]; then
+            printf 'SharpCorePDF %s\n\nSee docs/SharpCorePDF-Manual-%s.pdf and CHANGELOG.md.\n' "$VERSION" "$VERSION" > "$notes"
+          fi
+          if ! gh release create "$TAG" --repo "$REPO" --target "$MERGE_SHA" \
+            --title "SharpCorePDF $VERSION" --notes-file "$notes"; then
+            echo "::warning::Packages were published, but creating the GitHub release failed."
+          else
+            echo "- GitHub release: created for $TAG" >> "$GITHUB_STEP_SUMMARY"
+          fi

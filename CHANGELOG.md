@@ -4,7 +4,24 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+## [1.14.0] - 2027-01-01
+
 ### Added
+
+- **Integrated report validation, deterministic parity and benchmark evidence (issue #67).** A combined
+  integration suite verifies that rich flow content, styled visual tables, page templates, composition
+  blocks, links, outlines and XMP compose together with byte-identical builder and streaming output, and
+  that the combined report exposes the same text, annotations and outline in both backends. The
+  validation workflow now runs the flow, navigation and visual-table validators plus the composition
+  corpus through qpdf/pikepdf, pypdf strict, pdfminer.six, MuPDF/PDFium rendering and fontTools/OTS. The
+  new `--report-visual` measurement mode records 5-page styled invoices, a mixed visual report and a
+  1,000-page styled statement with streaming/in-memory allocations and deterministic hashes, and a
+  same-machine OpenNetPDF 0.1.0 comparison is recorded with explicit profile and font caveats in
+  `docs/measurements.md` section 21. Documentation, API map, ADR index, validation matrix and test
+  inventory were refreshed for 1.14.0; all additions from this release now live in
+  `PublicAPI.Shipped.txt`. Existing 1.13.0 report bytes stay identical when the new options are unused,
+  apart from the default `/Producer` version string, which follows the 1.14.0 release version; the 1.13.0
+  byte-hash regression test pins that producer string explicitly.
 
 - **Rich flowable report content: inline runs, lists, columns, blocks, links, footnotes and table of
   contents.** `PdfReportLayout` in `SharpCorePDF.Infrastructure.Authoring.Reports` gains additive
@@ -25,8 +42,8 @@ What changed, from the point of view of someone who has to decide whether to ins
   are refused. Six new `PdfReportLayoutOptions` quotas bound nesting depth, list items, total and
   per-page footnotes, TOC entries and columns; nested columns, footnotes in columns/boxes, duplicate or
   missing anchors and unsupported single-pass TOC/anchor resolution fail early with explicit errors
-  before the destination is touched. Existing 1.13.0 report output and APIs are unchanged; all additions
-  are in `PublicAPI.Unshipped.txt`. A 1,000-page mixed rich-flow report streams with about 100 KB of
+  before the destination is touched. Existing 1.13.0 report output and APIs are unchanged; all additions are additive and now live in
+  `PublicAPI.Shipped.txt`. A 1,000-page mixed rich-flow report streams with about 100 KB of
   per-page allocation (102,468 KB total, 5.11 MB live after GC, deterministic SHA-256
   `C59C415D…E78C24`; 2,000-page control 204,580 KB) as recorded in `docs/measurements.md` section 18;
   the validation corpus adds `report-flow-builder.pdf` and `report-flow-streaming.pdf` checked by qpdf,
@@ -44,7 +61,7 @@ What changed, from the point of view of someone who has to decide whether to ins
   and optional repeating footer rows. Atomic image/custom/rowspan rows are refused rather than split, while
   text-only styled rows split across pages with repeated fills/borders. Every visual feature paints
   through the shared page surface and streams byte-identically to the builder; existing 1.13.0 tables
-  without new styling keep their exact bytes and all additions are in `PublicAPI.Unshipped.txt`. Adds
+  without new styling keep their exact bytes and all additions are additive and now live in `PublicAPI.Shipped.txt`. Adds
   model/rendering/streaming/golden regression tests, a 100/200-page measurement scenario (`--report-tables`,
   `docs/measurements.md` §19), ADR-0011, the rewritten manual Chapter 28 and validation corpus
   `report-visual-table.pdf`/`report-visual-table-streaming.pdf` with PDFium/MuPDF visual checks.

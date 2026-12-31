@@ -169,6 +169,7 @@ public sealed partial class PdfReportStreamingTests
         {
             CreationDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
             DocumentId = "00112233445566778899AABBCCDDEEFF",
+            Producer = "SharpCorePDF 1.13.0",
         };
         var style = Style(10, 10);
         var paragraphBands = new PdfReportLayout(Page(
