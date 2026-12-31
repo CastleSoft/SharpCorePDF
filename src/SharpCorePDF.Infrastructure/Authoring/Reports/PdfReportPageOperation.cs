@@ -66,6 +66,32 @@ internal readonly struct PdfReportPageOperation
     /// <summary>Gets the operation kind.</summary>
     public PdfReportPageOperationKind Kind => kind;
 
+    internal PdfReportTextOperation TextOperation => text;
+
+    internal PdfPoint FromPoint => from;
+
+    internal PdfPoint ToPoint => to;
+
+    internal PdfStroke? StrokeData => stroke;
+
+    internal PdfRectangle? RectangleBounds => rectangle;
+
+    internal PdfPaint? FillPaint => fill;
+
+    internal PdfPath? PathData => path;
+
+    internal PdfImage? ImageData => image;
+
+    internal double ImageX => x;
+
+    internal double ImageY => y;
+
+    internal double ImageWidth => width;
+
+    internal double ImageHeight => height;
+
+    internal PdfRectangle? ClipBounds => clip;
+
     /// <summary>Creates a text line operation.</summary>
     /// <param name="operation">The placed text line.</param>
     /// <returns>The operation.</returns>
