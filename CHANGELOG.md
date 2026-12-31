@@ -38,7 +38,15 @@ What changed, from the point of view of someone who has to decide whether to ins
   in both backends while legacy `PdfReportBand.Custom` callbacks are replayed onto it; report planning is
   pure, deterministic and forwards pages through an internal page target without touching a builder.
   Existing 1.13.0 report rendering remains unchanged.
-
+- **Forward-only links, outlines and XMP in the streaming writer.** `PdfStreamingPage.AddLink` writes
+  external URI and internal GoTo page/coordinate link annotations, `PdfStreamingDocumentWriter.WithOutline`,
+  `AddOutlineItem` and `AddBookmark` collect a bounded nested bookmark tree, and `WithXmp` carries an XMP
+  packet byte-exact, all resolved and written at completion after the page object numbers are known. New
+  `PdfStreamingWriterOptions` limits (`MaxLinks` 100,000, `MaxOutlines` 10,000, `MaxOutlineDepth` 8,
+  `MaxXmpBytes` 16 MiB) bound the collected state; existing output without these features is byte-identical.
+  Independent qpdf/pypdf/MuPDF checks confirm links, destinations, outline and XMP, and a streamed report
+  with all three converts to PDF/A-2b and passes veraPDF 1.30.4; see `docs/measurements.md` section 16 and
+  `docs/validation.md`.
 ## [1.13.0] - 2026-12-31
 
 ### Added

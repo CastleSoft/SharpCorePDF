@@ -231,9 +231,9 @@ of a 1,000-page statement the handler allocated 285 KB uncompressed and 512 KB w
 against 94,094 KB and 60,360 KB for the in-memory builder; see `docs/measurements.md` section 14.
 
 `LeaveOpen` defaults to `false`, so disposing the writer disposes the destination unless the caller sets
-it to `true`. The streaming writer writes fixed-position drawn pages and document information only: use
-`PdfDocumentBuilder` when a document needs imported pages, an XMP packet or bookmarks. The paginated report
-layer (Chapter 28) can render to this writer directly: `PdfReportLayout.RenderAsync(destination, options)`
+it to `true`. The streaming writer writes fixed-position drawn pages, link annotations, bookmarks,
+document information and an optional XMP packet; imported pages remain a `PdfDocumentBuilder` feature. The
+paginated report layer (Chapter 28) can render to this writer directly: `PdfReportLayout.RenderAsync(destination, options)`
 creates the writer, applies metadata and completes the document, while `RenderToWriterAsync(writer, options)`
 appends report pages and leaves `CompleteAsync` to the caller. `PdfReportStreamingOptions` wraps
 `PdfStreamingWriterOptions` and adds pass mode (`Auto`, `TwoPass`, `SinglePass`), `Metadata`, `MaxPlanBytes`,
@@ -241,6 +241,76 @@ appends report pages and leaves `CompleteAsync` to the caller. `PdfReportStreami
 emission by default, and single-pass refuses them before touching the destination. With a fixed
 `CreationDate` and `DocumentId`, a streamed document is reproducible byte for byte.
 
+### Links, outlines and XMP while streaming
+
+Report navigation and metadata are collected while the pages stream and resolved when the document
+completes, after every page object number and offset is known. A link may therefore point at a page that
+does not exist yet when the link is added, and a bookmark may name any page the document will have:
+
+```csharp
+var xmp = Encoding.UTF8.GetBytes(xmpPacket);
+
+await using var writer = PdfStreamingDocumentWriter.Create(destination, options);
+writer.WithMetadata(new PdfMetadata { Title = "Annual statement" })
+    .WithXmp(xmp)                                              // catalog /Metadata, byte for byte
+    .AddBookmark("Cover", new PdfDestination { PageNumber = 1 });
+
+for (var number = 1; number <= 1000; number++)
+{
+    var page = writer.BeginPage(PdfPageSize.Letter);
+    page.DrawText($"Statement page {number}", 40, 36, body, 10)
+        .AddLink(                                          // rectangle in the page's top-left coordinates
+            new PdfRectangle(40, 700, 220, 718),
+            $"https://example.com/statements/{number}")
+        .AddLink(
+            new PdfRectangle(240, 700, 400, 718),
+            new PdfDestination { PageNumber = 1, Area = new PdfRectangle(40, 760, 40, 760) });
+
+    writer.AddBookmark($"Page {number}", new PdfDestination { PageNumber = number }, level: 1);
+    await writer.CompletePageAsync();
+}
+
+await writer.CompleteAsync();
+```
+
+`PdfStreamingPage.AddLink(rectangle, uri)` and `AddLink(rectangle, destination)` add a Link annotation to
+the page. The rectangle is in the page's top-left coordinate system, like every drawing call; a
+destination is the same `PdfDestination` model the builder uses, with page numbers one-based and an
+`Area` in page space (origin at the lower left). An `Area` with a width and height becomes `/FitR`; a
+zero-size corner becomes `/XYZ` at its top-left; no area becomes `/Fit`. External URLs become URI actions.
+The destination is resolved at completion: a page number past the document's last page is refused there,
+which faults the writer and leaves partial output that must be discarded. `AddLink` is forward-only and
+the annotation dictionaries are allocated deterministically in page and add order, so a streamed report
+never retains a page canvas for its links. `PdfDestination.FileName` and `NamedDestination` are refused
+with `PdfUnsupportedFeatureException`, as they are for authored outlines.
+
+`WithOutline(bookmarks)` sets the tree exactly as `PdfDocumentBuilder.WithOutline` does, including
+hierarchical `Children`, `IsOpen`, URL bookmarks and destination `Area`s. `AddBookmark(title, destination,
+level, isOpen)` adds a heading by zero-based nesting level (zero is top level; a level may be at most one
+deeper than the previous bookmark), and `AddOutlineItem(item)` appends one top-level tree item; both allow
+a report renderer to collect headings while it draws each page. A closed branch states a negative `/Count`
+in the PDF exactly as the builder writes it; a leaf has no visible open/closed state. `WithOutline`
+replaces an outline previously stated or collected on the writer.
+
+`WithXmp(packet)` and `WithXmp(xmpMetadata)` mirror `PdfDocumentBuilder.WithXmp`: the packet is copied,
+must contain an `x:xmpmeta` or `rdf:RDF` element, and is written at completion uncompressed as the
+catalog's `/Metadata` stream. Document information still comes from `WithMetadata` and is written with the
+same information dictionary as the builder; neither method derives one from the other.
+
+`PdfStreamingWriterOptions` bounds the new features with safe defaults: `MaxLinks` (100,000 link
+annotations across all pages), `MaxOutlines` (10,000 bookmarks), `MaxOutlineDepth` (8 levels, matching
+`PdfOutline.MaximumDepth`) and `MaxXmpBytes` (16 MiB). A limit is checked when the link, bookmark or packet
+is added, so a report fails at the offending page rather than after writing the document. The
+`MaxPageContentBytes` and `MaxPages` limits and all cancellation, backpressure and partial-output rules
+above apply unchanged while completion writes the XMP, outline and annotation objects.
+
+When the shared report page surface from the report-planning work is wired to the streaming adapter, its
+adapter should forward link rectangles and outline headings to these writer-level methods:
+`PdfStreamingPage.AddLink` for the active page, `PdfStreamingDocumentWriter.AddBookmark` for a heading
+with its level, and `WithOutline`/`WithXmp` for the document-level tree and packet. The builder adapter can
+use its `WithOutline`/`WithXmp` and annotation editing path, so a report model keeps one navigation model
+across both backends without exposing streaming internals to layout code. Existing streamed documents that
+use none of these methods keep byte-identical output.
 ## An XMP packet, bookmarks and imported pages
 
 ```csharp
@@ -270,7 +340,8 @@ var document = PdfDocumentBuilder.Create()
 catalog's `/Metadata` stream exactly as it was given and uncompressed — a validator compares the bytes it
 reads with the ones a producer signed, and PDF/A-1 forbids compressing them. Bytes that contain neither
 an `x:xmpmeta` nor an `rdf:RDF` element are refused at the call rather than written as metadata. It is
-how a caller carries a profile or a schema the library does not build itself.
+how a caller carries a profile or a schema the library does not build itself. `PdfStreamingDocumentWriter`
+has the same two `WithXmp` overloads with the same validation and byte-for-byte storage.
 
 `WithOutline` writes the bookmark tree, nesting included. A destination is a one-based page number of
 *this* document, a URL, or nothing; `IsOpen` states whether a viewer shows the children. Because pages can
@@ -309,21 +380,24 @@ earlier ones.
 The authored page is written as PDF 1.7 with a classic cross-reference table, content streams left
 uncompressed by default or Flate-compressed when `ContentCompression` selects it, and Flate-compressed
 image and font streams. The authoring surface does not itself claim PDF/A or PDF/UA conformance; use
-`PdfAWriter` for an archival conversion. The streaming writer is limited to fixed-position drawn pages
-and document information: it does not write XMP, bookmarks or imported pages. `PdfReportLayout` (Chapter
-28) streams its paragraphs, tables and bands through this writer with `RenderAsync`/`RenderToWriterAsync`.
-
+`PdfAWriter` for an archival conversion. The streaming writer writes fixed-position drawn pages, links,
+bookmarks, document information and an optional XMP packet; it still does not import pages. A streamed
+document carrying links, an outline and a caller-supplied XMP packet converts to PDF/A with the same
+`PdfAWriter` path: the caller's packet is replaced by the profile packet, links and bookmarks survive the
+rewrite, and the result validates with veraPDF (see `docs/measurements.md` section 16). `PdfReportLayout` (Chapter 28) streams its paragraphs, tables and bands through this writer with `RenderAsync`/`RenderToWriterAsync`.
 ## The surface at a glance
 
 | Member | What it does |
 | --- | --- |
 | `PdfDocumentBuilder.Create(options?)` | Starts a document; the options control the date, the identifier, the producer and `ContentCompression` (`None` by default, or `Flate`). |
 | `PdfStreamingDocumentWriter.Create(destination, options?)` | Starts a forward-only bounded-memory document over a caller-owned stream; `BeginPage` / `CompletePageAsync` write each page once, `CompleteAsync` finishes and validates the file. |
-| `PdfStreamingPage` | The fixed-position drawing surface of one streamed page, with the same calls as `PdfPageCanvas` and a `ReadOnlySpan<char>` `DrawText` overload. |
-| `PdfStreamingWriterOptions` | Sets `Authoring`, `LeaveOpen`, `BufferSize`, `MaxPages` and `MaxPageContentBytes`. |
+| `PdfStreamingPage` | The fixed-position drawing surface of one streamed page, with the same calls as `PdfPageCanvas`, a `ReadOnlySpan<char>` `DrawText` overload and `AddLink` for forward-only link annotations. |
+| `PdfStreamingWriterOptions` | Sets `Authoring`, `LeaveOpen`, `BufferSize`, `MaxPages`, `MaxPageContentBytes`, `MaxLinks`, `MaxOutlines`, `MaxOutlineDepth` and `MaxXmpBytes`. |
+| `PdfStreamingPage.AddLink(...)` | Adds an external URL or internal page/coordinate link annotation on a streamed page; resolved at completion. |
+| `PdfStreamingDocumentWriter.WithOutline(...)` / `AddOutlineItem(...)` / `AddBookmark(...)` | Collects the bounded bookmark tree and streamed heading levels; written at completion. |
+| `PdfStreamingDocumentWriter.WithXmp(...)` | Writes an XMP packet at completion, with the same validation as the builder. |
 | `PdfReportLayout` (Chapter 28) | Flows paragraphs and simple fixed-column tables across pages through `PdfDocumentBuilder` (`Render`) or bounded-memory streaming (`RenderAsync` / `RenderToWriterAsync`), with repeating headers and page bands. |
-| `PdfReportStreamingOptions` | Wraps `PdfStreamingWriterOptions` and adds report pass mode, metadata, plan/work/resource quotas and a deadline. |
-| `WithMetadata(metadata)` | Sets title, author, subject, keywords, creator, dates and custom entries. |
+| `PdfReportStreamingOptions` | Wraps `PdfStreamingWriterOptions` and adds report pass mode, metadata, plan/work/resource quotas and a deadline. || `WithMetadata(metadata)` | Sets title, author, subject, keywords, creator, dates and custom entries. |
 | `WithXmp(packet)` / `WithXmp(xmpMetadata)` | Writes an XMP packet into the catalog exactly as given. |
 | `WithOutline(bookmarks)` | Writes the bookmark tree, with nesting, open state and page or URL destinations. |
 | `AddPage(size, draw?)` | Adds a page; `draw` receives a `PdfPageCanvas`, or `null` leaves the page blank. |

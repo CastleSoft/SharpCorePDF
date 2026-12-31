@@ -298,3 +298,18 @@ static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness.operator
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness.Symmetric(double horizontal, double vertical) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness.Uniform(double value) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness.Zero.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.AddBookmark(string! title, SharpCorePDF.Domain.ReadModels.PdfDestination? destination = null, int level = 0, bool isOpen = true) -> SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.AddOutlineItem(SharpCorePDF.Domain.ReadModels.PdfOutlineItem! item) -> SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.WithOutline(System.Collections.Generic.IReadOnlyList<SharpCorePDF.Domain.ReadModels.PdfOutlineItem!>! outline) -> SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.WithXmp(SharpCorePDF.Domain.ReadModels.PdfXmpMetadata! xmp) -> SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.WithXmp(System.ReadOnlyMemory<byte> packet) -> SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter!
+SharpCorePDF.Infrastructure.PdfStreamingPage.AddLink(SharpCorePDF.Domain.ValueObjects.PdfRectangle! rectangle, SharpCorePDF.Domain.ReadModels.PdfDestination! destination) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.AddLink(SharpCorePDF.Domain.ValueObjects.PdfRectangle! rectangle, string! uri) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxLinks.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxLinks.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxOutlineDepth.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxOutlineDepth.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxOutlines.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxOutlines.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxXmpBytes.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxXmpBytes.init -> void

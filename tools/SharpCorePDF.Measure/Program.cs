@@ -988,6 +988,33 @@ static async Task Authoring()
     await StreamingRow(
         "streaming, Flate",
         () => AuthoringScenarios.StatementStreamingAsync(StreamingOptions(PdfContentCompression.Flate), body));
+
+    const string NavigationPacket = """
+        <?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+         <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
+           <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Statement with report navigation</rdf:li></rdf:Alt></dc:title>
+          </rdf:Description>
+         </rdf:RDF>
+        </x:xmpmeta>
+        <?xpacket end="w"?>
+        """;
+
+    Console.WriteLine();
+    Console.WriteLine("forward-only streaming writer with links, outline and XMP: 1,000 pages, 1 link and 1 bookmark per page:");
+    await StreamingRow(
+        "streaming + navigation, uncompressed",
+        () => AuthoringScenarios.StatementStreamingWithReportFeaturesAsync(
+            StreamingOptions(PdfContentCompression.None),
+            body,
+            NavigationPacket));
+    await StreamingRow(
+        "streaming + navigation, Flate",
+        () => AuthoringScenarios.StatementStreamingWithReportFeaturesAsync(
+            StreamingOptions(PdfContentCompression.Flate),
+            body,
+            NavigationPacket));
 }
 
 /// <summary>Measures one streaming document shape and prints its median allocations, time and output size.</summary>

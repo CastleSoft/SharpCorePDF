@@ -101,6 +101,9 @@ jobs:
       - name: Text round trip
         run: python docs/tools/validate-text.py "$RUNNER_TEMP/corpus"
 
+      - name: Streaming report navigation
+        run: python docs/tools/validate-report-navigation.py "$RUNNER_TEMP/corpus"
+
       - name: Encryption matrix
         run: |
           set -euo pipefail

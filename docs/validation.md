@@ -28,6 +28,7 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 13 | Every committed JPEG 2000 fixture still decodes to the pixels committed beside it | OpenJPEG's own `opj_decompress`, or Pillow's OpenJPEG build when it is absent | `validate-jpx.py` | `validation.yml` |
 | 14 | Every committed JBIG2 fixture still decodes to the bitmap committed beside it | `jbig2dec` | `validate-jbig2.py` | `validation.yml` |
 | 15 | The three XLSX exports written with the SharpCorePDF font adapter (ClosedXML) and with the `DocumentFormat.OpenXml` prototype keep their contract | openpyxl | `validate-xlsx.py` | `validation.yml` |
+| 16 | The links, destinations, nested outline and XMP of a streamed report are read back as written | pikepdf (qpdf), pypdf in strict mode and MuPDF | `validate-report-navigation.py` | `validation.yml` |
 
 The report-flow corpus documents are checked by qpdf through `validate-pdf.py` and by all three extractors
 through `validate-text.py`: pypdf 7.4.2, pdfminer.six 20260107 and MuPDF 1.28.2 read back all 69 expected
@@ -37,6 +38,13 @@ byte-identical to `report-layout.pdf` (6,834 bytes each). A streamed 1,000-page 
 locally with qpdf (1,000 pages, 1,003 streams decoded, 0 failed) and read back with pypdf, pdfminer.six and
 PDFium/pypdfium2; MuPDF was not installed in that local validation venv, so PDFium stood in as the third
 reader for that check.
+
+The streamed report corpus document `report-streaming-navigation.pdf` (two pages with a URL link, an internal
+`/FitR` link, an internal `/Fit` link, a closed parent bookmark, an open child, a URL bookmark and an XMP
+packet) is read by all three extractors through `validate-text.py`, by qpdf through `validate-pdf.py`, by
+fontTools/OTS through `validate-fonts.py`, and by `validate-report-navigation.py` through pikepdf 10.19.0,
+pypdf 7.4.2 (`strict=True`) and MuPDF 1.28.2, which agree on every checkbox, destination, outline entry and
+XMP text on 2026-12-31. Its PDF/A-2b conversion written by `PdfAWriter` passes veraPDF 1.30.4.
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
@@ -79,7 +87,7 @@ a file is well formed, not that it carries what was written into it; the manifes
 | Documents | What the manifest states |
 | --- | --- |
 | `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf`, `report-streaming.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, and a three-page flow-layout table with a repeating header row, page bands and page numbers written through the builder and through the streaming report renderer |
-| `encrypted-<algorithm>-<permissions>.pdf` (eight) and `encrypted-aes-256-owner-only.pdf` | the algorithm, `V`, `R` and key length, both passwords, the permissions, and the text |
+| `report-streaming-navigation.pdf` | the lines of both pages, every link's page and URL or target page and `/FitR` area, the nested outline with its open/closed state, and the XMP text, under the `navigation` manifest key || `encrypted-<algorithm>-<permissions>.pdf` (eight) and `encrypted-aes-256-owner-only.pdf` | the algorithm, `V`, `R` and key length, both passwords, the permissions, and the text |
 | `incremental.pdf` over `incremental-source.pdf` | three revisions, the rotations each one gives the pages, and the source's identifier |
 | `signed.pdf`, `signed-twice.pdf`, `signed-then-edited.pdf`, `signer.pem` | each signature field and the coverage pyHanko must report for it |
 
@@ -94,6 +102,7 @@ dotnet run --project .\examples\SharpCorePDF.Examples -c Release
 dotnet run --project .\tools\SharpCorePDF.Validation -c Release -- corpus $env:TEMP\corpus
 
 python docs/tools/validate-text.py $env:TEMP\corpus
+python docs/tools/validate-report-navigation.py $env:TEMP\corpus
 python docs/tools/validate-encryption.py $env:TEMP\corpus
 python docs/tools/validate-incremental.py $env:TEMP\corpus
 python docs/tools/validate-signatures.py --manifest $env:TEMP\corpus\manifest.json

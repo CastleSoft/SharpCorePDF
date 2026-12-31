@@ -178,7 +178,7 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   measures with the face's own data and hands `DrawTextLayout` the lines to draw. `PdfAuthoringOptions.ContentCompression`
   can Flate-compress the authored page content streams (the default stays `None`, byte-identical to earlier
   output), and `PdfStreamingDocumentWriter` writes very large fixed-position reports forward-only with a
-  bounded buffer and writes each page once. Chapter 15 covers the
+  bounded buffer and writes each page once, with links, outlines and XMP metadata resolved at completion. Chapter 15 covers the
   shape surface — paths, fill and stroke, dashes, clipping, transforms, the saved graphics state and the
   opacity and blend mode a page selects with `SetAlpha` — and Chapter 16 covers measuring and wrapping.
   For a report that flows across pages, the optional `PdfReportLayout` layer in

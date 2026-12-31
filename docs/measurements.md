@@ -981,3 +981,56 @@ in `PdfReportStreamingTests.Thousand_and_two_thousand_page_statements_stream_wit
 * **SharpCorePDF** reads the 1,000-page stream back through `PdfInspectorService` and the content reader in
   `PdfReportStreamingTests.Thousand_page_streamed_statement_reads_back_with_page_numbers`, including pages
   1, 500 and 1,000 and their page numbers.
+## 17. Streaming links, outlines and XMP (2026-12-31)
+
+Issue #65 adds forward-only link annotations, a bounded outline and an optional XMP packet to
+`PdfStreamingDocumentWriter`. Existing output without the new features is byte-identical to the in-memory
+builder and to the 1.13.0 writer (the regression test builds both and compares the bytes, uncompressed and
+with Flate); the rows below measure only the cost of the new navigation state.
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), Release,
+with the same harness and workload as section 14 (`1,000` US Letter pages, 42 text lines per page, fixed
+identity, `CountingStream` destination, one warm-up and median of five measured rounds):
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author
+```
+
+The navigation rows stream the same 1,000-page statement and add, on every page, one external URL link
+annotation and one top-level outline bookmark, plus one XMP packet for the document.
+
+| Workload (1,000-page statement) | Compression | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Streaming writer baseline | `None` | **303 KB** | 90.70 ms | 11,029,008 B | 5.29 MB |
+| Streaming writer baseline | `Flate` | **521 KB** | 201.09 ms | 715,315 B | 5.29 MB |
+| Streaming writer + link/outline/XMP | `None` | **5,153 KB** | 94.58 ms | 11,422,113 B | 5.91 MB |
+| Streaming writer + link/outline/XMP | `Flate` | **5,381 KB** | 206.78 ms | 1,108,421 B | 5.91 MB |
+
+The baseline columns vary by about 5-10% between runs (section 14 recorded 285/512 KB; this run recorded
+303/521 KB on the same machine). The navigation overhead is bounded by the new options rather than by page
+content: 1,000 link records and 1,000 bookmark records are retained until completion, adding about 0.62 MB
+live heap, and the completion pass allocates the annotation and outline dictionaries in page and add order
+before writing them. The 393,105 B uncompressed / 393,106 B Flate output increase is one link annotation
+array and object per page, one outline entry per page, and the uncompressed XMP stream. `MaxLinks` (100,000),
+`MaxOutlines` (10,000), `MaxOutlineDepth` (8) and `MaxXmpBytes` (16 MiB) cap the retained state; a report
+that does not call the new methods takes the baseline path unchanged.
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems for the corpus document
+  `report-streaming-navigation.pdf` (2 pages, 23 objects, 6 streams decoded, 0 failed), and the same
+  document's PDF/A-2b conversion converts cleanly.
+* **pypdf 7.4.2 (`strict=True`)**, **pdfminer.six 20260107** and **MuPDF 1.28.2** (`validate-text.py` read
+  all four expected lines), and **`validate-report-navigation.py`** confirms through pikepdf, pypdf strict
+  and MuPDF that the two pages carry three links with the expected URI, target pages and `/FitR` area, the
+  nested outline with its closed parent and open child, and the XMP title. fontTools 4.69.1 / OTS 9.2.0
+  (`validate-fonts.py`) read the embedded subset cleanly.
+* **veraPDF 1.30.4** (portable Zulu JDK 17.0.21.1.1): `report-streaming-navigation.pdf` converts with
+  `PdfAWriter` to PDF/A-2b (no unsatisfied requirements), the conversion keeps the two links and the
+  bookmark, and veraPDF reports **PASS** for profile 2b. The caller's XMP packet is replaced by the PDF/A
+  profile packet, as with `PdfDocumentBuilder` output; the streamed packet itself is not compressed.
+* **Tests**: `PdfStreamingDocumentWriterTests` covers link rectangles and Fit/FitR/XYZ destinations,
+  incremental and tree outlines, XMP byte equality and builder parity, deterministic output with and without
+  Flate, every count/depth/limit refusal, invalid destinations and pages, cancellation and mid-write failure
+  during completion objects, bounded backpressure writes, `LeaveOpen`, and PDF/A-2b conversion. Existing
+  streaming tests continue to prove byte-identical output without the new features.

@@ -27,7 +27,7 @@ internal static class PdfOutlineWriter
     /// <exception cref="ArgumentOutOfRangeException">A bookmark names a page the document does not have.</exception>
     /// <exception cref="PdfUnsupportedFeatureException">A bookmark names a destination an authored document cannot write.</exception>
     public static int Write(
-        PdfWriter writer,
+        IPdfObjectSink writer,
         IReadOnlyList<PdfOutlineItem> bookmarks,
         IReadOnlyList<int> pageNumbers,
         IncrementalHash? hash = null)
@@ -56,12 +56,40 @@ internal static class PdfOutlineWriter
         return rootNumber;
     }
 
+    /// <summary>Checks that every destination of a tree can be written for the pages a document has.</summary>
+    /// <param name="bookmarks">The top level bookmarks, in document order.</param>
+    /// <param name="pageNumbers">The object number of each page of the document, in order.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A bookmark names a page the document does not have.</exception>
+    /// <exception cref="PdfUnsupportedFeatureException">A bookmark names a destination an authored document cannot write.</exception>
+    internal static void ValidateDestinations(
+        IReadOnlyList<PdfOutlineItem> bookmarks,
+        IReadOnlyList<int> pageNumbers)
+    {
+        ArgumentNullException.ThrowIfNull(bookmarks);
+        ArgumentNullException.ThrowIfNull(pageNumbers);
+
+        foreach (var bookmark in bookmarks)
+        {
+            if (bookmark is null)
+            {
+                continue;
+            }
+
+            _ = ReadDestination(bookmark, pageNumbers);
+
+            if (bookmark.Children is { Count: > 0 } children)
+            {
+                ValidateDestinations(children, pageNumbers);
+            }
+        }
+    }
+
     /// <summary>Reserves an object for every bookmark of a subtree, so siblings and parents can name each other.</summary>
     /// <param name="writer">The writer of the document.</param>
     /// <param name="item">The bookmark.</param>
     /// <param name="parentNumber">The object number of the bookmark above it.</param>
     /// <returns>The entry that holds the reserved numbers.</returns>
-    private static OutlineEntry Build(PdfWriter writer, PdfOutlineItem item, int parentNumber)
+    private static OutlineEntry Build(IPdfObjectSink writer, PdfOutlineItem item, int parentNumber)
     {
         var entry = new OutlineEntry(writer.AllocateObject(), item, parentNumber);
 
@@ -81,7 +109,7 @@ internal static class PdfOutlineWriter
     /// <param name="pageNumbers">The object number of each page of the document, in order.</param>
     /// <param name="hash">The digest of the document, or <see langword="null"/> when no digest is kept.</param>
     private static void WriteEntry(
-        PdfWriter writer,
+        IPdfObjectSink writer,
         OutlineEntry entry,
         List<OutlineEntry> siblings,
         int index,
