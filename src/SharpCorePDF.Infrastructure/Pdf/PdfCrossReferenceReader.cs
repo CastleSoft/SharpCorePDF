@@ -11,7 +11,11 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// </remarks>
 internal sealed partial class PdfCrossReferenceReader
 {
-    private readonly byte[] data;
+    /// <summary>The detail prefix that tells the opener a seek-based read needs the full-read fallback.</summary>
+    internal const string SeekRecoveryRequiredDetail =
+        "the cross-reference table is damaged or missing, and rebuilding it needs a whole-document scan that the seek-based read path does not perform.";
+
+    private readonly PdfDocumentBuffer data;
     private readonly string sourceName;
     private readonly PdfEngineOptions options;
     private readonly List<PdfWarning> warnings;
@@ -23,6 +27,16 @@ internal sealed partial class PdfCrossReferenceReader
     /// <param name="options">The engine options.</param>
     /// <param name="warnings">The list that receives non-fatal remarks.</param>
     public PdfCrossReferenceReader(byte[] data, string sourceName, PdfEngineOptions options, List<PdfWarning> warnings)
+        : this(new PdfDocumentBuffer(data), sourceName, options, warnings)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PdfCrossReferenceReader"/> class over a document buffer.</summary>
+    /// <param name="data">The document buffer.</param>
+    /// <param name="sourceName">The name of the source, used in diagnostics.</param>
+    /// <param name="options">The engine options.</param>
+    /// <param name="warnings">The list that receives non-fatal remarks.</param>
+    public PdfCrossReferenceReader(PdfDocumentBuffer data, string sourceName, PdfEngineOptions options, List<PdfWarning> warnings)
     {
         this.data = data ?? throw new ArgumentNullException(nameof(data));
         this.sourceName = sourceName;
@@ -76,6 +90,13 @@ internal sealed partial class PdfCrossReferenceReader
             || !table.Trailer.ContainsKey("Root")
             || (options.ReconstructCrossReferenceOnFailure && !OffsetsLandOnObjects()))
         {
+            if (data.IsSeekBased)
+            {
+                throw new SharpCorePDF.Domain.Exceptions.PdfSourceFormatException(
+                    sourceName,
+                    SeekRecoveryRequiredDetail + " The full-read fallback reads the document when MaxSourceBytes allows it.");
+            }
+
             Reconstruct();
         }
 
@@ -141,13 +162,20 @@ internal sealed partial class PdfCrossReferenceReader
 
     private long? FindStartXref()
     {
-        var searchStart = Math.Max(0, data.Length - 4096);
-        var index = data.AsSpan(searchStart).LastIndexOf("startxref"u8);
+        var tailLength = Math.Min(data.Length, 4096);
+        var tailStart = data.Length - tailLength;
+        var index = data.LastIndexOf("startxref"u8, tailStart, tailLength);
 
-        if (index < 0)
+        if (index < 0 && data.IsSeekBased)
         {
-            searchStart = 0;
-            index = data.AsSpan().LastIndexOf("startxref"u8);
+            // A seek-based read never scans an unbounded distance for the pointer: a valid file keeps it
+            // at the end, and a damaged one falls back to the full-read path instead of reading the file.
+            var windowLength = Math.Min(data.Length, 1024 * 1024);
+            index = data.LastIndexOf("startxref"u8, data.Length - windowLength, windowLength);
+        }
+        else if (index < 0)
+        {
+            index = data.LastIndexOf("startxref"u8, 0, data.Length);
         }
 
         if (index < 0)
@@ -155,14 +183,14 @@ internal sealed partial class PdfCrossReferenceReader
             return null;
         }
 
-        var lexer = new PdfLexer(data, searchStart + index + 9);
+        var lexer = PdfLexer.FromBuffer(data, index + 9);
 
         return lexer.TryReadInteger(out var offset) ? offset : null;
     }
 
     private (long? Previous, long? Hybrid, HashSet<long>? Freed) TryReadSection(long offset, bool isNewest, HashSet<long>? freedByTable)
     {
-        var probe = new PdfLexer(data, (int)offset);
+        var probe = PdfLexer.FromBuffer(data, (int)offset);
 
         if (probe.TryReadKeyword("xref"))
         {

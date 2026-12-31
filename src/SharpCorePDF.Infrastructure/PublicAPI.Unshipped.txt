@@ -1,1 +1,10 @@
 #nullable enable
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxSeekReadBytes.get -> long
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxSeekReadBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekCacheBytes.get -> int
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekCacheBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekReadTimeout.get -> System.TimeSpan
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekReadTimeout.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseSeekBasedRead.get -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseSeekBasedRead.init -> void
+SharpCorePDF.Infrastructure.PdfDocumentReader.PrefersSeekBasedRead.get -> bool

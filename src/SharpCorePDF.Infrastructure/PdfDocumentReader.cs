@@ -35,12 +35,24 @@ public sealed class PdfDocumentReader : IPdfDocumentReader, IPdfDocumentBytesRea
     public PdfEngineOptions Options => options;
 
     /// <inheritdoc />
+    public bool PrefersSeekBasedRead => options.UseSeekBasedRead;
+
+    /// <inheritdoc />
     public async Task<PdfDocumentInfo> ReadAsync(
         string sourceName,
         Stream content,
         string? password = null,
-        CancellationToken cancellationToken = default) =>
-        (await ReadWithBytesAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false)).Info;
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        ArgumentNullException.ThrowIfNull(content);
+
+        var reader = await PdfDocumentOpener
+            .OpenAsync(sourceName, content, options, password, cancellationToken)
+            .ConfigureAwait(false);
+
+        return PdfDocumentInspection.Describe(reader, reader.LengthBytes);
+    }
 
     /// <inheritdoc />
     /// <remarks>

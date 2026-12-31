@@ -11,7 +11,8 @@ internal sealed partial class PdfFileReader
     private PdfVersion ReadVersion()
     {
         var limit = Math.Min(data.Length, 1024);
-        var index = data.AsSpan(0, limit).IndexOf("%PDF-"u8);
+        var header = data.GetSpan(0, limit);
+        var index = header.IndexOf("%PDF-"u8);
 
         if (index < 0)
         {
@@ -21,12 +22,12 @@ internal sealed partial class PdfFileReader
         var start = index + 5;
         var end = start;
 
-        while (end < limit && (data[end] == (byte)'.' || (data[end] >= (byte)'0' && data[end] <= (byte)'9')))
+        while (end < limit && (header[end] == (byte)'.' || (header[end] >= (byte)'0' && header[end] <= (byte)'9')))
         {
             end++;
         }
 
-        return PdfVersion.TryParse(Encoding.Latin1.GetString(data, start, end - start), out var version)
+        return PdfVersion.TryParse(Encoding.Latin1.GetString(header[start..end]), out var version)
             ? version
             : PdfVersion.Unknown;
     }

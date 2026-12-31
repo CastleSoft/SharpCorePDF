@@ -79,9 +79,20 @@ if (args.Contains("--editor"))
 // the bytes it was handed — and are the baseline `docs/adr/0004-buffer-model.md` is decided on:
 //
 //   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --large
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --lazy
 if (args.Contains("--large"))
 {
     await LargeDocuments();
+    return;
+}
+
+// The seek-based lazy rows answer the question that opened ADR-007: what does a document larger than the
+// default MaxSourceBytes cost when it is read through positioned reads instead of being materialised?
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --lazy
+if (args.Contains("--lazy"))
+{
+    await LazyDocuments();
     return;
 }
 
@@ -242,7 +253,7 @@ static string? JsonTarget(string[] arguments)
         return null;
     }
 
-    if (arguments.Any(argument => argument is "--content" or "--author" or "--creator" or "--editor" or "--large" or "--single"))
+    if (arguments.Any(argument => argument is "--content" or "--author" or "--creator" or "--editor" or "--large" or "--lazy" or "--single"))
     {
         throw new ArgumentException("--json summarizes the default merge table; run it without a mode flag.");
     }
@@ -520,21 +531,85 @@ static async Task LargeDocuments()
     var reader = new PdfContentReaderService(new PdfPageContentReader());
     var merger = new PdfMergerService(new PdfDocumentReader(), new PdfMergeEngine());
     var editor = new PdfDocumentEditorService(new PdfDocumentReader(), new PdfEditEngine());
+    var lazy = PdfEngineOptions.Default with { UseSeekBasedRead = true };
+    var lazyInspector = new PdfInspectorService(new PdfDocumentReader(lazy));
+    var lazyReader = new PdfContentReaderService(new PdfPageContentReader(lazy));
+    var lazyMerger = new PdfMergerService(new PdfDocumentReader(lazy), new PdfMergeEngine(lazy));
+    var lazyEditor = new PdfDocumentEditorService(new PdfDocumentReader(lazy), new PdfEditEngine(lazy));
 
     // One warm-up on the same document, so JIT and the first page tree are not part of the first row.
     await inspector.InspectAsync(new PdfFileSource(path));
+    await lazyInspector.InspectAsync(new PdfFileSource(path));
 
     await LargeRow("bytes read from disk, no parsing", size, () => ReadBytes(path));
     await LargeRow(
         "open + inspect",
         size,
         async () => (await inspector.InspectAsync(new PdfFileSource(path))).PageCount);
+    await LargeRow(
+        "seek-based open + inspect",
+        size,
+        async () => (await lazyInspector.InspectAsync(new PdfFileSource(path))).PageCount);
     await LargeRow("merge 10 of its pages", size, () => MergeTen(merger, path));
+    await LargeRow("seek-based merge 10 of its pages", size, () => MergeTen(lazyMerger, path));
     await LargeRow("edit one page of it", size, () => EditOne(editor, path));
+    await LargeRow("seek-based edit one page", size, () => EditOne(lazyEditor, path));
     await LargeRow(
         "text of page 1",
         size,
         async () => (await reader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(1, 1))).Count);
+    await LargeRow(
+        "seek-based text of page 1",
+        size,
+        async () => (await lazyReader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(1, 1))).Count);
+
+    Console.WriteLine(
+        $"{"",46}   live after GC {ManagedHeapBytes() / 1024.0 / 1024.0,5:N1} MB, "
+        + $"process peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0,6:N1} MB");
+}
+
+/// <summary>Measures the seek-based path on a 600 MiB padded fixture, past the default MaxSourceBytes.</summary>
+/// <returns>A task that completes when the rows are printed.</returns>
+static async Task LazyDocuments()
+{
+    const int Megabytes = 600;
+    var assets = Path.Combine(RepositoryRoot(), "tests", "SharpCorePDF.Tests", "Assets");
+    var scratch = Path.Combine(Path.GetTempPath(), "scpdf-assets");
+    Directory.CreateDirectory(scratch);
+
+    var path = Pad(
+        Path.Combine(assets, "SafeWebCore.pdf"),
+        Path.Combine(scratch, $"large-{Megabytes}mb.pdf"),
+        Megabytes * 1024 * 1024);
+    var size = new FileInfo(path).Length;
+    var options = PdfEngineOptions.Default with { UseSeekBasedRead = true };
+    var inspector = new PdfInspectorService(new PdfDocumentReader(options));
+    var reader = new PdfContentReaderService(new PdfPageContentReader(options));
+
+    Console.WriteLine(
+        $"environment: {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSArchitecture}, "
+        + $"{Environment.ProcessorCount} logical cores, server GC {GCSettings.IsServerGC}");
+    Console.WriteLine(
+        $"large document: {size / 1024.0 / 1024.0:N1} MB of padded fixture ({Path.GetFileName(path)}), "
+        + $"{PdfEngineOptions.Default.MaxSourceBytes / 1024.0 / 1024.0:N0} MiB default MaxSourceBytes, "
+        + $"seek cache {options.SeekCacheBytes / 1024.0 / 1024.0:N0} MiB");
+    Console.WriteLine();
+
+    // One warm-up on the same document, so JIT and the first page tree are not part of the first row.
+    await inspector.InspectAsync(new PdfFileSource(path));
+
+    await LargeRow(
+        "seek-based open + inspect",
+        size,
+        async () => (await inspector.InspectAsync(new PdfFileSource(path))).PageCount);
+    await LargeRow(
+        "seek-based text of page 1",
+        size,
+        async () => (await reader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(1, 1))).Count);
+    await LargeRow(
+        "seek-based text of last page",
+        size,
+        async () => (await reader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(6, 6))).Count);
 
     Console.WriteLine(
         $"{"",46}   live after GC {ManagedHeapBytes() / 1024.0 / 1024.0,5:N1} MB, "

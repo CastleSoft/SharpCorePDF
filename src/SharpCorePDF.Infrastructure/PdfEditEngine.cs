@@ -90,11 +90,11 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
         }
 
         var started = Stopwatch.GetTimestamp();
-        var bytes = await PdfByteReader
-            .ReadAllAsync(content, options.MaxSourceBytes, sourceName, cancellationToken)
+        var profile = plan.Output.PdfAProfile;
+        var allowSeekBasedRead = !plan.Output.UseIncrementalUpdate && profile is null;
+        var reader = await PdfDocumentOpener
+            .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead)
             .ConfigureAwait(false);
-
-        var reader = new PdfFileReader(bytes, sourceName, options, password);
 
         if (reader.IsEncrypted && reader.Security is null)
         {
@@ -116,7 +116,6 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
         }
 
         var warnings = new List<PdfWarning>(reader.Warnings);
-        var profile = plan.Output.PdfAProfile;
 
         // A rewrite of a signed document leaves the signature behind: it names a byte range that no
         // longer exists in the result. Saying so is part of the outcome, because the caller may be

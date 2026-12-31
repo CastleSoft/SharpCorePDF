@@ -150,8 +150,29 @@ public static class SharpCorePDFServiceCollectionExtensions // NOSONAR S101: the
                 section,
                 nameof(PdfEngineOptions.MaxInlineContentBytes),
                 defaults.MaxInlineContentBytes),
+            UseSeekBasedRead = ReadBoolean(
+                section,
+                nameof(PdfEngineOptions.UseSeekBasedRead),
+                defaults.UseSeekBasedRead),
+            SeekCacheBytes = ReadInt32(
+                section,
+                nameof(PdfEngineOptions.SeekCacheBytes),
+                defaults.SeekCacheBytes),
+            MaxSeekReadBytes = ReadInt64(
+                section,
+                nameof(PdfEngineOptions.MaxSeekReadBytes),
+                defaults.MaxSeekReadBytes),
+            SeekReadTimeout = ReadTimeSpan(
+                section,
+                nameof(PdfEngineOptions.SeekReadTimeout),
+                defaults.SeekReadTimeout),
         };
     }
+
+    private static TimeSpan ReadTimeSpan(IConfiguration section, string key, TimeSpan fallback) =>
+        TimeSpan.TryParse(section[key], System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : fallback;
 
     private static long ReadInt64(IConfiguration section, string key, long fallback) =>
         long.TryParse(

@@ -25,6 +25,10 @@ public sealed class PdfEngineOptionsTests
         Assert.True(options.ReconstructCrossReferenceOnFailure);
         Assert.False(options.VerifyOutput);
         Assert.True(options.WriteBinaryMarker);
+        Assert.False(options.UseSeekBasedRead);
+        Assert.Equal(4 * 1024 * 1024, options.SeekCacheBytes);
+        Assert.Equal(1024L * 1024 * 1024, options.MaxSeekReadBytes);
+        Assert.Equal(TimeSpan.FromMinutes(10), options.SeekReadTimeout);
         Assert.Empty(options.Validate());
     }
 
@@ -57,5 +61,22 @@ public sealed class PdfEngineOptionsTests
         Assert.Empty((PdfEngineOptions.Default with { MaxDecodedStreamBytes = Array.MaxLength }).Validate());
         Assert.Empty((PdfEngineOptions.Default with { MaxNestingDepth = 1024 }).Validate());
         Assert.Empty((PdfEngineOptions.Default with { MaxPagesPerSource = 1 }).Validate());
+
+        Assert.Contains(
+            (PdfEngineOptions.Default with { SeekCacheBytes = 65_535 }).Validate(),
+            error => error.Contains("SeekCacheBytes", StringComparison.Ordinal));
+        Assert.Contains(
+            (PdfEngineOptions.Default with { SeekCacheBytes = (256 * 1024 * 1024) + 1 }).Validate(),
+            error => error.Contains("SeekCacheBytes", StringComparison.Ordinal));
+        Assert.Contains(
+            (PdfEngineOptions.Default with { MaxSeekReadBytes = 1023 }).Validate(),
+            error => error.Contains("MaxSeekReadBytes", StringComparison.Ordinal));
+        Assert.Contains(
+            (PdfEngineOptions.Default with { SeekReadTimeout = TimeSpan.Zero }).Validate(),
+            error => error.Contains("SeekReadTimeout", StringComparison.Ordinal));
+
+        Assert.Empty((PdfEngineOptions.Default with { SeekCacheBytes = 64 * 1024 }).Validate());
+        Assert.Empty((PdfEngineOptions.Default with { MaxSeekReadBytes = 1024 }).Validate());
+        Assert.Empty((PdfEngineOptions.Default with { SeekReadTimeout = TimeSpan.FromMilliseconds(1) }).Validate());
     }
 }

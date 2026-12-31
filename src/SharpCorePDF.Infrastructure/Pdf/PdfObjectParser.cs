@@ -32,8 +32,24 @@ internal sealed partial class PdfObjectParser
         int position = 0,
         Func<long, long?>? indirectLengthResolver = null,
         int maxDepth = 64)
+        : this(new PdfDocumentBuffer(data), sourceName, position, indirectLengthResolver, maxDepth)
     {
-        lexer = new PdfLexer(data, position);
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PdfObjectParser"/> class over a document buffer.</summary>
+    /// <param name="buffer">The bytes of the document, contiguous or read through positioned reads.</param>
+    /// <param name="sourceName">The name of the source, used in diagnostics.</param>
+    /// <param name="position">The offset to start parsing at.</param>
+    /// <param name="indirectLengthResolver">Resolves a <c>/Length</c> that is an indirect reference.</param>
+    /// <param name="maxDepth">The maximum nesting depth of containers.</param>
+    public PdfObjectParser(
+        PdfDocumentBuffer buffer,
+        string sourceName,
+        int position = 0,
+        Func<long, long?>? indirectLengthResolver = null,
+        int maxDepth = 64)
+    {
+        lexer = PdfLexer.FromBuffer(buffer, position);
         this.indirectLengthResolver = indirectLengthResolver;
         this.maxDepth = maxDepth;
         SourceName = sourceName;
@@ -147,7 +163,7 @@ internal sealed partial class PdfObjectParser
     /// </remarks>
     private byte[]? OriginalReal(PdfToken token)
     {
-        var text = lexer.Data.AsSpan(token.Start, token.End - token.Start);
+        var text = lexer.GetSpan(token.Start, token.End - token.Start);
         var body = text.Length > 0 && text[0] is (byte)'+' or (byte)'-' ? text[1..] : text;
         var periods = 0;
         var digits = 0;

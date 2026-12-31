@@ -12,7 +12,7 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// </remarks>
 internal sealed partial class PdfFileReader
 {
-    private readonly byte[] data;
+    private readonly PdfDocumentBuffer data;
     private readonly PdfEngineOptions options;
     private readonly List<PdfWarning> warnings = [];
     private readonly Dictionary<long, PdfObject?> resolved = [];
@@ -41,6 +41,22 @@ internal sealed partial class PdfFileReader
         string sourceName,
         PdfEngineOptions options,
         string? password = null)
+        : this(new PdfDocumentBuffer(data), sourceName, options, password)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PdfFileReader"/> class over a document buffer.</summary>
+    /// <param name="data">The document buffer, contiguous or read through positioned reads.</param>
+    /// <param name="sourceName">The name of the source, used in diagnostics.</param>
+    /// <param name="options">The engine options.</param>
+    /// <param name="password">The user or owner password, when the caller knows one.</param>
+    /// <exception cref="SharpCorePDF.Domain.Exceptions.PdfSourceFormatException">The buffer is not a readable PDF document.</exception>
+    /// <exception cref="SharpCorePDF.Domain.Exceptions.PdfUnsupportedFeatureException">The seek-based path met an encrypted document.</exception>
+    public PdfFileReader(
+        PdfDocumentBuffer data,
+        string sourceName,
+        PdfEngineOptions options,
+        string? password = null)
     {
         this.data = data ?? throw new ArgumentNullException(nameof(data));
         this.options = options ?? throw new ArgumentNullException(nameof(options));
@@ -54,8 +70,16 @@ internal sealed partial class PdfFileReader
     /// <summary>Gets the name of the source.</summary>
     public string SourceName { get; }
 
-    /// <summary>Gets the raw bytes of the document.</summary>
-    public byte[] Data => data;
+    /// <summary>Gets the raw bytes of the document when it is held as one contiguous array.</summary>
+    /// <exception cref="NotSupportedException">The document is read through the seek-based buffer.</exception>
+    public byte[] Data => data.OwnedArray
+        ?? throw new NotSupportedException("The seek-based reader does not hold one contiguous byte array.");
+
+    /// <summary>Gets a value indicating whether the document is read through positioned reads.</summary>
+    internal bool IsSeekBased => data.IsSeekBased;
+
+    /// <summary>Gets the number of bytes the document occupies.</summary>
+    internal long LengthBytes => data.Length;
 
     /// <summary>Gets the version from the file header.</summary>
     public PdfVersion Version { get; }

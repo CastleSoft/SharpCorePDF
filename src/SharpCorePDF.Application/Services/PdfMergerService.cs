@@ -73,8 +73,9 @@ public sealed class PdfMergerService : IPdfMerger
                 // and the engine reads it out of that array; otherwise the stream is rewound and read again.
                 var engineContent = content;
                 PdfDocumentInfo info;
+                var useSeekBasedPath = content.CanSeek && reader.PrefersSeekBasedRead;
 
-                if (bytesReader is not null)
+                if (bytesReader is not null && !useSeekBasedPath)
                 {
                     var read = await bytesReader
                         .ReadWithBytesAsync(source.DisplayName, content, source.Password, cancellationToken)
