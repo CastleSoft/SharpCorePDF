@@ -23,7 +23,7 @@ internal static class PdfReportStreamingRenderer
         ArgumentNullException.ThrowIfNull(layoutOptions);
         ArgumentNullException.ThrowIfNull(destination);
 
-        var effective = ValidateRequest(elements, layoutOptions, options);
+        var effective = ValidateRequest(layoutOptions, options);
         cancellationToken.ThrowIfCancellationRequested();
 
         var writer = PdfStreamingDocumentWriter.Create(destination, effective.WriterOptions);
@@ -63,7 +63,7 @@ internal static class PdfReportStreamingRenderer
         ArgumentNullException.ThrowIfNull(layoutOptions);
         ArgumentNullException.ThrowIfNull(writer);
 
-        var effective = ValidateRequest(elements, layoutOptions, options);
+        var effective = ValidateRequest(layoutOptions, options);
         cancellationToken.ThrowIfCancellationRequested();
         using var guard = new PdfReportRenderGuard(effective.Deadline, cancellationToken);
 
@@ -78,7 +78,6 @@ internal static class PdfReportStreamingRenderer
     }
 
     private static PdfReportStreamingOptions ValidateRequest(
-        IReadOnlyList<IPdfReportElement> elements,
         PdfReportLayoutOptions layoutOptions,
         PdfReportStreamingOptions? options)
     {
@@ -97,7 +96,6 @@ internal static class PdfReportStreamingRenderer
                 "Single-pass report streaming cannot render a report whose header or footer band depends on the total page count (a {pages} placeholder or a custom band callback). Use PdfReportStreamingMode.TwoPass or PdfReportStreamingMode.Auto, or remove the total-dependent band.");
         }
 
-        _ = elements;
         return effective;
     }
 

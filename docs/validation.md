@@ -29,14 +29,16 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 14 | Every committed JBIG2 fixture still decodes to the bitmap committed beside it | `jbig2dec` | `validate-jbig2.py` | `validation.yml` |
 | 15 | The three XLSX exports written with the SharpCorePDF font adapter (ClosedXML) and with the `DocumentFormat.OpenXml` prototype keep their contract | openpyxl | `validate-xlsx.py` | `validation.yml` |
 
-The report-flow corpus documents are checked by qpdf through `validate-pdf.py` and by all three extractors
-through `validate-text.py`: pypdf 7.4.2, pdfminer.six 20260107 and MuPDF 1.28.2 read back all 69 expected
-lines across their three pages on 2026-12-31, including the repeated table header and the `Page n of 3` footer.
+The report-flow corpus documents are checked by qpdf through `validate-pdf.py` and by the text extractors
+through `validate-text.py`. `report-layout.pdf` and `report-streaming.pdf` each carry 69 expected lines
+across three pages, including the repeated table header and the `Page n of 3` footer. On 2026-12-31 pypdf
+7.4.2 and pdfminer.six 20260107 read every expected line from both documents, and qpdf reported no problems;
 `report-streaming.pdf` is written by `PdfReportLayout.RenderAsync` through the streaming writer and is
 byte-identical to `report-layout.pdf` (6,834 bytes each). A streamed 1,000-page statement was also checked
 locally with qpdf (1,000 pages, 1,003 streams decoded, 0 failed) and read back with pypdf, pdfminer.six and
-PDFium/pypdfium2; MuPDF was not installed in that local validation venv, so PDFium stood in as the third
-reader for that check.
+PDFium/pypdfium2 (pages 1, 500 and 1,000). MuPDF (`pymupdf`) was not installed in that local validation venv
+and the pinned wheel could not be installed offline, so PDFium stood in as the third independent reader for
+the streaming checks; the MuPDF line of `validate-text.py` remains part of the CI validation run.
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
