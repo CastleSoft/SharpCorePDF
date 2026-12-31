@@ -69,7 +69,7 @@ a file is well formed, not that it carries what was written into it; the manifes
 
 | Documents | What the manifest states |
 | --- | --- |
-| `text-standard.pdf`, `text-embedded.pdf`, `text-merged.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, and both after a merge |
+| `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, and both after a merge |
 | `encrypted-<algorithm>-<permissions>.pdf` (eight) and `encrypted-aes-256-owner-only.pdf` | the algorithm, `V`, `R` and key length, both passwords, the permissions, and the text |
 | `incremental.pdf` over `incremental-source.pdf` | three revisions, the rotations each one gives the pages, and the source's identifier |
 | `signed.pdf`, `signed-twice.pdf`, `signed-then-edited.pdf`, `signer.pem` | each signature field and the coverage pyHanko must report for it |

@@ -166,6 +166,10 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
       .AddFile(@"C:\reports\statement.pdf");
   ```
 
+  `PdfAuthoringOptions.ContentCompression` can Flate-compress the authored page content streams (the
+  default stays `None`, byte-identical to earlier output), and `PdfStreamingDocumentWriter` writes very
+  large fixed-position reports forward-only with a bounded buffer and writes each page once.
+
   It is authoring for fixed-position content, not a page-flow engine: no tables, page breaks or columns,
   and vector drawing is shapes placed at coordinates rather than a scene graph. Images are PNG, JPEG, BMP
   and GIF (with the refusals `docs/parity.md` names). A paragraph

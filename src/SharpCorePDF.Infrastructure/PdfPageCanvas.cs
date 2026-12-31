@@ -26,8 +26,6 @@ namespace SharpCorePDF.Infrastructure;
 /// </remarks>
 public sealed class PdfPageCanvas
 {
-    private const double EllipseControl = 0.5522847498307936;
-
     private readonly List<IPageOperation> operations = [];
     private int stateDepth;
 
@@ -77,19 +75,7 @@ public sealed class PdfPageCanvas
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(typeface);
-        ValidatePosition(x, y, nameof(x), nameof(y));
-
-        if (!double.IsFinite(fontSize) || fontSize <= 0d)
-        {
-            throw new ArgumentOutOfRangeException(nameof(fontSize), fontSize, "The font size must be a finite number greater than zero.");
-        }
-
-        if (text.Contains('\n') || text.Contains('\r'))
-        {
-            throw new ArgumentException(
-                "A text operation draws one line. Draw every line with its own call, at its own y coordinate.",
-                nameof(text));
-        }
+        PageDrawing.ValidateText(text, x, y, fontSize);
 
         if (text.Length > 0)
         {
@@ -121,7 +107,7 @@ public sealed class PdfPageCanvas
     public PdfPageCanvas DrawTextLayout(PdfTextLayout layout, PdfPoint origin)
     {
         ArgumentNullException.ThrowIfNull(layout);
-        ValidatePosition(origin.X, origin.Y, nameof(origin), nameof(origin));
+        PageDrawing.ValidatePosition(origin.X, origin.Y, nameof(origin), nameof(origin));
 
         var style = layout.Style;
 
@@ -161,10 +147,7 @@ public sealed class PdfPageCanvas
     {
         ArgumentNullException.ThrowIfNull(stroke);
 
-        return AddPath(
-            new PdfPath([new PdfPathSegment.MoveTo(from), new PdfPathSegment.LineTo(to)]),
-            fill: null,
-            stroke);
+        return AddPath(PageDrawing.LinePath(from, to), fill: null, stroke);
     }
 
     /// <summary>Draws a rectangle, filled, stroked, or both.</summary>
@@ -177,7 +160,7 @@ public sealed class PdfPageCanvas
     public PdfPageCanvas DrawRectangle(PdfRectangle rectangle, PdfPaint? fill, PdfStroke? stroke)
     {
         ArgumentNullException.ThrowIfNull(rectangle);
-        EnsurePaint(fill, stroke);
+        PageDrawing.EnsurePaint(fill, stroke);
 
         if (rectangle.IsEmpty)
         {
@@ -186,16 +169,7 @@ public sealed class PdfPageCanvas
                 nameof(rectangle));
         }
 
-        var path = new PdfPath(
-            [
-                new PdfPathSegment.MoveTo(new PdfPoint(rectangle.Left, rectangle.Bottom)),
-                new PdfPathSegment.LineTo(new PdfPoint(rectangle.Right, rectangle.Bottom)),
-                new PdfPathSegment.LineTo(new PdfPoint(rectangle.Right, rectangle.Top)),
-                new PdfPathSegment.LineTo(new PdfPoint(rectangle.Left, rectangle.Top)),
-            ],
-            isClosed: true);
-
-        return AddPath(path, fill, stroke);
+        return AddPath(PageDrawing.RectanglePath(rectangle), fill, stroke);
     }
 
     /// <summary>Draws an ellipse that fills a rectangle.</summary>
@@ -209,7 +183,7 @@ public sealed class PdfPageCanvas
     public PdfPageCanvas DrawEllipse(PdfRectangle bounds, PdfPaint? fill, PdfStroke? stroke)
     {
         ArgumentNullException.ThrowIfNull(bounds);
-        EnsurePaint(fill, stroke);
+        PageDrawing.EnsurePaint(fill, stroke);
 
         if (bounds.IsEmpty)
         {
@@ -218,36 +192,7 @@ public sealed class PdfPageCanvas
                 nameof(bounds));
         }
 
-        var centerX = bounds.Left + (bounds.Width / 2.0);
-        var centerY = bounds.Bottom + (bounds.Height / 2.0);
-        var radiusX = bounds.Width / 2.0;
-        var radiusY = bounds.Height / 2.0;
-        var controlX = radiusX * EllipseControl;
-        var controlY = radiusY * EllipseControl;
-
-        var path = new PdfPath(
-            [
-                new PdfPathSegment.MoveTo(new PdfPoint(centerX + radiusX, centerY)),
-                new PdfPathSegment.CubicTo(
-                    new PdfPoint(centerX + radiusX, centerY + controlY),
-                    new PdfPoint(centerX + controlX, centerY + radiusY),
-                    new PdfPoint(centerX, centerY + radiusY)),
-                new PdfPathSegment.CubicTo(
-                    new PdfPoint(centerX - controlX, centerY + radiusY),
-                    new PdfPoint(centerX - radiusX, centerY + controlY),
-                    new PdfPoint(centerX - radiusX, centerY)),
-                new PdfPathSegment.CubicTo(
-                    new PdfPoint(centerX - radiusX, centerY - controlY),
-                    new PdfPoint(centerX - controlX, centerY - radiusY),
-                    new PdfPoint(centerX, centerY - radiusY)),
-                new PdfPathSegment.CubicTo(
-                    new PdfPoint(centerX + controlX, centerY - radiusY),
-                    new PdfPoint(centerX + radiusX, centerY - controlY),
-                    new PdfPoint(centerX + radiusX, centerY)),
-            ],
-            isClosed: true);
-
-        return AddPath(path, fill, stroke);
+        return AddPath(PageDrawing.EllipsePath(bounds), fill, stroke);
     }
 
     /// <summary>Draws a path, filled, stroked, or both.</summary>
@@ -260,7 +205,7 @@ public sealed class PdfPageCanvas
     public PdfPageCanvas DrawPath(PdfPath path, PdfPaint? fill, PdfStroke? stroke)
     {
         ArgumentNullException.ThrowIfNull(path);
-        EnsurePaint(fill, stroke);
+        PageDrawing.EnsurePaint(fill, stroke);
 
         return AddPath(path, fill, stroke);
     }
@@ -447,8 +392,8 @@ public sealed class PdfPageCanvas
     /// <exception cref="PdfUnsupportedFeatureException">The file names a feature the engine refuses by name.</exception>
     public PdfPageCanvas DrawImage(ReadOnlyMemory<byte> image, double x, double y, double width, double height)
     {
-        ValidatePosition(x, y, nameof(x), nameof(y));
-        ValidateSize(width, height);
+        PageDrawing.ValidatePosition(x, y, nameof(x), nameof(y));
+        PageDrawing.ValidateSize(width, height);
 
         return AddImage(EmbeddedImage.Parse(image), x, y, width, height);
     }
@@ -471,7 +416,7 @@ public sealed class PdfPageCanvas
     /// <exception cref="PdfUnsupportedFeatureException">The file names a feature the engine refuses by name.</exception>
     public PdfPageCanvas DrawImage(ReadOnlyMemory<byte> image, double x, double y)
     {
-        ValidatePosition(x, y, nameof(x), nameof(y));
+        PageDrawing.ValidatePosition(x, y, nameof(x), nameof(y));
 
         // The image is parsed once: the natural size is a property of the parsed file, and parsing it a
         // second time would copy its IDAT, DCT or deflated samples again.
@@ -497,8 +442,8 @@ public sealed class PdfPageCanvas
     public PdfPageCanvas DrawImage(PdfImage image, double x, double y, double width, double height)
     {
         ArgumentNullException.ThrowIfNull(image);
-        ValidatePosition(x, y, nameof(x), nameof(y));
-        ValidateSize(width, height);
+        PageDrawing.ValidatePosition(x, y, nameof(x), nameof(y));
+        PageDrawing.ValidateSize(width, height);
 
         return AddImage(image.Content, x, y, width, height);
     }
@@ -513,7 +458,7 @@ public sealed class PdfPageCanvas
     public PdfPageCanvas DrawImage(PdfImage image, double x, double y)
     {
         ArgumentNullException.ThrowIfNull(image);
-        ValidatePosition(x, y, nameof(x), nameof(y));
+        PageDrawing.ValidatePosition(x, y, nameof(x), nameof(y));
 
         return AddImage(image.Content, x, y, image.NaturalWidth, image.NaturalHeight);
     }
@@ -529,35 +474,6 @@ public sealed class PdfPageCanvas
         return this;
     }
 
-    /// <summary>Refuses a path that would be constructed but never painted.</summary>
-    /// <param name="fill">The fill, or null.</param>
-    /// <param name="stroke">The stroke, or null.</param>
-    /// <exception cref="ArgumentException">Neither a fill nor a stroke is supplied.</exception>
-    private static void EnsurePaint(PdfPaint? fill, PdfStroke? stroke)
-    {
-        if (fill is null && stroke is null)
-        {
-            throw new ArgumentException("A path needs a fill, a stroke, or both before it can be drawn.");
-        }
-    }
-
-    /// <summary>Validates the size an image is drawn at.</summary>
-    /// <param name="width">The width in points.</param>
-    /// <param name="height">The height in points.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A size is not a finite number greater than zero.</exception>
-    private static void ValidateSize(double width, double height)
-    {
-        if (!double.IsFinite(width) || width <= 0d)
-        {
-            throw new ArgumentOutOfRangeException(nameof(width), width, "The image width must be a finite number greater than zero.");
-        }
-
-        if (!double.IsFinite(height) || height <= 0d)
-        {
-            throw new ArgumentOutOfRangeException(nameof(height), height, "The image height must be a finite number greater than zero.");
-        }
-    }
-
     /// <summary>Records an image operation.</summary>
     /// <param name="image">The parsed image.</param>
     /// <param name="x">The x coordinate of the top-left corner.</param>
@@ -571,24 +487,6 @@ public sealed class PdfPageCanvas
         return this;
     }
 
-    /// <summary>Checks that a position can be written to the page.</summary>
-    /// <param name="x">The x coordinate.</param>
-    /// <param name="y">The y coordinate.</param>
-    /// <param name="xName">The parameter name of the x coordinate.</param>
-    /// <param name="yName">The parameter name of the y coordinate.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A coordinate is not a finite number.</exception>
-    private static void ValidatePosition(double x, double y, string xName, string yName)
-    {
-        if (!double.IsFinite(x))
-        {
-            throw new ArgumentOutOfRangeException(xName, x, "The x coordinate must be a finite number.");
-        }
-
-        if (!double.IsFinite(y))
-        {
-            throw new ArgumentOutOfRangeException(yName, y, "The y coordinate must be a finite number.");
-        }
-    }
 }
 
 /// <summary>One drawing operation of a page.</summary>

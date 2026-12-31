@@ -71,9 +71,13 @@ internal static class CorpusWriter
 
         var standard = StandardDocument();
         var embedded = await EmbeddedDocumentAsync().ConfigureAwait(false);
+        var compressed = await EmbeddedDocumentAsync(PdfContentCompression.Flate).ConfigureAwait(false);
+        var streaming = await StreamingDocumentAsync().ConfigureAwait(false);
 
         await SaveAsync(directory, "text-standard.pdf", standard).ConfigureAwait(false);
         await SaveAsync(directory, "text-embedded.pdf", embedded).ConfigureAwait(false);
+        await SaveAsync(directory, "text-compressed.pdf", compressed).ConfigureAwait(false);
+        await SaveAsync(directory, "text-streaming.pdf", streaming).ConfigureAwait(false);
 
         // The merge copies pages it did not write, so the text has to survive the copier as well as the writer.
         var merged = await services.GetRequiredService<IPdfMerger>().MergeToBytesAsync(
@@ -89,10 +93,15 @@ internal static class CorpusWriter
         {
             new { file = "text-standard.pdf", pages = StandardText },
             new { file = "text-embedded.pdf", pages = EmbeddedText },
+            new { file = "text-compressed.pdf", pages = EmbeddedText },
+            new { file = "text-streaming.pdf", pages = EmbeddedText },
             new { file = "text-merged.pdf", pages = StandardText.Concat(EmbeddedText).ToArray() },
         };
 
-        manifest["fonts"] = new[] { "text-standard.pdf", "text-embedded.pdf", "text-merged.pdf" };
+        manifest["fonts"] = new[]
+        {
+            "text-standard.pdf", "text-embedded.pdf", "text-compressed.pdf", "text-streaming.pdf", "text-merged.pdf",
+        };
         manifest["encryption"] = await WriteEncryptedAsync(directory, services, standard).ConfigureAwait(false);
         manifest["incremental"] = await WriteIncrementalAsync(directory, services).ConfigureAwait(false);
         manifest["signatures"] = await WriteSignedAsync(directory, services, standard).ConfigureAwait(false);
@@ -123,18 +132,52 @@ internal static class CorpusWriter
             .ToArray();
     }
 
-    private static async Task<byte[]> EmbeddedDocumentAsync()
+    private static async Task<byte[]> EmbeddedDocumentAsync(PdfContentCompression compression = PdfContentCompression.None)
     {
         var face = PdfTypeface.FromTrueType(await File.ReadAllBytesAsync(
             Path.Combine(AppContext.BaseDirectory, "Assets", "DejaVuSans-subset.ttf")).ConfigureAwait(false));
 
-        return PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId })
+        return PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with
+        {
+            CreationDate = Moment,
+            DocumentId = SourceId,
+            ContentCompression = compression,
+        })
             .WithMetadata(new PdfMetadata { Title = "Validation corpus: embedded subset" })
             .AddPage(PdfPageSize.A4, page => page
                 .DrawText(EmbeddedText[0][0], 72, 100, face, 12)
                 .DrawText(EmbeddedText[0][1], 72, 130, face, 12)
                 .DrawText(EmbeddedText[0][2], 72, 160, face, 12))
             .ToArray();
+    }
+
+    private static async Task<byte[]> StreamingDocumentAsync()
+    {
+        var face = PdfTypeface.FromTrueType(await File.ReadAllBytesAsync(
+            Path.Combine(AppContext.BaseDirectory, "Assets", "DejaVuSans-subset.ttf")).ConfigureAwait(false));
+
+        using var destination = new MemoryStream();
+        await using var writer = PdfStreamingDocumentWriter.Create(
+            destination,
+            new PdfStreamingWriterOptions
+            {
+                Authoring = PdfAuthoringOptions.Default with
+                {
+                    CreationDate = Moment,
+                    DocumentId = SourceId,
+                    ContentCompression = PdfContentCompression.Flate,
+                },
+                LeaveOpen = true,
+            });
+
+        writer.WithMetadata(new PdfMetadata { Title = "Validation corpus: streamed embedded subset" });
+        var page = writer.BeginPage(PdfPageSize.A4);
+        page.DrawText(EmbeddedText[0][0], 72, 100, face, 12)
+            .DrawText(EmbeddedText[0][1], 72, 130, face, 12)
+            .DrawText(EmbeddedText[0][2], 72, 160, face, 12);
+        await writer.CompletePageAsync().ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+        return destination.ToArray();
     }
 
     /// <summary>Writes one document per algorithm and permission set, plus one that only has an owner password.</summary>

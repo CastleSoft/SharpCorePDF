@@ -26,6 +26,14 @@ internal sealed class ContentResourceRegistry
     /// <summary>Gets a value indicating whether no resource has been registered.</summary>
     public bool IsEmpty => inOrder.Count == 0;
 
+    /// <summary>Clears the registry for the next page.</summary>
+    public void Reset()
+    {
+        byKey.Clear();
+        inOrder.Clear();
+        nextName = 0;
+    }
+
     /// <summary>
     /// Gets the name of a graphics state, registering it when the same state has not been used before.
     /// </summary>

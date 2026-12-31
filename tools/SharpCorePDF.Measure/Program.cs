@@ -54,7 +54,7 @@ if (args.Contains("--content"))
 //   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author
 if (args.Contains("--author"))
 {
-    Authoring();
+    await Authoring();
     return;
 }
 
@@ -772,8 +772,8 @@ static string Pad(string source, string destination, int size)
     return destination;
 }
 
-/// <summary>Measures what writing a page costs: one cover and a 200 page document.</summary>
-static void Authoring()
+/// <summary>Measures what writing a page costs: one cover, a 200 page document, content compression and streaming.</summary>
+static async Task Authoring()
 {
     var root = RepositoryRoot();
     var rgbLogo = File.ReadAllBytes(Path.Combine(root, "Logo-256.png"));
@@ -823,6 +823,66 @@ static void Authoring()
     AuthoringRow("1 page, RGB logo, 6 text lines", () => Cover(rgbLogo));
     AuthoringRow("1 page, RGBA logo, 6 text lines", () => Cover(rgbaLogo));
     AuthoringRow("200 pages, 2 text lines each", () => Pages(200));
+
+    var plain = options with { ContentCompression = PdfContentCompression.None };
+    var flate = options with { ContentCompression = PdfContentCompression.Flate };
+
+    Console.WriteLine();
+    Console.WriteLine("content compression: 2-page vector and 1,000-page statement, in-memory builder:");
+    AuthoringRow("2 pages, 100 strokes, uncompressed", () => AuthoringScenarios.Vector(plain));
+    AuthoringRow("2 pages, 100 strokes, Flate", () => AuthoringScenarios.Vector(flate));
+    AuthoringRow("1,000 pages, 42 lines, uncompressed", () => AuthoringScenarios.Statement(plain, body));
+    AuthoringRow("1,000 pages, 42 lines, Flate", () => AuthoringScenarios.Statement(flate, body));
+
+    Console.WriteLine();
+    Console.WriteLine("forward-only streaming writer: 1,000 pages, 42 lines, fixed identity:");
+
+    PdfStreamingWriterOptions StreamingOptions(PdfContentCompression compression) => new()
+    {
+        Authoring = options with { ContentCompression = compression },
+        LeaveOpen = true,
+    };
+
+    await StreamingRow(
+        "streaming, uncompressed",
+        () => AuthoringScenarios.StatementStreamingAsync(StreamingOptions(PdfContentCompression.None), body));
+    await StreamingRow(
+        "streaming, Flate",
+        () => AuthoringScenarios.StatementStreamingAsync(StreamingOptions(PdfContentCompression.Flate), body));
+}
+
+/// <summary>Measures one streaming document shape and prints its median allocations, time and output size.</summary>
+/// <param name="label">The row label.</param>
+/// <param name="build">The streaming write under measurement, returning the bytes written.</param>
+static async Task StreamingRow(string label, Func<Task<long>> build)
+{
+    const int Rounds = 5;
+
+    var allocated = new List<long>(Rounds);
+    var elapsed = new List<double>(Rounds);
+    var size = 0L;
+
+    _ = await build();
+
+    for (var round = 0; round < Rounds; round++)
+    {
+        CollectForMeasurement();
+
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var watch = Stopwatch.StartNew();
+        size = await build();
+        watch.Stop();
+
+        allocated.Add(GC.GetTotalAllocatedBytes(precise: true) - before);
+        elapsed.Add(watch.Elapsed.TotalMilliseconds);
+    }
+
+    allocated.Sort();
+    elapsed.Sort();
+
+    Console.WriteLine(
+        $"{label,-46} : {allocated[Rounds / 2] / 1024.0,9:N0} KB  {elapsed[Rounds / 2],8:N2} ms  "
+        + $"{size,9:N0} B output  live after GC {ManagedHeapBytes() / 1024.0 / 1024.0,5:N2} MB");
 }
 
 /// <summary>Measures one authoring shape and prints its median allocations, time and size.</summary>

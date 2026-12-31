@@ -13,9 +13,10 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// </summary>
 /// <remarks>
 /// The document uses the same writer as a merge: a classic cross-reference table, a document
-/// information dictionary and an identifier in the trailer. It is written uncompressed because the
-/// content of an authored page is small, and every stream the document carries — an image, a font
-/// program — is Flate compressed by itself.
+/// information dictionary and an identifier in the trailer. Page content streams are written as plain
+/// operators by default; <see cref="PdfAuthoringOptions.ContentCompression"/> can compress them with
+/// Flate while images and font programs are Flate compressed on their own. The XMP packet and pages
+/// imported from another document are never recompressed here.
 /// </remarks>
 internal static class PdfAuthoringWriter
 {
@@ -72,7 +73,14 @@ internal static class PdfAuthoringWriter
             switch (page)
             {
                 case DrawnPage drawn:
-                    pageNumbers.Add(WriteDrawnPage(writer, resources, drawn.Canvas, pagesNumber, hash, size));
+                    pageNumbers.Add(WriteDrawnPage(
+                        writer,
+                        resources,
+                        drawn.Canvas,
+                        pagesNumber,
+                        hash,
+                        size,
+                        options.ContentCompression));
                     break;
 
                 case ImportedPage imported:
@@ -145,6 +153,7 @@ internal static class PdfAuthoringWriter
     /// <param name="pagesNumber">The object number of the page tree node.</param>
     /// <param name="hash">The digest that identifies the document.</param>
     /// <param name="size">Scratch space for the page size, which the digest receives.</param>
+    /// <param name="compression">Whether the content stream is Flate compressed.</param>
     /// <returns>The object number of the page.</returns>
     private static int WriteDrawnPage(
         PdfWriter writer,
@@ -152,7 +161,8 @@ internal static class PdfAuthoringWriter
         PdfPageCanvas canvas,
         int pagesNumber,
         IncrementalHash hash,
-        Span<byte> size)
+        Span<byte> size,
+        PdfContentCompression compression)
     {
         BinaryPrimitives.WriteDoubleBigEndian(size, canvas.Width);
         BinaryPrimitives.WriteDoubleBigEndian(size[8..], canvas.Height);
@@ -161,8 +171,16 @@ internal static class PdfAuthoringWriter
         var pageResources = resources.BeginPage();
         var content = PageContentWriter.Write(canvas, pageResources, hash);
         var contentNumber = writer.AllocateObject();
+        var contentDictionary = new PdfDictionary();
+        ReadOnlyMemory<byte> contentBody = content;
 
-        writer.WriteObject(contentNumber, new PdfStream(new PdfDictionary(), content));
+        if (compression == PdfContentCompression.Flate)
+        {
+            contentDictionary.SetName("Filter", "FlateDecode");
+            contentBody = ContentStreamCompression.Compress(content);
+        }
+
+        writer.WriteObject(contentNumber, new PdfStream(contentDictionary, contentBody));
 
         var pageNumber = writer.AllocateObject();
 
@@ -269,13 +287,13 @@ internal static class PdfAuthoringWriter
     }
 
     /// <summary>Writes the document information dictionary.</summary>
-    /// <param name="writer">The writer of the document.</param>
+    /// <param name="writer">The object sink of the document.</param>
     /// <param name="metadata">The values the caller supplied.</param>
     /// <param name="options">The authoring options, which state the producer.</param>
     /// <param name="creation">The creation date the document is stamped with.</param>
     /// <returns>The object number of the dictionary.</returns>
-    private static int WriteInformation(
-        PdfWriter writer,
+    internal static int WriteInformation(
+        IPdfObjectSink writer,
         PdfMetadata metadata,
         PdfAuthoringOptions options,
         DateTimeOffset creation)
@@ -308,14 +326,16 @@ internal static class PdfAuthoringWriter
     /// <param name="hash">The digest of the document so far.</param>
     /// <param name="options">The options, which may state the identifier explicitly.</param>
     /// <returns>The identifier as a hexadecimal string.</returns>
-    private static PdfString BuildIdentifier(IncrementalHash hash, PdfAuthoringOptions options)
+    internal static PdfString BuildIdentifier(IncrementalHash? hash, PdfAuthoringOptions options)
     {
         if (options.DocumentId is { } explicitId)
         {
             return new PdfString(Convert.FromHexString(explicitId), isHexadecimal: true);
         }
 
-        return new PdfString(hash.GetHashAndReset()[..16], isHexadecimal: true);
+        return new PdfString(
+            hash!.GetHashAndReset()[..16],
+            isHexadecimal: true);
     }
 
     /// <summary>Creates a PDF string for a text entry, or nothing when the text is empty.</summary>
@@ -323,4 +343,9 @@ internal static class PdfAuthoringWriter
     /// <returns>The string, or <see langword="null"/>.</returns>
     private static PdfString? Text(string? value) =>
         string.IsNullOrEmpty(value) ? null : PdfString.FromText(value);
+
+    /// <summary>Creates a PDF string for a text entry, or nothing when the text is empty.</summary>
+    /// <param name="value">The text, or <see langword="null"/>.</param>
+    /// <returns>The string, or <see langword="null"/>.</returns>
+    internal static PdfString? TextOrNull(string? value) => Text(value);
 }

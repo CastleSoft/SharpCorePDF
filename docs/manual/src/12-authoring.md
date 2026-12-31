@@ -138,6 +138,7 @@ var options = PdfAuthoringOptions.Default with
 {
     CreationDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
     DocumentId = "00112233445566778899AABBCCDDEEFF",
+    ContentCompression = PdfContentCompression.Flate,   // optional; None is the default
 };
 
 var document = PdfDocumentBuilder.Create(options)
@@ -157,6 +158,80 @@ The document identifier is derived from the content and the creation date, so tw
 pages at the same moment are the same file. Supplying both `CreationDate` and `DocumentId` removes the
 last two sources of variation and makes the output reproducible byte for byte, which is what a test
 that compares files needs. `DocumentId` must be 32 hexadecimal digits.
+
+## Content-stream compression
+
+`PdfAuthoringOptions.ContentCompression` controls the content streams of the drawn pages. The default is
+`PdfContentCompression.None`: existing documents keep exactly the bytes they were written with before the
+option existed. Setting `PdfContentCompression.Flate` writes each drawn page's content stream as a
+zlib-wrapped DEFLATE stream with `/Filter /FlateDecode`, which cuts a text-heavy report several times over
+and leaves a fixed-position vector page smaller as well. The measured ratios and costs are in
+[`docs/measurements.md`](../measurements.md) section 14.
+
+The option applies to page content only. Embedded font programs and image streams were already Flate
+compressed; the XMP packet is deliberately left uncompressed because a validator compares the bytes a
+producer signed and PDF/A-1 forbids compressing it, and pages imported with `ImportPage` keep their own
+streams unchanged. Flate content is accepted by every PDF/A profile `PdfAWriter` writes (1b, 2b, 2u, 3b,
+3u and 4). With fixed `CreationDate` and `DocumentId`, compressed output is reproducible byte for byte too.
+
+## Streaming a large report
+
+`PdfStreamingDocumentWriter` is an opt-in, forward-only writer for large reports whose pages are fixed
+position. It writes each completed page's content stream and page object to a caller-owned stream before
+the next page starts, so it never retains the page canvases or their operations. The embedded font subset,
+any images and the document information are written once when the document completes, followed by the
+page tree, catalog, cross-reference table and trailer.
+
+```csharp
+var options = new PdfStreamingWriterOptions
+{
+    Authoring = PdfAuthoringOptions.Default with
+    {
+        CreationDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+        DocumentId = "00112233445566778899AABBCCDDEEFF",
+        ContentCompression = PdfContentCompression.Flate,
+    },
+    LeaveOpen = true,              // the destination is caller-owned
+};
+
+await using var writer = PdfStreamingDocumentWriter.Create(destination, options);
+writer.WithMetadata(new PdfMetadata { Title = "Statement" });
+
+for (var number = 1; number <= 1000; number++)
+{
+    var page = writer.BeginPage(PdfPageSize.Letter);
+    page.DrawText($"Statement page {number}", 40, 36, body, 10);
+    // ... the remaining fixed-position lines
+    await writer.CompletePageAsync();
+}
+
+await writer.CompleteAsync();       // the PDF becomes valid here
+```
+
+`PdfStreamingPage` exposes the same fixed-position drawing surface as `PdfPageCanvas` — text and
+`DrawTextLayout`, images, lines, rectangles, ellipses, paths, colour spaces, clipping, transforms, alpha,
+saved state — plus a `ReadOnlySpan<char>` overload of `DrawText` for callers that format lines into a
+reusable buffer and want no string allocation per line. Only one page is active at a time: call
+`BeginPage`, draw, then `CompletePageAsync` before starting the next. After `CompleteAsync` succeeds the
+writer is complete; the destination is never a publishable PDF before that call, and a caller that fails,
+cancels or disposes the writer early must discard the partial output. A writer that failed or was cancelled
+cannot be resumed, and any exception from the destination, cancellation or a resource limit leaves the
+writer faulted.
+
+Writes are asynchronous and await the destination, so a slow or backpressured stream slows the writer
+instead of growing its buffers, and the cancellation token is observed on every write. The writer never
+retains the pages or their content: only the page-number list, the object-offset table and the glyph
+bookkeeping are kept, while the content buffer and write buffers are reused.
+`PdfStreamingWriterOptions.BufferSize` caps each destination write (default 64 KiB), `MaxPages` caps the
+page count (default 100,000) and `MaxPageContentBytes` caps one page's uncompressed content stream while it
+is drawn (default 16 MiB). In the repository's measurement
+of a 1,000-page statement the handler allocated 285 KB uncompressed and 512 KB with Flate compression,
+against 94,094 KB and 60,360 KB for the in-memory builder; see `docs/measurements.md` section 14.
+
+`LeaveOpen` defaults to `false`, so disposing the writer disposes the destination unless the caller sets
+it to `true`. The streaming writer writes fixed-position drawn pages and document information only: use
+`PdfDocumentBuilder` when a document needs imported pages, an XMP packet or bookmarks. With a fixed
+`CreationDate` and `DocumentId`, a streamed document is reproducible byte for byte.
 
 ## An XMP packet, bookmarks and imported pages
 
@@ -221,14 +296,20 @@ coordinates. Chapter 15 covers that surface in full — coordinates, style, clip
 Every shape is written into the page's content stream in the order you call it, so later shapes paint over
 earlier ones.
 
-The authored page is written as PDF 1.7 with a classic cross-reference table, uncompressed content
-streams and Flate-compressed image and font streams. It is not validated against PDF/A or PDF/UA.
+The authored page is written as PDF 1.7 with a classic cross-reference table, content streams left
+uncompressed by default or Flate-compressed when `ContentCompression` selects it, and Flate-compressed
+image and font streams. The authoring surface does not itself claim PDF/A or PDF/UA conformance; use
+`PdfAWriter` for an archival conversion. The streaming writer is limited to fixed-position drawn pages
+and document information: it does not write XMP, bookmarks or imported pages.
 
 ## The surface at a glance
 
 | Member | What it does |
 | --- | --- |
-| `PdfDocumentBuilder.Create(options?)` | Starts a document; the options control the date, the identifier and the producer. |
+| `PdfDocumentBuilder.Create(options?)` | Starts a document; the options control the date, the identifier, the producer and `ContentCompression` (`None` by default, or `Flate`). |
+| `PdfStreamingDocumentWriter.Create(destination, options?)` | Starts a forward-only bounded-memory document over a caller-owned stream; `BeginPage` / `CompletePageAsync` write each page once, `CompleteAsync` finishes and validates the file. |
+| `PdfStreamingPage` | The fixed-position drawing surface of one streamed page, with the same calls as `PdfPageCanvas` and a `ReadOnlySpan<char>` `DrawText` overload. |
+| `PdfStreamingWriterOptions` | Sets `Authoring`, `LeaveOpen`, `BufferSize`, `MaxPages` and `MaxPageContentBytes`. |
 | `WithMetadata(metadata)` | Sets title, author, subject, keywords, creator, dates and custom entries. |
 | `WithXmp(packet)` / `WithXmp(xmpMetadata)` | Writes an XMP packet into the catalog exactly as given. |
 | `WithOutline(bookmarks)` | Writes the bookmark tree, with nesting, open state and page or URL destinations. |

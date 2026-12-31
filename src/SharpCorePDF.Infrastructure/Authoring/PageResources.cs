@@ -14,7 +14,7 @@ internal sealed class ImageResource
     /// <param name="image">The prepared image.</param>
     /// <param name="key">The key that identifies the prepared bytes.</param>
     /// <param name="name">The resource name, for example <c>Im1</c>.</param>
-    public ImageResource(PdfWriter writer, IEmbeddedImage image, string key, string name)
+    public ImageResource(IPdfObjectSink writer, IEmbeddedImage image, string key, string name)
     {
         this.image = image;
         Key = key;
@@ -35,7 +35,7 @@ internal sealed class ImageResource
 
     /// <summary>Writes the image, its soft mask and the colour profile it states.</summary>
     /// <param name="writer">The writer of the document.</param>
-    public void Write(PdfWriter writer)
+    public void Write(IPdfObjectSink writer)
     {
         if (image.IccProfile is { } profile)
         {
@@ -118,11 +118,32 @@ internal sealed class PageResources
     private readonly AuthoringResources owner;
     private readonly Dictionary<PdfTypeface, FontResource> fonts = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, ImageResource> images = new(StringComparer.Ordinal);
-    private PdfDictionary? graphicsStates;
+    private readonly List<FontResource> fontList = [];
+    private readonly List<ImageResource> imageList = [];
+    private readonly List<ExtGStateResource> graphicsStateList = [];
 
     /// <summary>Initializes a new instance of the <see cref="PageResources"/> class.</summary>
     /// <param name="owner">The resources of the document.</param>
     public PageResources(AuthoringResources owner) => this.owner = owner;
+
+    /// <summary>Gets the fonts this page selects, in first-use order.</summary>
+    internal IReadOnlyList<FontResource> Fonts => fontList;
+
+    /// <summary>Gets the images this page selects, in first-use order.</summary>
+    internal IReadOnlyList<ImageResource> Images => imageList;
+
+    /// <summary>Gets the graphics states this page selects, in first-use order.</summary>
+    internal IReadOnlyList<ExtGStateResource> GraphicsStates => graphicsStateList;
+
+    /// <summary>Clears the page's resources so the instance can be reused for the next page.</summary>
+    public void Reset()
+    {
+        fonts.Clear();
+        images.Clear();
+        fontList.Clear();
+        imageList.Clear();
+        graphicsStateList.Clear();
+    }
 
     /// <summary>Gets the font resource a face is drawn with on this page.</summary>
     /// <param name="typeface">The face.</param>
@@ -133,6 +154,7 @@ internal sealed class PageResources
         {
             resource = owner.UseFont(typeface);
             fonts[typeface] = resource;
+            fontList.Add(resource);
         }
 
         return resource;
@@ -144,7 +166,12 @@ internal sealed class PageResources
     public ImageResource Image(IEmbeddedImage image)
     {
         var resource = owner.UseImage(image);
-        images.TryAdd(resource.Key, resource);
+
+        if (images.TryAdd(resource.Key, resource))
+        {
+            imageList.Add(resource);
+        }
+
         return resource;
     }
 
@@ -153,7 +180,12 @@ internal sealed class PageResources
     public void AddGraphicsStates(ContentResourceRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        graphicsStates = registry.ToDictionary();
+        graphicsStateList.Clear();
+
+        if (!registry.IsEmpty)
+        {
+            graphicsStateList.AddRange(registry.ExtGStates);
+        }
     }
 
     /// <summary>Builds the resource dictionary of the page.</summary>
@@ -162,11 +194,11 @@ internal sealed class PageResources
     {
         var resources = new PdfDictionary();
 
-        if (fonts.Count > 0)
+        if (fontList.Count > 0)
         {
             var entries = new PdfDictionary();
 
-            foreach (var font in fonts.Values)
+            foreach (var font in fontList)
             {
                 entries.Set(font.Name, new PdfReference(font.ObjectNumber, 0));
             }
@@ -174,11 +206,11 @@ internal sealed class PageResources
             resources.Set("Font", entries);
         }
 
-        if (images.Count > 0)
+        if (imageList.Count > 0)
         {
             var entries = new PdfDictionary();
 
-            foreach (var image in images.Values)
+            foreach (var image in imageList)
             {
                 entries.Set(image.Name, new PdfReference(image.Number, 0));
             }
@@ -186,9 +218,16 @@ internal sealed class PageResources
             resources.Set("XObject", entries);
         }
 
-        if (graphicsStates is not null)
+        if (graphicsStateList.Count > 0)
         {
-            resources.Set("ExtGState", graphicsStates);
+            var states = new PdfDictionary();
+
+            foreach (var state in graphicsStateList)
+            {
+                states.Set(state.Name, state.Dictionary);
+            }
+
+            resources.Set("ExtGState", states);
         }
 
         return resources;

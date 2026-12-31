@@ -24,6 +24,13 @@ internal sealed partial class GraphicsState
     /// <summary>Gets the state that is currently in effect.</summary>
     public PdfGraphicsState Current => current.Public;
 
+    /// <summary>Resets the state to the default for a new content stream.</summary>
+    public void Reset()
+    {
+        saved.Clear();
+        current = new CurrentState(PdfGraphicsState.Default, 1.0, 1.0, PdfBlendMode.Normal, null);
+    }
+
     /// <summary>Gets the number of saved states that have not been restored.</summary>
     public int Depth => saved.Count;
 
