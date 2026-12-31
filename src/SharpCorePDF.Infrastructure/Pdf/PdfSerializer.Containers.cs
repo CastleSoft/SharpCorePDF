@@ -64,6 +64,25 @@ internal static partial class PdfSerializer
             body = encryption.EncryptStream(stream.Raw.Span);
         }
 
+        WriteStreamHeader(stream, output, body.Length, encryption);
+        output.Write(body.Span);
+        output.Write("\nendstream"u8);
+    }
+
+    /// <summary>Writes the dictionary and opening <c>stream</c> keyword of a stream object.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="output">The buffer to write to.</param>
+    /// <param name="bodyLength">The length of the stream body that follows.</param>
+    /// <param name="encryption">The encryption of the object being written; nothing is encrypted by default.</param>
+    public static void WriteStreamHeader(
+        PdfStream stream,
+        PdfOutputBuffer output,
+        int bodyLength,
+        PdfObjectEncryption encryption = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(output);
+
         output.Write("<<"u8);
 
         var hasLength = false;
@@ -77,7 +96,7 @@ internal static partial class PdfSerializer
                 hasLength = true;
                 WriteNameCharacters(entry.Key, output);
                 output.WriteByte((byte)' ');
-                output.WriteInteger(body.Length);
+                output.WriteInteger(bodyLength);
                 continue;
             }
 
@@ -89,12 +108,10 @@ internal static partial class PdfSerializer
         if (!hasLength)
         {
             output.Write(" /Length "u8);
-            output.WriteInteger(body.Length);
+            output.WriteInteger(bodyLength);
         }
 
         output.Write(" >>"u8);
         output.Write("\nstream\n"u8);
-        output.Write(body.Span);
-        output.Write("\nendstream"u8);
     }
 }

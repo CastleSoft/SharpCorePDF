@@ -24,7 +24,7 @@ internal sealed class FontResource
     /// <param name="writer">The writer of the document, which allocates the object numbers.</param>
     /// <param name="typeface">The face.</param>
     /// <param name="name">The resource name, for example <c>F1</c>.</param>
-    public FontResource(PdfWriter writer, PdfTypeface typeface, string name)
+    public FontResource(IPdfObjectSink writer, PdfTypeface typeface, string name)
     {
         Name = name;
         Typeface = typeface;
@@ -66,21 +66,50 @@ internal sealed class FontResource
     /// <summary>Gets the glyphs the document draws with an embedded face.</summary>
     public HashSet<ushort> UsedGlyphs { get; } = [];
 
-    /// <summary>Encodes a line of text into the codes the font dictionary expects.</summary>
-    /// <param name="text">The text to encode.</param>
-    /// <param name="hexadecimal">Whether the codes must be written as a hexadecimal string.</param>
-    /// <returns>The codes.</returns>
+    /// <summary>Checks that a line of text can be encoded, without writing anything.</summary>
+    /// <param name="text">The text to check.</param>
     /// <exception cref="ArgumentException">The face has no glyph or code for a character of the text.</exception>
-    public byte[] Encode(string text, out bool hexadecimal)
+    public void ValidateString(ReadOnlySpan<char> text)
     {
-        hexadecimal = trueType is not null;
-
         if (trueType is null)
         {
-            return EncodeStandard(text);
+            foreach (var character in text)
+            {
+                if (!WinAnsiEncoding.TryGetCode(character, out _))
+                {
+                    throw new ArgumentException(
+                        $"The standard font {BaseFontOf(Family!.Value)} is written with WinAnsiEncoding, which has no code for '{character}' (U+{(int)character:X4}). Use an embedded TrueType font for text outside that encoding.",
+                        nameof(text));
+                }
+            }
+
+            return;
         }
 
-        var codes = new List<byte>(text.Length * 2);
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (!trueType.TryGetGlyph(rune.Value, out _))
+            {
+                throw new ArgumentException(
+                    $"The font '{trueType.Name}' has no glyph for '{rune}' (U+{rune.Value:X4}). Supply a font that covers it, or use a different character.",
+                    nameof(text));
+            }
+        }
+    }
+
+    /// <summary>Writes the string operand of a line of text in the form the font dictionary expects.</summary>
+    /// <param name="destination">The content stream.</param>
+    /// <param name="text">The text to encode.</param>
+    /// <exception cref="ArgumentException">The face has no glyph or code for a character of the text.</exception>
+    public void WriteString(ContentStreamBuilder destination, ReadOnlySpan<char> text)
+    {
+        if (trueType is null)
+        {
+            WriteStandardString(destination, text);
+            return;
+        }
+
+        destination.WriteByte((byte)'<');
 
         foreach (var rune in text.EnumerateRunes())
         {
@@ -93,16 +122,18 @@ internal sealed class FontResource
 
             UsedGlyphs.Add(glyph);
             glyphText.TryAdd(glyph, rune.Value);
-            codes.Add((byte)(glyph >> 8));
-            codes.Add((byte)(glyph & 0xFF));
+            destination.WriteByte((byte)HexDigit(glyph >> 12));
+            destination.WriteByte((byte)HexDigit((glyph >> 8) & 0x0F));
+            destination.WriteByte((byte)HexDigit((glyph >> 4) & 0x0F));
+            destination.WriteByte((byte)HexDigit(glyph & 0x0F));
         }
 
-        return [.. codes];
+        destination.WriteByte((byte)'>');
     }
 
     /// <summary>Writes the font objects of this resource.</summary>
     /// <param name="writer">The writer of the document.</param>
-    public void Write(PdfWriter writer)
+    public void Write(IPdfObjectSink writer)
     {
         if (trueType is null)
         {
@@ -142,28 +173,53 @@ internal sealed class FontResource
         writer.WriteObject(ObjectNumber, BuildComposite(baseFont));
     }
 
-    /// <summary>Encodes text in <c>WinAnsiEncoding</c>.</summary>
+    /// <summary>Writes a string encoded in <c>WinAnsiEncoding</c>.</summary>
+    /// <param name="destination">The content stream.</param>
     /// <param name="text">The text to encode.</param>
-    /// <returns>The bytes of the string.</returns>
     /// <exception cref="ArgumentException">A character has no code in Windows-1252.</exception>
-    private byte[] EncodeStandard(string text)
+    private void WriteStandardString(ContentStreamBuilder destination, ReadOnlySpan<char> text)
     {
-        var bytes = new byte[text.Length];
+        destination.WriteByte((byte)'(');
 
-        for (var index = 0; index < text.Length; index++)
+        foreach (var character in text)
         {
-            if (!WinAnsiEncoding.TryGetCode(text[index], out var code))
+            if (!WinAnsiEncoding.TryGetCode(character, out var code))
             {
                 throw new ArgumentException(
-                    $"The standard font {BaseFontOf(Family!.Value)} is written with WinAnsiEncoding, which has no code for '{text[index]}' (U+{(int)text[index]:X4}). Use an embedded TrueType font for text outside that encoding.",
+                    $"The standard font {BaseFontOf(Family!.Value)} is written with WinAnsiEncoding, which has no code for '{character}' (U+{(int)character:X4}). Use an embedded TrueType font for text outside that encoding.",
                     nameof(text));
             }
 
-            bytes[index] = code;
+            switch (code)
+            {
+                case (byte)'(':
+                case (byte)')':
+                case (byte)'\\':
+                    destination.WriteByte((byte)'\\');
+                    destination.WriteByte(code);
+                    break;
+
+                case < 32:
+                case > 126:
+                    destination.WriteByte((byte)'\\');
+                    destination.WriteByte((byte)('0' + ((code >> 6) & 0x07)));
+                    destination.WriteByte((byte)('0' + ((code >> 3) & 0x07)));
+                    destination.WriteByte((byte)('0' + (code & 0x07)));
+                    break;
+
+                default:
+                    destination.WriteByte(code);
+                    break;
+            }
         }
 
-        return bytes;
+        destination.WriteByte((byte)')');
     }
+
+    /// <summary>Gets the hexadecimal digit of a nibble.</summary>
+    /// <param name="value">The nibble.</param>
+    /// <returns>The digit, as an ASCII code.</returns>
+    private static char HexDigit(int value) => (char)(value < 10 ? '0' + value : 'A' + value - 10);
 
     /// <summary>Builds the descriptor of an embedded font.</summary>
     /// <param name="font">The font program.</param>

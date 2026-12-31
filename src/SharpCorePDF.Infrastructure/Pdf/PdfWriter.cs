@@ -1,4 +1,5 @@
 using SharpCorePDF.Domain.ValueObjects;
+using SharpCorePDF.Infrastructure.Authoring;
 
 namespace SharpCorePDF.Infrastructure.Pdf;
 
@@ -10,7 +11,7 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// Classic tables are written in preference to cross-reference streams because every reader in
 /// existence supports them, and because a merge copies object streams rather than preserving them.
 /// </remarks>
-internal sealed class PdfWriter
+internal sealed class PdfWriter : IPdfObjectSink
 {
     private readonly PdfOutputBuffer output;
     private readonly PdfSecurityWriter? security;

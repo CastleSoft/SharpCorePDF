@@ -19,14 +19,39 @@ internal sealed class ContentStreamBuilder
 {
     private readonly ArrayBufferWriter<byte> content = new();
     private readonly GraphicsState graphics;
+    private readonly int maxLength;
 
     /// <summary>Initializes a new instance of the <see cref="ContentStreamBuilder"/> class.</summary>
     /// <param name="resources">The resource registry to use, or null to create one.</param>
-    public ContentStreamBuilder(ContentResourceRegistry? resources = null)
+    /// <param name="maxLength">The largest number of bytes the stream may contain.</param>
+    public ContentStreamBuilder(ContentResourceRegistry? resources = null, int maxLength = int.MaxValue)
     {
+        if (maxLength < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxLength), maxLength, "A content stream limit must be at least one byte.");
+        }
+
         Resources = resources ?? new ContentResourceRegistry();
         graphics = new GraphicsState(this);
+        this.maxLength = maxLength;
     }
+
+    /// <summary>Gets the bytes written so far.</summary>
+    public ReadOnlySpan<byte> WrittenSpan => content.WrittenSpan;
+
+    /// <summary>Gets the bytes written so far as a memory the caller can await writing.</summary>
+    public ReadOnlyMemory<byte> WrittenMemory => content.WrittenMemory;
+
+    /// <summary>Resets the stream so the builder can be reused for the next page.</summary>
+    public void Reset()
+    {
+        content.ResetWrittenCount();
+        graphics.Reset();
+        Resources.Reset();
+    }
+
+    /// <summary>Refuses a stream that still has a saved graphics state.</summary>
+    public void EnsureBalanced() => graphics.EnsureBalanced();
 
     /// <summary>Gets the resource registry the stream selects from.</summary>
     public ContentResourceRegistry Resources { get; }
@@ -176,7 +201,7 @@ internal sealed class ContentStreamBuilder
     /// <exception cref="InvalidOperationException">A saved graphics state was not restored.</exception>
     public byte[] Build()
     {
-        graphics.EnsureBalanced();
+        EnsureBalanced();
         return content.WrittenSpan.ToArray();
     }
 
@@ -273,20 +298,31 @@ internal sealed class ContentStreamBuilder
     internal void Write(string text)
     {
         var length = Encoding.ASCII.GetByteCount(text);
-        var destination = content.GetSpan(length);
+        var destination = GetSpan(length);
         Encoding.ASCII.GetBytes(text, destination);
         content.Advance(length);
     }
 
     internal void WriteByte(byte value)
     {
-        content.GetSpan(1)[0] = value;
+        GetSpan(1)[0] = value;
         content.Advance(1);
     }
 
     private void Write(ReadOnlySpan<byte> bytes)
     {
-        bytes.CopyTo(content.GetSpan(bytes.Length));
+        bytes.CopyTo(GetSpan(bytes.Length));
         content.Advance(bytes.Length);
+    }
+
+    private Span<byte> GetSpan(int length)
+    {
+        if (length > maxLength - content.WrittenCount)
+        {
+            throw new InvalidOperationException(
+                $"The page content stream exceeds the limit of {maxLength} bytes set by PdfStreamingWriterOptions.MaxPageContentBytes.");
+        }
+
+        return content.GetSpan(length);
     }
 }

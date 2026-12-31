@@ -19,92 +19,80 @@ internal static class TextLayoutWriter
         ContentStreamBuilder destination,
         PdfPageCanvas page,
         TextOperation text,
+        PageResources resources) =>
+        Write(
+            destination,
+            page.Height,
+            text.Text,
+            text.X,
+            text.Y,
+            text.Typeface,
+            text.Size,
+            text.Color,
+            text.CharacterSpacing,
+            text.WordSpacing,
+            text.HorizontalScale,
+            text.Rise,
+            resources);
+
+    /// <summary>Writes one line of text with its text state.</summary>
+    /// <param name="destination">The content stream.</param>
+    /// <param name="pageHeight">The height of the page, which the baseline is measured from.</param>
+    /// <param name="text">The text to draw.</param>
+    /// <param name="x">The x coordinate of the start of the baseline.</param>
+    /// <param name="y">The y coordinate of the baseline.</param>
+    /// <param name="typeface">The face to set the text in.</param>
+    /// <param name="size">The font size in points.</param>
+    /// <param name="color">The fill colour.</param>
+    /// <param name="characterSpacing">Extra space after every glyph, in points.</param>
+    /// <param name="wordSpacing">Extra space after every space character, in points.</param>
+    /// <param name="horizontalScale">The horizontal scale as a percentage.</param>
+    /// <param name="rise">The baseline offset, in points.</param>
+    /// <param name="resources">The resources of the page.</param>
+    public static void Write(
+        ContentStreamBuilder destination,
+        double pageHeight,
+        ReadOnlySpan<char> text,
+        double x,
+        double y,
+        PdfTypeface typeface,
+        double size,
+        PdfColor color,
+        double characterSpacing,
+        double wordSpacing,
+        double horizontalScale,
+        double rise,
         PageResources resources)
     {
-        var font = resources.Font(text.Typeface);
-        var codes = font.Encode(text.Text, out var hexadecimal);
+        var font = resources.Font(typeface);
+        font.ValidateString(text);
 
         destination.Write("BT\n");
         destination.Write("/");
         destination.Write(font.Name);
         destination.Write(" ");
-        destination.WriteNumber(text.Size);
+        destination.WriteNumber(size);
         destination.Write(" Tf\n");
-        destination.WriteNumber(text.CharacterSpacing);
+        destination.WriteNumber(characterSpacing);
         destination.Write(" Tc\n");
-        destination.WriteNumber(text.WordSpacing);
+        destination.WriteNumber(wordSpacing);
         destination.Write(" Tw\n");
-        destination.WriteNumber(text.HorizontalScale);
+        destination.WriteNumber(horizontalScale);
         destination.Write(" Tz\n");
-        destination.WriteNumber(text.Rise);
+        destination.WriteNumber(rise);
         destination.Write(" Ts\n");
-        destination.WriteNumber(text.Color.Red / 255d);
+        destination.WriteNumber(color.Red / 255d);
         destination.Write(" ");
-        destination.WriteNumber(text.Color.Green / 255d);
+        destination.WriteNumber(color.Green / 255d);
         destination.Write(" ");
-        destination.WriteNumber(text.Color.Blue / 255d);
+        destination.WriteNumber(color.Blue / 255d);
         destination.Write(" rg\n");
         destination.Write("1 0 0 1 ");
-        destination.WriteNumber(text.X);
+        destination.WriteNumber(x);
         destination.Write(" ");
-        destination.WriteNumber(page.Height - text.Y);
+        destination.WriteNumber(pageHeight - y);
         destination.Write(" Tm\n");
-        WriteString(destination, codes, hexadecimal);
+        font.WriteString(destination, text);
         destination.Write(" Tj\nET\n");
     }
-
-    /// <summary>Writes a string operand in the form its font needs.</summary>
-    /// <param name="destination">The content stream.</param>
-    /// <param name="codes">The codes of the string.</param>
-    /// <param name="hexadecimal">Whether the codes are written as a hexadecimal string.</param>
-    private static void WriteString(ContentStreamBuilder destination, byte[] codes, bool hexadecimal)
-    {
-        if (hexadecimal)
-        {
-            destination.WriteByte((byte)'<');
-
-            foreach (var code in codes)
-            {
-                destination.WriteByte((byte)HexDigit(code >> 4));
-                destination.WriteByte((byte)HexDigit(code & 0x0F));
-            }
-
-            destination.WriteByte((byte)'>');
-            return;
-        }
-
-        destination.WriteByte((byte)'(');
-
-        foreach (var code in codes)
-        {
-            switch (code)
-            {
-                case (byte)'(':
-                case (byte)')':
-                case (byte)'\\':
-                    destination.WriteByte((byte)'\\');
-                    destination.WriteByte(code);
-                    break;
-
-                case < 32:
-                case > 126:
-                    destination.WriteByte((byte)'\\');
-                    destination.WriteByte((byte)('0' + ((code >> 6) & 0x07)));
-                    destination.WriteByte((byte)('0' + ((code >> 3) & 0x07)));
-                    destination.WriteByte((byte)('0' + (code & 0x07)));
-                    break;
-
-                default:
-                    destination.WriteByte(code);
-                    break;
-            }
-        }
-
-        destination.WriteByte((byte)')');
-    }
-
-    /// <summary>Gets the hexadecimal digit of a nibble.</summary>
-    /// <param name="value">The nibble.</param>
-    /// <returns>The digit, as an ASCII code.</returns>
-    private static char HexDigit(int value) => (char)(value < 10 ? '0' + value : 'A' + value - 10);
 }

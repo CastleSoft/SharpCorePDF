@@ -345,9 +345,9 @@ What the rows say:
   plus the buffers of the writer. For a very large authored document, `SaveAsync(Stream)` writes to a
   caller's stream, but the builder still holds its pages until it is released.
 
-Not covered: fonts with tens of thousands of glyphs, pages with hundreds of operations, a builder shared
-by concurrent callers (it is not thread safe), and a 1000-page document — the 200-page row is the shape,
-not a limit.
+Not covered here: fonts with tens of thousands of glyphs, pages with hundreds of operations, and a builder
+shared by concurrent callers (it is not thread safe); the 1,000-page statement, content compression and the
+forward-only streaming writer are measured in section 14.
 
 ### Issue-closure re-run, 2026-10-22
 
@@ -762,3 +762,80 @@ The peak working set is *not* a clean comparison here: the five-row run prints 9
 the four-row run printed before, because the peak belongs to the process and the rows reuse the same 100 MB
 views; allocations are the number this change moves, and the peak moves only if a reader holds a document
 twice — which is exactly what the merge used to do between its two reads.
+
+## 14. Content compression and the forward-only streaming writer (2026-12-31)
+
+Recorded: 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC, `Release`, on the tree that
+adds `PdfAuthoringOptions.ContentCompression` and `PdfStreamingDocumentWriter`:
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author
+```
+
+The authoring rows below use the same harness as section 8: one warm-up, five measured rounds, a full
+collection before each round, `GC.GetTotalAllocatedBytes(precise: true)` around the measured work, and the
+median of the five rounds. Both the creation date (`2026-01-01T00:00:00Z`) and the document identifier
+(`00112233445566778899AABBCCDDEEFF`) are fixed. The embedded face is the repository fixture
+`DejaVuSans-subset.ttf` (17,572 bytes), parsed before the measured window; the issue's external reference
+used a different ABeeZee subset and different line widths, so the absolute sizes here are the measured
+sizes for this reproducible scenario, not a copy of that baseline.
+
+The workloads are:
+
+* **2-page vector**: two US Letter pages, 100 stroked rectangles per page.
+* **1,000-page statement**: 1,000 US Letter pages, 42 text lines per page (header + 40 statement lines +
+  footer) in the embedded subset.
+* The streaming rows stream the same 1,000-page statement to a `CountingStream` (bytes counted and
+  discarded, so caller destination buffering is excluded) and format each line into a reusable `char`
+  buffer through `PdfStreamingPage.DrawText(ReadOnlySpan<char>, ..., PdfColor)`, so the allocation figure
+  is the writer's work rather than per-line string formatting. The in-memory statement rows use strings,
+  as section 8 and the issue's baseline do.
+
+### Content compression (`PdfAuthoringOptions.ContentCompression`)
+
+| Workload (in-memory builder) | Compression | Allocated (median) | Wall (median) | Output | Ratio vs uncompressed | Live after GC |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 pages, 100 strokes | `None` | 327 KB | 0.68 ms | 16,352 B | 1.00x | 0.54 MB |
+| 2 pages, 100 strokes | `Flate` | 307 KB | 0.74 ms | 3,267 B | **5.01x smaller** (-80.02%) | 0.53 MB |
+| 1,000 pages, 42 lines | `None` | 94,094 KB | 92.31 ms | 11,029,008 B | 1.00x | 11.05 MB |
+| 1,000 pages, 42 lines | `Flate` | 60,360 KB | 208.99 ms | 715,315 B | **15.42x smaller** (-93.51%) | 1.21 MB |
+
+The exact output ratios are `16,352 / 3,267 = 5.0052` and `11,029,008 / 715,315 = 15.4184`. Flate costs
+about 0.06 ms on the tiny vector row and 116.7 ms (2.26x the uncompressed wall time) on the 1,000-page
+statement, while cutting that document's output by 10.31 MB and its allocation by 33.7 MB. The live-after-GC
+reading is 11.05 MB uncompressed and 1.21 MB compressed in this run; the allocation column is the
+regression gate.
+
+### Forward-only streaming writer (`PdfStreamingDocumentWriter`)
+
+| Workload (1,000-page statement) | Compression | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Streaming writer | `None` | **285 KB** | 81.50 ms | 11,029,008 B | 0.60 MB |
+| Streaming writer | `Flate` | **512 KB** | 171.10 ms | 715,315 B | 0.60 MB |
+
+Both streaming rows are below the 1 MB handler allocation target (excluding caller destination
+buffering), and the allocation does not scale with page content: the retained state is the page offset
+table, the page-number list, the reusable page content buffer and the glyph bookkeeping. The output is
+byte-for-byte identical to the in-memory builder for the same fixed identity, uncompressed and compressed:
+the SHA-256 of both uncompressed files is `64C6016D314795FA74066885B727C976E54997A735D6C75FAE51B463C218F54C`
+and of both compressed files is `D5A58E12CD199D3A66CAEA95FD08E9564958FF1C71B92341125E88A874B1608C`.
+The uncompressed default still leaves the existing reproducibility tests byte-identical, as the
+`PdfDocumentBuilderTests` and `PdfStreamingDocumentWriterTests` suites assert.
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems, every page readable and every
+  stream decoded (0 failed) for the 2-page vector (uncompressed and Flate), the 1,000-page statement
+  (uncompressed and Flate, built in memory and streamed; 1,003 streams decoded), and the compressed
+  PDF/A-1b, -2b, -2u, -3b, -3u and -4 conversions of the authored page.
+* **pypdf 7.4.2** (`strict=True`) and **MuPDF 1.28.2**: open the 1,000-page statement files with 1,000
+  pages and the expected first and last page text, and open the vector and all six PDF/A files. The
+  validation corpus now also contains `text-compressed.pdf` and `text-streaming.pdf`; `validate-text.py`
+  reads their lines back with pypdf, pdfminer.six and MuPDF, and `validate-pdf.py` reports no problems for
+  them.
+* **veraPDF was not installed** on this workstation (`validate-pdfa.py` exits 2 with "veraPDF was not
+  found"); independent PDF/A conformance validation was therefore not re-run here. The in-suite
+  `Flate_content_converts_to_every_pdf_a_profile` theory converts a Flate-content authored document to all
+  six profiles through `PdfAWriter` and asserts `IsWritten` and empty `UnsatisfiedRequirements`.
+* **fontTools was not installed** for `validate-fonts.py`, so that checker skipped the embedded-font
+  documents; qpdf decoded their font programs without error and pypdf/pdfminer/MuPDF extracted their text.

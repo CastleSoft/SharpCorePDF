@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using SharpCorePDF.Domain.ValueObjects;
-using SharpCorePDF.Infrastructure.Pdf;
 
 namespace SharpCorePDF.Infrastructure.Authoring;
 
@@ -15,7 +14,7 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// </remarks>
 internal sealed class AuthoringResources
 {
-    private readonly PdfWriter writer;
+    private readonly IPdfObjectSink writer;
     private readonly Dictionary<PdfTypeface, FontResource> embedded = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<StandardFont, FontResource> standard = [];
     private readonly Dictionary<string, ImageResource> images = new(StringComparer.Ordinal);
@@ -25,8 +24,8 @@ internal sealed class AuthoringResources
     private int imageCount;
 
     /// <summary>Initializes a new instance of the <see cref="AuthoringResources"/> class.</summary>
-    /// <param name="writer">The writer of the document.</param>
-    public AuthoringResources(PdfWriter writer) => this.writer = writer ?? throw new ArgumentNullException(nameof(writer));
+    /// <param name="writer">The object sink of the document.</param>
+    public AuthoringResources(IPdfObjectSink writer) => this.writer = writer ?? throw new ArgumentNullException(nameof(writer));
 
     /// <summary>Starts the resource set of one page.</summary>
     /// <returns>The resource set.</returns>
@@ -80,18 +79,18 @@ internal sealed class AuthoringResources
 
     /// <summary>Writes every font and image object of the document.</summary>
     /// <param name="hash">The digest that identifies the document, which receives the resource bytes.</param>
-    public void WriteObjects(IncrementalHash hash)
+    public void WriteObjects(IncrementalHash? hash)
     {
         foreach (var image in imagesInOrder)
         {
             image.Write(writer);
-            hash.AppendData(Convert.FromHexString(image.Key));
+            hash?.AppendData(Convert.FromHexString(image.Key));
         }
 
         foreach (var font in fontsInOrder)
         {
             font.Write(writer);
-            hash.AppendData(font.Fingerprint);
+            hash?.AppendData(font.Fingerprint);
         }
     }
 }

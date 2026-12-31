@@ -31,6 +31,13 @@ internal sealed class CountingStream : Stream
     public override void WriteByte(byte value) => Written++;
 
     /// <inheritdoc />
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        Written += buffer.Length;
+        return ValueTask.CompletedTask;
+    }
+
+    /// <inheritdoc />
     public override void Flush()
     {
     }

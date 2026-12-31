@@ -24,6 +24,23 @@ nothing ran for it and the feed stayed at `1.8.0`. The entry below is kept becau
 is real and it is what the tree held that day; the content reaches the feed inside `1.10.0`, which is the
 version that was published on 2026-12-11.
 
+## [Unreleased]
+
+### Added
+
+- **Compress authored page content streams.** `PdfAuthoringOptions.ContentCompression` selects
+  `PdfContentCompression.None` (the default, so existing documents keep their exact bytes) or
+  `PdfContentCompression.Flate`, which writes drawn page content with `/Filter /FlateDecode`. XMP
+  metadata and imported pages stay uncompressed; Flate content converts to every PDF/A profile the writer
+  supports. Measured on the repository's 1,000-page statement: 11,029,008 -> 715,315 B (15.42x) and
+  2-page vector: 16,352 -> 3,267 B (5.01x); see `docs/measurements.md` section 14.
+- **Forward-only streaming authoring writer.** `PdfStreamingDocumentWriter` and `PdfStreamingPage`
+  (configured by `PdfStreamingWriterOptions`) write each completed fixed-position page once to a
+  caller-owned stream with bounded buffers, async backpressure and cancellation, explicit page and content
+  limits, and a failure contract that says partial output is not publishable. A 1,000-page statement
+  allocated 285 KB uncompressed and 512 KB with Flate in the handler (excluding the destination), and its
+  output was byte-identical to `PdfDocumentBuilder`'s for the same fixed identity.
+
 ## [1.12.0] - 2026-12-25
 
 ### Fixed

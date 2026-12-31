@@ -1,1 +1,63 @@
 #nullable enable
+SharpCorePDF.Infrastructure.PdfContentCompression
+SharpCorePDF.Infrastructure.PdfContentCompression.Flate = 1 -> SharpCorePDF.Infrastructure.PdfContentCompression
+SharpCorePDF.Infrastructure.PdfContentCompression.None = 0 -> SharpCorePDF.Infrastructure.PdfContentCompression
+SharpCorePDF.Infrastructure.PdfAuthoringOptions.ContentCompression.get -> SharpCorePDF.Infrastructure.PdfContentCompression
+SharpCorePDF.Infrastructure.PdfAuthoringOptions.ContentCompression.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.Authoring.get -> SharpCorePDF.Infrastructure.PdfAuthoringOptions!
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.Authoring.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.BufferSize.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.BufferSize.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.LeaveOpen.get -> bool
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.LeaveOpen.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxPageContentBytes.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxPageContentBytes.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxPages.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.MaxPages.init -> void
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.Validate() -> System.Collections.Generic.IReadOnlyList<string!>!
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.PdfStreamingWriterOptions() -> void
+override SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.Equals(object? obj) -> bool
+override SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.GetHashCode() -> int
+override SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.ToString() -> string!
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.<Clone>$() -> SharpCorePDF.Infrastructure.PdfStreamingWriterOptions!
+SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.Equals(SharpCorePDF.Infrastructure.PdfStreamingWriterOptions? other) -> bool
+static SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.Default.get -> SharpCorePDF.Infrastructure.PdfStreamingWriterOptions!
+static SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.operator !=(SharpCorePDF.Infrastructure.PdfStreamingWriterOptions? left, SharpCorePDF.Infrastructure.PdfStreamingWriterOptions? right) -> bool
+static SharpCorePDF.Infrastructure.PdfStreamingWriterOptions.operator ==(SharpCorePDF.Infrastructure.PdfStreamingWriterOptions? left, SharpCorePDF.Infrastructure.PdfStreamingWriterOptions? right) -> bool
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.Options.get -> SharpCorePDF.Infrastructure.PdfStreamingWriterOptions!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.PageCount.get -> int
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.BytesWritten.get -> long
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.Metadata.get -> SharpCorePDF.Domain.ValueObjects.PdfMetadata!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.WithMetadata(SharpCorePDF.Domain.ValueObjects.PdfMetadata! metadata) -> SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.BeginPage(SharpCorePDF.Domain.ValueObjects.PdfPageSize size) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.CompletePageAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.CompleteAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+static SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter.Create(System.IO.Stream! destination, SharpCorePDF.Infrastructure.PdfStreamingWriterOptions? options = null) -> SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter!
+SharpCorePDF.Infrastructure.PdfStreamingPage
+SharpCorePDF.Infrastructure.PdfStreamingPage.Size.get -> SharpCorePDF.Domain.ValueObjects.PdfPageSize
+SharpCorePDF.Infrastructure.PdfStreamingPage.Width.get -> double
+SharpCorePDF.Infrastructure.PdfStreamingPage.Height.get -> double
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawText(string! text, double x, double y, SharpCorePDF.Infrastructure.PdfTypeface! typeface, double fontSize) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawText(string! text, double x, double y, SharpCorePDF.Infrastructure.PdfTypeface! typeface, double fontSize, SharpCorePDF.Domain.ValueObjects.PdfColor color) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawText(System.ReadOnlySpan<char> text, double x, double y, SharpCorePDF.Infrastructure.PdfTypeface! typeface, double fontSize, SharpCorePDF.Domain.ValueObjects.PdfColor color) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawTextLayout(SharpCorePDF.Infrastructure.Authoring.PdfTextLayout! layout, SharpCorePDF.Domain.ValueObjects.PdfPoint origin) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawLine(SharpCorePDF.Domain.ValueObjects.PdfPoint from, SharpCorePDF.Domain.ValueObjects.PdfPoint to, SharpCorePDF.Domain.ValueObjects.PdfStroke! stroke) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawRectangle(SharpCorePDF.Domain.ValueObjects.PdfRectangle! rectangle, SharpCorePDF.Domain.ValueObjects.PdfPaint? fill, SharpCorePDF.Domain.ValueObjects.PdfStroke? stroke) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawEllipse(SharpCorePDF.Domain.ValueObjects.PdfRectangle! bounds, SharpCorePDF.Domain.ValueObjects.PdfPaint? fill, SharpCorePDF.Domain.ValueObjects.PdfStroke? stroke) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawPath(SharpCorePDF.Domain.ValueObjects.PdfPath! path, SharpCorePDF.Domain.ValueObjects.PdfPaint? fill, SharpCorePDF.Domain.ValueObjects.PdfStroke? stroke) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.SaveState() -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.RestoreState() -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.SetAlpha(double alpha, SharpCorePDF.Domain.ValueObjects.PdfBlendMode blendMode = SharpCorePDF.Domain.ValueObjects.PdfBlendMode.Normal) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.SetClip(SharpCorePDF.Domain.ValueObjects.PdfPath! path, SharpCorePDF.Domain.ValueObjects.PdfFillRule fillRule = SharpCorePDF.Domain.ValueObjects.PdfFillRule.NonZero) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.SetTransform(SharpCorePDF.Domain.ValueObjects.PdfMatrix matrix) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.FillPath(SharpCorePDF.Domain.ValueObjects.PdfPath! path) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.StrokePath(SharpCorePDF.Domain.ValueObjects.PdfPath! path) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.SetFillColor(string! colorSpaceName, System.Collections.Generic.IReadOnlyList<double>! components) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.SetStrokeColor(string! colorSpaceName, System.Collections.Generic.IReadOnlyList<double>! components) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawImage(System.ReadOnlyMemory<byte> image, double x, double y, double width, double height) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawImage(System.ReadOnlyMemory<byte> image, double x, double y) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawImage(SharpCorePDF.Infrastructure.Authoring.PdfImage! image, double x, double y, double width, double height) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
+SharpCorePDF.Infrastructure.PdfStreamingPage.DrawImage(SharpCorePDF.Infrastructure.Authoring.PdfImage! image, double x, double y) -> SharpCorePDF.Infrastructure.PdfStreamingPage!
