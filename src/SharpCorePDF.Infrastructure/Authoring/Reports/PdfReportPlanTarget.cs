@@ -3,6 +3,9 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <summary>Receives report pages and placed text lines as a deterministic planner produces them.</summary>
 internal interface IPdfReportPageTarget
 {
+    /// <summary>Gets a value indicating whether the target needs the placed line objects.</summary>
+    bool RequiresLineContent { get; }
+
     /// <summary>Starts a page with its one-based page number.</summary>
     /// <param name="pageNumber">The one-based page number.</param>
     void BeginPage(int pageNumber);
@@ -12,7 +15,18 @@ internal interface IPdfReportPageTarget
     void AddLine(PdfReportTextOperation operation);
 
     /// <summary>Finishes the active page.</summary>
-    void EndPage();
+    ValueTask EndPageAsync();
+}
+
+/// <summary>A target that can paint a plain single-run line directly from a span.</summary>
+internal interface IPdfReportDirectTextTarget : IPdfReportPageTarget
+{
+    /// <summary>Paints one non-justified line at a baseline.</summary>
+    /// <param name="style">The style the line is drawn with.</param>
+    /// <param name="text">The characters of the line; empty lines are not passed.</param>
+    /// <param name="x">The x coordinate of the start of the baseline.</param>
+    /// <param name="baseline">The y coordinate of the baseline.</param>
+    void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline);
 }
 
 /// <summary>Collects planned pages and their placed lines in memory for the builder render path.</summary>
@@ -23,6 +37,8 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget
 
     /// <summary>Gets the collected pages, in order.</summary>
     public IReadOnlyList<PdfReportPlannedPage> Pages => pages;
+
+    public bool RequiresLineContent => true;
 
     public void BeginPage(int pageNumber)
     {
@@ -41,5 +57,35 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget
         current.Text.Add(operation);
     }
 
-    public void EndPage() => current = null;
+    public ValueTask EndPageAsync()
+    {
+        current = null;
+        return default;
+    }
+}
+
+/// <summary>Counts planned pages and lines for the counting pass without retaining any drawing state.</summary>
+internal sealed class PdfReportCountingTarget : IPdfReportDirectTextTarget
+{
+    public int PageCount { get; private set; }
+
+    public bool RequiresLineContent => false;
+
+    public void BeginPage(int pageNumber)
+    {
+        _ = pageNumber;
+        PageCount++;
+    }
+
+    public void AddLine(PdfReportTextOperation operation) => _ = operation;
+
+    public void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline)
+    {
+        _ = style;
+        _ = text;
+        _ = x;
+        _ = baseline;
+    }
+
+    public ValueTask EndPageAsync() => default;
 }

@@ -13,15 +13,28 @@ internal sealed partial class PdfReportPlanner
 {
     private const double Tolerance = 1e-6;
     private readonly PdfReportLayoutOptions layoutOptions;
+    private readonly PdfReportRenderGuard? guard;
+    private readonly long? maxWork;
+    private readonly PdfReportPlanBudget budget;
+    private readonly PdfReportParagraphWalker walker = new();
     private IPdfReportPageTarget? target;
     private int pageCount;
+    private long work;
+    private long paragraphBudget;
 
     /// <summary>Initializes a new instance of the <see cref="PdfReportPlanner"/> class.</summary>
     /// <param name="options">The page geometry, bands and guard rails.</param>
+    /// <param name="guard">Cancellation and deadline observer, or <see langword="null"/> for none.</param>
+    /// <param name="maxWork">Maximum placed lines per planning pass, or <see langword="null"/> for none.</param>
+    /// <param name="maxPlanBytes">Maximum plan state bytes held at once, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The options leave no positive content area.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The page size is not positive or <see cref="PdfReportLayoutOptions.MaxPages"/> is not positive.</exception>
-    public PdfReportPlanner(PdfReportLayoutOptions options)
+    public PdfReportPlanner(
+        PdfReportLayoutOptions options,
+        PdfReportRenderGuard? guard = null,
+        long? maxWork = null,
+        int? maxPlanBytes = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -31,6 +44,16 @@ internal sealed partial class PdfReportPlanner
                 nameof(options),
                 maxPages,
                 "The maximum page count must be greater than zero when it is set.");
+        }
+
+        if (maxWork is { } workLimit && workLimit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxWork), workLimit, "The work limit must be greater than zero when it is set.");
+        }
+
+        if (maxPlanBytes is { } planLimit && planLimit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxPlanBytes), planLimit, "The plan byte limit must be greater than zero when it is set.");
         }
 
         var pageWidth = options.PageSize.WidthPoints;
@@ -58,6 +81,9 @@ internal sealed partial class PdfReportPlanner
         }
 
         layoutOptions = options;
+        this.guard = guard;
+        this.maxWork = maxWork;
+        budget = new PdfReportPlanBudget(maxPlanBytes);
         CursorY = ContentTop;
     }
 
@@ -98,42 +124,60 @@ internal sealed partial class PdfReportPlanner
     /// <summary>Plans every element in order and forwards each page and placed line to a target.</summary>
     /// <param name="elements">The elements to flow.</param>
     /// <param name="pageTarget">The target that receives pages and placed lines as they are produced.</param>
-    public void PlanTo(IReadOnlyList<IPdfReportElement> elements, IPdfReportPageTarget pageTarget)
+    public void PlanTo(IReadOnlyList<IPdfReportElement> elements, IPdfReportPageTarget pageTarget) =>
+        PlanToAsync(elements, pageTarget).AsTask().GetAwaiter().GetResult();
+
+    /// <summary>Plans every element in order and forwards each page asynchronously to a target.</summary>
+    /// <param name="elements">The elements to flow.</param>
+    /// <param name="pageTarget">The target that receives pages and placed lines as they are produced.</param>
+    /// <returns>A task that completes when the last page was finished.</returns>
+    public async ValueTask PlanToAsync(IReadOnlyList<IPdfReportElement> elements, IPdfReportPageTarget pageTarget)
     {
         ArgumentNullException.ThrowIfNull(elements);
         ArgumentNullException.ThrowIfNull(pageTarget);
 
         target = pageTarget;
         pageCount = 0;
+        work = 0;
+        paragraphBudget = 0;
         CursorY = ContentTop;
+        guard?.ThrowIfStopped();
         pageCount = 1;
         target.BeginPage(pageCount);
 
-        foreach (var element in elements)
+        try
         {
-            switch (element)
+            foreach (var element in elements)
             {
-                case PdfReportParagraphElement paragraph:
-                    PlanParagraph(paragraph);
-                    break;
+                switch (element)
+                {
+                    case PdfReportParagraphElement paragraph:
+                        await PlanParagraphAsync(paragraph).ConfigureAwait(false);
+                        break;
 
-                case PdfReportTableElement table:
-                    PlanTable(table);
-                    break;
+                    case PdfReportTableElement table:
+                        await PlanTableAsync(table).ConfigureAwait(false);
+                        break;
 
-                default:
-                    throw new InvalidOperationException(
-                        $"The report element type '{element.GetType().Name}' is not one the planner knows.");
+                    default:
+                        throw new InvalidOperationException(
+                            $"The report element type '{element.GetType().Name}' is not one the planner knows.");
+                }
             }
-        }
 
-        target.EndPage();
-        target = null;
+            await target.EndPageAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseWalkerBudget();
+            target = null;
+        }
     }
 
     /// <summary>Starts a new page and enforces the page limit.</summary>
+    /// <returns>A task that completes when the previous page ended and the new one began.</returns>
     /// <exception cref="InvalidOperationException">The new page would exceed <see cref="PdfReportLayoutOptions.MaxPages"/>.</exception>
-    private void NewPage()
+    private async ValueTask NewPageAsync()
     {
         if (layoutOptions.MaxPages is { } maxPages && pageCount >= maxPages)
         {
@@ -141,10 +185,12 @@ internal sealed partial class PdfReportPlanner
                 $"The report needs more than the {maxPages} page(s) allowed by MaxPages.");
         }
 
-        target!.EndPage();
+        guard?.ThrowIfStopped();
+        await target!.EndPageAsync().ConfigureAwait(false);
         pageCount++;
         target.BeginPage(pageCount);
         CursorY = ContentTop;
+        guard?.ThrowIfStopped();
     }
 
     /// <summary>Computes how many whole lines of a height fit in the available height.</summary>
@@ -182,6 +228,51 @@ internal sealed partial class PdfReportPlanner
     /// <param name="baseline">The baseline y coordinate the line should land on, in canvas coordinates.</param>
     private void AddLine(PdfTextStyle style, PdfTextLine line, double left, double baseline)
     {
-        target!.AddLine(new PdfReportTextOperation(style, line, new PdfPoint(left, baseline - line.Baseline)));
+        RecordWork();
+
+        if (!target!.RequiresLineContent)
+        {
+            return;
+        }
+
+        target.AddLine(new PdfReportTextOperation(style, line, new PdfPoint(left, baseline - line.Baseline)));
+    }
+
+    /// <summary>Records one placed line against the work quota and observes cancellation.</summary>
+    /// <exception cref="InvalidOperationException">The report exceeds <c>MaxWork</c>.</exception>
+    private void RecordWork()
+    {
+        work++;
+
+        if (maxWork is { } limit && work > limit)
+        {
+            throw new InvalidOperationException(
+                $"The report exceeded the MaxWork limit of {limit} placed line(s) while planning.");
+        }
+
+        guard?.ThrowIfStopped();
+    }
+
+    /// <summary>Updates the plan-state budget with the walker's current reusable buffers.</summary>
+    /// <param name="paragraphWalker">The paragraph walker.</param>
+    private void ChargeWalkerBudget(PdfReportParagraphWalker paragraphWalker)
+    {
+        var estimate = paragraphWalker.EstimatedBytes;
+
+        if (estimate > paragraphBudget)
+        {
+            budget.Reserve(estimate - paragraphBudget, "paragraph line buffer");
+            paragraphBudget = estimate;
+        }
+    }
+
+    /// <summary>Releases the paragraph walker's plan-state charge.</summary>
+    private void ReleaseWalkerBudget()
+    {
+        if (paragraphBudget > 0)
+        {
+            budget.Release(paragraphBudget);
+            paragraphBudget = 0;
+        }
     }
 }

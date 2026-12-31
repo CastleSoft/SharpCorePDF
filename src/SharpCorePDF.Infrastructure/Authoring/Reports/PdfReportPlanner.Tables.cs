@@ -7,69 +7,128 @@ internal sealed partial class PdfReportPlanner
 {
     /// <summary>Plans one table, repeating its header on continuation pages when asked.</summary>
     /// <param name="element">The table element.</param>
-    private void PlanTable(PdfReportTableElement element)
+    private async ValueTask PlanTableAsync(PdfReportTableElement element)
     {
         var table = element.Table;
         var options = element.Options;
         var columns = table.Columns;
         var padding = options.CellPadding;
         var (lefts, innerWidths) = ColumnGeometry(columns, padding);
-        var headerLayouts = WrapCells(
-            columns.Select(column => column.Header).ToArray(),
-            options.HeaderStyle,
-            innerWidths,
-            columns);
-        var headerLineHeight = LineHeight(options.HeaderStyle);
-        var headerLineCount = MaxLineCount(headerLayouts);
-        var headerHeight = (headerLineCount * headerLineHeight) + (2d * padding);
-        var cellLineHeight = LineHeight(options.CellStyle);
+        var headerCharge = 0L;
 
-        if (headerHeight > ContentHeight + Tolerance)
+        for (var index = 0; index < columns.Count; index++)
         {
-            throw new InvalidOperationException(
-                $"The table header is {headerHeight:0.###} points tall and does not fit the {ContentHeight:0.###} point report content area.");
+            headerCharge += EstimateCell(columns[index].Header);
         }
 
-        var fullBodyArea = ContentHeight - headerHeight;
-        PlannedRow? firstRow = table.Rows.Count > 0 ? BuildRow(table.Rows[0], options, columns, innerWidths, cellLineHeight) : null;
-        var minimumFirstRow = firstRow is null
-            ? 0d
-            : FirstRowMinimum(firstRow, fullBodyArea, cellLineHeight, padding, options.RowBreakPolicy);
+        budget.Reserve(headerCharge, "table header");
+        var firstRowCharge = 0L;
 
-        if (CursorY + headerHeight + minimumFirstRow > ContentBottom + Tolerance)
+        try
         {
-            NewPage();
+            var headerLayouts = WrapCells(
+                columns.Select(column => column.Header).ToArray(),
+                options.HeaderStyle,
+                innerWidths,
+                columns);
+            var headerLineHeight = LineHeight(options.HeaderStyle);
+            var headerLineCount = MaxLineCount(headerLayouts);
+            var headerHeight = (headerLineCount * headerLineHeight) + (2d * padding);
+            var cellLineHeight = LineHeight(options.CellStyle);
 
-            if (ContentTop + headerHeight + minimumFirstRow > ContentBottom + Tolerance)
+            if (headerHeight > ContentHeight + Tolerance)
             {
                 throw new InvalidOperationException(
-                    $"The table header and the first row do not fit the {ContentHeight:0.###} point report content area.");
+                    $"The table header is {headerHeight:0.###} points tall and does not fit the {ContentHeight:0.###} point report content area.");
             }
+
+            var fullBodyArea = ContentHeight - headerHeight;
+            PlannedRow? firstRow = null;
+
+            if (table.Rows.Count > 0)
+            {
+                firstRowCharge = EstimateRow(table.Rows[0], columns.Count);
+                budget.Reserve(firstRowCharge, "table row");
+                firstRow = BuildRow(table.Rows[0], options, columns, innerWidths, cellLineHeight);
+            }
+
+            var minimumFirstRow = firstRow is null
+                ? 0d
+                : FirstRowMinimum(firstRow, fullBodyArea, cellLineHeight, padding, options.RowBreakPolicy);
+
+            if (CursorY + headerHeight + minimumFirstRow > ContentBottom + Tolerance)
+            {
+                await NewPageAsync().ConfigureAwait(false);
+
+                if (ContentTop + headerHeight + minimumFirstRow > ContentBottom + Tolerance)
+                {
+                    throw new InvalidOperationException(
+                        $"The table header and the first row do not fit the {ContentHeight:0.###} point report content area.");
+                }
+            }
+
+            DrawHeader(headerLayouts, options.HeaderStyle, lefts, padding, headerLineHeight, CursorY);
+            CursorY += headerHeight;
+
+            for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+            {
+                PlannedRow row;
+                var rowCharge = 0L;
+
+                if (rowIndex == 0 && firstRow is not null)
+                {
+                    row = firstRow;
+                    rowCharge = firstRowCharge;
+                    firstRowCharge = 0;
+                }
+                else
+                {
+                    rowCharge = EstimateRow(table.Rows[rowIndex], columns.Count);
+                    budget.Reserve(rowCharge, "table row");
+                    row = BuildRow(table.Rows[rowIndex], options, columns, innerWidths, cellLineHeight);
+                }
+
+                try
+                {
+                    await PlaceRowAsync(
+                        row,
+                        rowIndex,
+                        options,
+                        lefts,
+                        padding,
+                        headerLayouts,
+                        headerHeight,
+                        headerLineHeight,
+                        cellLineHeight,
+                        fullBodyArea).ConfigureAwait(false);
+                }
+                finally
+                {
+                    budget.Release(rowCharge);
+                }
+            }
+
+            CursorY += options.SpaceAfter;
         }
-
-        DrawHeader(headerLayouts, options.HeaderStyle, lefts, padding, headerLineHeight, CursorY);
-        CursorY += headerHeight;
-
-        for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+        finally
         {
-            var row = rowIndex == 0 && firstRow is not null
-                ? firstRow
-                : BuildRow(table.Rows[rowIndex], options, columns, innerWidths, cellLineHeight);
+            budget.Release(firstRowCharge);
+            budget.Release(headerCharge);
+        }
+    }
 
-            PlaceRow(
-                row,
-                rowIndex,
-                options,
-                lefts,
-                padding,
-                headerLayouts,
-                headerHeight,
-                headerLineHeight,
-                cellLineHeight,
-                fullBodyArea);
+    private static long EstimateCell(string text) => 256L + (text.Length * 4L);
+
+    private static long EstimateRow(IReadOnlyList<string> cells, int count)
+    {
+        var bytes = 64L;
+
+        for (var index = 0; index < count; index++)
+        {
+            bytes += EstimateCell(cells[index]);
         }
 
-        CursorY += options.SpaceAfter;
+        return bytes;
     }
 
     private (double[] Lefts, double[] InnerWidths) ColumnGeometry(
@@ -176,7 +235,7 @@ internal sealed partial class PdfReportPlanner
         return minimumLineChunk;
     }
 
-    private void PlaceRow(
+    private async ValueTask PlaceRowAsync(
         PlannedRow row,
         int rowIndex,
         PdfReportTableOptions options,
@@ -196,13 +255,13 @@ internal sealed partial class PdfReportPlanner
 
         if (row.Height <= fullBodyArea + Tolerance)
         {
-            BreakTablePage(
+            await BreakTablePageAsync(
                 options,
                 lefts,
                 padding,
                 headerLayouts,
                 headerHeight,
-                headerLineHeight);
+                headerLineHeight).ConfigureAwait(false);
             DrawRowChunk(row, 0, row.LineCount, CursorY, options.CellStyle, lefts, padding, cellLineHeight);
             return;
         }
@@ -213,7 +272,7 @@ internal sealed partial class PdfReportPlanner
                 $"Table row {rowIndex + 1} is {row.Height:0.###} points tall and does not fit the {fullBodyArea:0.###} points below the table header; use PdfReportRowBreakPolicy.AllowSplit or a smaller row.");
         }
 
-        PlaceOversizedRow(
+        await PlaceOversizedRowAsync(
             row,
             options,
             lefts,
@@ -221,10 +280,10 @@ internal sealed partial class PdfReportPlanner
             headerLayouts,
             headerHeight,
             headerLineHeight,
-            cellLineHeight);
+            cellLineHeight).ConfigureAwait(false);
     }
 
-    private void PlaceOversizedRow(
+    private async ValueTask PlaceOversizedRowAsync(
         PlannedRow row,
         PdfReportTableOptions options,
         double[] lefts,
@@ -243,7 +302,8 @@ internal sealed partial class PdfReportPlanner
 
             if (capacity <= 0)
             {
-                BreakTablePage(options, lefts, padding, headerLayouts, headerHeight, headerLineHeight);
+                await BreakTablePageAsync(options, lefts, padding, headerLayouts, headerHeight, headerLineHeight)
+                    .ConfigureAwait(false);
                 capacity = LinesThatFit(Remaining - (2d * padding), cellLineHeight);
 
                 if (capacity <= 0)
@@ -265,12 +325,13 @@ internal sealed partial class PdfReportPlanner
 
             if (remainingLines > 0)
             {
-                BreakTablePage(options, lefts, padding, headerLayouts, headerHeight, headerLineHeight);
+                await BreakTablePageAsync(options, lefts, padding, headerLayouts, headerHeight, headerLineHeight)
+                    .ConfigureAwait(false);
             }
         }
     }
 
-    private void BreakTablePage(
+    private async ValueTask BreakTablePageAsync(
         PdfReportTableOptions options,
         double[] lefts,
         double padding,
@@ -278,7 +339,7 @@ internal sealed partial class PdfReportPlanner
         double headerHeight,
         double headerLineHeight)
     {
-        NewPage();
+        await NewPageAsync().ConfigureAwait(false);
 
         if (options.RepeatHeader)
         {
