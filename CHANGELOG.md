@@ -4,6 +4,17 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+### Added
+
+- **Report visual style primitives and theme tokens.** `SharpCorePDF.Infrastructure.Authoring.Reports`
+  gains immutable, validated style values reusable by every report backend: solid fills (`PdfReportFill`),
+  per-edge borders with deterministic collapse and paint order (`PdfReportBorder`, `PdfReportBorderSide`,
+  `PdfReportBorderStyle`, `PdfReportBorderEdge`), per-side thickness (`PdfReportThickness`), corner
+  radius (`PdfReportCornerRadius`), extended text style with colour, background, underline, strike-through
+  and alignment (`PdfReportTextStyle`), image fit/DPI/max-size helpers (`PdfReportImageStyle`), and an
+  immutable `PdfReportTheme` with named style tokens and layered `PdfReportStyleOverride` precedence.
+  Existing report output is unchanged when no new style value is used.
+
 ## [1.13.0] - 2026-12-31
 
 ### Added

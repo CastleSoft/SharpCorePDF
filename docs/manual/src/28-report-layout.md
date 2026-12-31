@@ -108,6 +108,27 @@ one-line chunk of a split row) must fit together, or the table starts on the nex
 The table profile draws text only: there are no borders, backgrounds, column or row spans, nested tables,
 images or footnotes.
 
+## Visual style primitives and themes
+
+The style vocabulary is independent of `PdfDocumentBuilder` and the streaming writer, so the same value
+can be used by any report backend. All types are immutable and value-comparable, validate their inputs at
+construction, and refuse negative or non-finite lengths rather than clamping them.
+
+| Type | What it describes |
+| --- | --- |
+| `PdfReportFill` | `None` or a solid colour with opacity from 0 to 1; `ToPaint()` returns the drawing paint. |
+| `PdfReportBorderStyle`, `PdfReportBorderEdge`, `PdfReportBorderSide`, `PdfReportBorder` | Per-edge borders: width, colour, opacity and `None`, `Solid`, `Dashed` or `Dotted`. `Collapse` resolves shared edges deterministically (painted beats none, wider wins, solid beats dashed beats dotted, earlier edge wins ties); `PaintingOrder` is top, right, bottom, left. |
+| `PdfReportThickness` | Top, right, bottom and left lengths in points, with `Uniform`, `Symmetric`, `Horizontal` and `Vertical`. |
+| `PdfReportCornerRadius` | Four corner radii; `Fit(width, height)` limits them to half the smaller box dimension and `Quantize(step)` rounds them deterministically. |
+| `PdfReportTextStyle` | Extends `PdfTextStyle` with foreground colour, background fill, optional underline and strike-through, `PdfTextAlignment` and `PdfReportVerticalAlignment`. |
+| `PdfReportImageStyle`, `PdfReportImageFit`, `PdfReportImagePlacement`, `PdfReportSize` | Image fit (`Natural`, `Contain`, `Cover`, `Stretch`), horizontal and vertical alignment, DPI-to-points conversion and optional maximum dimensions; `Place` computes the placed size and offset in a box. |
+| `PdfReportStyle`, `PdfReportStyleOverride`, `PdfReportStyleToken`, `PdfReportTheme` | Resolved style values, partial override layers (a null field inherits and an explicit `None` clears), and immutable named tokens. Resolution walks the base token chain from the document style upward and applies each layer deterministically; the caller can layer table, row, column and cell overrides with `Apply` or `Resolve(token, overrides)`. |
+
+Borders, fills, rounded corners, text styling and image fit helpers are the vocabulary the visual table
+and page-composition features build on; the 1.13.0 text-only layout itself does not yet paint them, so
+existing reports keep their exact bytes. The theme refuses duplicate token names, missing base tokens and
+inheritance cycles when it is constructed, and it has no mutable global state.
+
 ## Limits and refusals
 
 `MaxPages` is checked as the report is planned. Planning finishes before the builder receives any page, so
