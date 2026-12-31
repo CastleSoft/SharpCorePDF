@@ -245,8 +245,8 @@ This is a text layout, not a typesetting engine:
   per-word styling.
 * **No flow in this layout.** `PdfTextLayouter` has no tables, columns, page breaks, footnotes, floats or
   text wrapped around an image: a block that does not fit a page runs off it. The optional report layout in
-  Chapter 28 wraps and flows paragraphs and simple tables across pages; the text layout stays a fixed-box
-  primitive.
+  Chapter 28 wraps and flows paragraphs, rich inline flow and styled tables across pages; the text layout
+  stays a fixed-box primitive.
 * **No vertical text and no rotation.** `DrawTextLayout` writes horizontal text; a rotated block needs the
   page canvas transform, which is a drawing concern.
 * **No last-line justification** and no shrinking of a gap: justification only ever adds space between words.

@@ -18,9 +18,12 @@ nuget.org, pushed on 2026-12-31** (run `52970674025`, tag `v1.13.0` on `0e06885`
 2026-12-25 (run `51839493224`, tag `v1.12.0` on `9cf7576`), and `1.11.0` was
 pushed on 2026-12-15 (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
-or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
-below record how each version reached the feed rather than what the tree holds now; the
-[`G1–G9 at 1.13.0`](#g1g9-at-1130-cut-and-published-2026-12-31) section is the current one.
+or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. **`1.14.0` is
+prepared on its release branch and is not yet published**: the guarded `scheduled-release-1.14.0` workflow
+is on `main` to merge the open `Release 1.14.0` pull request and publish on or after 2027-01-01 00:00 CET
+(23:00 UTC on 2026-12-31). The sections below record how each version reached the feed rather than what
+the tree holds now; [`G1–G9 at 1.14.0`](#g1g9-at-1140-release-preparation-scheduled-for-2027-01-01-0000-cet)
+records the prepared release and the 1.13.0 section remains the last published record.
 
 | Fact | State |
 | --- | --- |
@@ -724,6 +727,52 @@ What is deliberately not in this version, and is tracked rather than implied:
   `specs/006-jpx-decode/tasks.md` T014–T016. A codestream that needs them is refused with
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
+
+## G1–G9 at `1.14.0` (release preparation, scheduled for 2027-01-01 00:00 CET)
+
+This release integrates epic #59 (issues #60–#66) and completes #67: rich flowable report content,
+styled visual report tables, report page templates/sections/closing/composition blocks, bounded-memory
+streaming report rendering with links/outlines/XMP, combined parity tests, independent validation and
+measurements. Existing 1.13.0 APIs and output are preserved when the new options are unused; all public
+API additions are additive and move from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` in the
+release commit (848 Infrastructure entries, zero in the other layers), while the shipped snapshots keep
+every prior line. The default `/Producer` string carries the new 1.14.0 release version; the 1.13.0
+byte-hash regression test pins `SharpCorePDF 1.13.0` explicitly.
+
+| Gate | State at `1.14.0` (in the working tree) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.14.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes** | 848 additive Infrastructure entries moved from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt`; the other layers have empty unshipped snapshots; `RS0016`/`RS0017` and `TreatWarningsAsErrors` are on and the Release build is 0 warnings, 0 errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | every layer still targets `net10.0` and `net11.0`; `dotnet build .\SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` succeeds for both |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.14.0] - 2027-01-01` with the #67 evidence bullet; `PackageReleaseNotes` in `src/Directory.Build.props` summarizes rich flow, visual tables, templates/composition, streaming and validation |
+| G4 — symbols and reproducible binaries | **Yes** | `docs/tools/verify-reproducible.ps1` reported 5 packages and 4 symbol packages, every entry identical; `PackageValidationBaselineVersion` is `1.13.0`, the published baseline; no code signing |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the nuget.org policy, `NUGET_USERNAME` and `SONAR_TOKEN` live in repository settings; `publish.yml` and its OIDC permissions are unchanged |
+| G6 — a dry run on the commit to be tagged | **Local pack and release PR validation** | reproducible pack passed locally; the `Release 1.14.0` PR must have all checks green before the scheduled workflow will merge it; no tag exists before the guard opens |
+| G7 — the tag equals `<Version>` | **Prepared: `v1.14.0` will be created on the release merge commit after the guard** | `src/Directory.Build.props` states `Version` 1.14.0 and `AssemblyVersion`/`FileVersion` 1.14.0.0; `scheduled-release.yml` creates the annotated tag `v1.14.0` only after Europe/Amsterdam is on or after 2027-01-01 00:00 and after main CI and the SonarCloud gate are green for the merge commit |
+| G8 — the packages reach the feed | **Scheduled, not yet published at preparation time** | `scheduled-release.yml` runs at 23:00 UTC on 2026-12-31 (00:00 CET 2027-01-01), verifies the single open `Release 1.14.0` PR, merges with `--match-head-commit`, waits for CI and Sonar, tags `v1.14.0`, dispatches `publish.yml` on that tag with `publish: true`, then verifies all five `v3-flatcontainer` indexes list 1.14.0; it is a no-op if the GitHub release or any NuGet 1.14.0 package already exists |
+| G9 — the quality gate on the tree | **Local gates green; main CI/Sonar wait enforced in workflow** | Release build 0 warnings, 0 errors; full suite **2,009 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; combined visual parity tests added; manual rebuilt as `docs/SharpCorePDF-Manual-1.14.0.pdf` (29 chapters, 148 pages, 278 bookmarks, verifier `check: ok`) and cross-read by qpdf/pypdf strict/MuPDF; local independent validators (qpdf/pikepdf 10.19.0, pypdf 7.4.2 strict, pdfminer.six 20260107, MuPDF 1.28.2, PDFium 5.16.0, fontTools 4.69.1/OTS 9.2.0) passed on the new corpus and outputs; veraPDF 1.30.4 passed every archival example output (1b/2b/2u/3b/3u/4, 129/144/146/146/148/109 rules), both signed archive examples as 3b, and the converted `report-streaming-navigation.pdf` as 2b (144 rules); `scheduled-release.yml` waits for the CI run on the merge commit and for SonarCloud's newest `main` analysis revision to equal that merge commit with gate OK and `new_coverage` present before tagging or dispatching publish |
+
+The manual is the `1.14.0` edition: `docs/SharpCorePDF-Manual-1.14.0.pdf`, 29 chapters, 148 pages, 278
+bookmarks, built by `tools/SharpCorePDF.Manual` (`check: ok`); the `1.13.0` PDF was removed from the tree
+as earlier editions were and stays in repository history. Chapter 12 covers content compression, the
+forward-only streaming writer with links/outlines/XMP, and the streaming report boundary; Chapter 28
+covers rich flow, styled visual tables, page templates/sections/composition blocks and streaming;
+`docs/measurements.md` section 21 records the combined visual benchmarks and the directional OpenNetPDF
+0.1.0 comparison.
+
+Deliberately outside this release and recorded rather than implied:
+
+- **The report profile remains narrow.** No HTML/CSS renderer, automatic hyphenation, text wrapped around
+  arbitrary floats, nested tables or shaped/bidirectional text. The rich flow/visual-table/composition
+  corpus samples use standard Helvetica/Helvetica-Bold, so PDF/A-2b conversion refuses them unless the
+  caller supplies embedded faces; the navigation sample converts and passes veraPDF as 2b.
+- **OpenNetPDF 0.1.0 comparison is directional.** It is in-memory text-table only, embeds a full Lato font
+  instead of the SharpCorePDF subset, has no visual/rich/template/streaming equivalents and required
+  raised `PdfBuildOptions` limits; the exact caveats are in `docs/measurements.md` section 21.
+- **Scheduled publication is cloud-side.** The release PR is not merged by the preparation session and
+  tag `v1.14.0` is not pushed before midnight CET; the scheduled workflow performs the merge and publish
+  and records the run evidence. If the release PR is not green before midnight or the Sonar gate is red
+  for the merge commit, the workflow stops without tagging or publishing.
 
 ## G1–G9 at `1.13.0` (cut and published, 2026-12-31)
 

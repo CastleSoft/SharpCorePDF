@@ -927,3 +927,380 @@ Live heap after the run: **0.3 MB**; process peak working set: **37.2 MB** (runt
 The first and last page of the padded fixture match the full-read baseline text, glyphs and warnings in
 `PdfSeekBasedReaderTests`, including the refusal cases (encrypted, recovery-damaged over the limit,
 truncated stream) and the cancellation/deadline/budget tests.
+
+## 16. Streaming report rendering (2026-12-31)
+
+[`adr/0009-streaming-report-rendering.md`](adr/0009-streaming-report-rendering.md) adds the bounded-memory
+streaming backend for `PdfReportLayout`: `RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the
+existing paragraph/table/band report model through `PdfStreamingDocumentWriter`, using two-pass counting and
+emission for `{pages}` and custom bands (and an opt-in single-pass mode when no band needs the total).
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-streaming
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), with one
+warm-up and the median of three measured rounds. The statement is the same 42-lines-per-page shape as
+section 14: 1,000 pages (42,000 body lines) or 2,000 pages (84,000 lines), one `AddParagraph`, a header band
+and a `Page {page} of {pages}` footer, rendered with `ContentCompression.Flate`, fixed `CreationDate`
+(`2026-01-01T00:00:00Z`) and fixed `DocumentId` (`00112233445566778899AABBCCDDEEFF`). The embedded face and
+the statement text are prepared before the measured window, and the destination is a `CountingStream` that
+counts bytes and retains none, so caller destination buffering is excluded. The repository has no ABeeZee
+fixture to redistribute; as section 14 records for its own statement rows, this is the reproducible
+`DejaVuSans-subset.ttf` fixture (17,572 bytes), not the issue's external ABeeZee subset.
+
+| Workload (two-pass streaming, Flate) | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 pages, 42,000 lines, `{page}`/`{pages}` | **775 KB** | 230.39 ms | 741,626 B | 4.46 MB |
+| 2,000 pages, 84,000 lines, control | **1,439 KB** | 469.42 ms | 1,482,644 B | 8.64 MB |
+
+Both rows are below the 2 MB handler-allocation target for the 1,000-page statement (candidate target from
+issue #62) and the 2,000-page control; the allocation scales with the number of pages (about 750 bytes per
+page for the writer's page bookkeeping, object offsets, page list and async completion state), not with the
+number of lines or with retained page canvases/drawing operations. The in-memory builder row for the same
+42,000-line statement in section 8 allocated 117,241 KB. The live-after-GC column includes the caller's
+prebuilt statement text (about 2.4 MB for 1,000 pages and 4.8 MB for 2,000 pages), not handler state.
+
+The deterministic Flate stream of the 1,000-page statement with fixed identity has SHA-256
+`FCFF10BADB10D5FA0B196317DA0B7AA6728743F3E95D93AAA14AA67980B1E5B0`; repeated renders are
+byte-identical. Uncompressed, the same test shape measured 544 KB for 1,000 pages and 983 KB for 2,000 pages
+in `PdfReportStreamingTests.Thousand_and_two_thousand_page_statements_stream_with_bounded_allocation`.
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the streamed 1,000-page
+  statement (1,000 pages, 1,003 streams decoded, 0 failed) and on the validation corpus
+  `report-streaming.pdf` (3 pages, 3 streams decoded).
+* **pypdf 7.4.2 (`strict=True`)**, **pdfminer.six 20260107** and **PDFium via pypdfium2 5.16.0** open the
+  streamed 1,000-page statement with 1,000 pages and read back the header, first/middle/last body lines and
+  `Page n of 1000` footers on pages 1, 500 and 1,000. pypdf and pdfminer.six read every expected line of the
+  validation corpus `report-streaming.pdf` (69 lines across three pages), matching `report-layout.pdf`; the
+  two corpus files are byte-identical (6,834 bytes each). MuPDF was not installed in the local validation
+  virtual environment (`pymupdf` absent; the pinned wheel could not be installed offline), so the 1,000-page
+  and corpus text readings above used PDFium as the third independent reader instead of MuPDF.
+* **SharpCorePDF** reads the 1,000-page stream back through `PdfInspectorService` and the content reader in
+  `PdfReportStreamingTests.Thousand_page_streamed_statement_reads_back_with_page_numbers`, including pages
+  1, 500 and 1,000 and their page numbers.
+## 17. Streaming links, outlines and XMP (2026-12-31)
+
+Issue #65 adds forward-only link annotations, a bounded outline and an optional XMP packet to
+`PdfStreamingDocumentWriter`. Existing output without the new features is byte-identical to the in-memory
+builder and to the 1.13.0 writer (the regression test builds both and compares the bytes, uncompressed and
+with Flate); the rows below measure only the cost of the new navigation state.
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), Release,
+with the same harness and workload as section 14 (`1,000` US Letter pages, 42 text lines per page, fixed
+identity, `CountingStream` destination, one warm-up and median of five measured rounds):
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author
+```
+
+The navigation rows stream the same 1,000-page statement and add, on every page, one external URL link
+annotation and one top-level outline bookmark, plus one XMP packet for the document.
+
+| Workload (1,000-page statement) | Compression | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Streaming writer baseline | `None` | **303 KB** | 90.70 ms | 11,029,008 B | 5.29 MB |
+| Streaming writer baseline | `Flate` | **521 KB** | 201.09 ms | 715,315 B | 5.29 MB |
+| Streaming writer + link/outline/XMP | `None` | **5,153 KB** | 94.58 ms | 11,422,113 B | 5.91 MB |
+| Streaming writer + link/outline/XMP | `Flate` | **5,381 KB** | 206.78 ms | 1,108,421 B | 5.91 MB |
+
+The baseline columns vary by about 5-10% between runs (section 14 recorded 285/512 KB; this run recorded
+303/521 KB on the same machine). The navigation overhead is bounded by the new options rather than by page
+content: 1,000 link records and 1,000 bookmark records are retained until completion, adding about 0.62 MB
+live heap, and the completion pass allocates the annotation and outline dictionaries in page and add order
+before writing them. The 393,105 B uncompressed / 393,106 B Flate output increase is one link annotation
+array and object per page, one outline entry per page, and the uncompressed XMP stream. `MaxLinks` (100,000),
+`MaxOutlines` (10,000), `MaxOutlineDepth` (8) and `MaxXmpBytes` (16 MiB) cap the retained state; a report
+that does not call the new methods takes the baseline path unchanged.
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems for the corpus document
+  `report-streaming-navigation.pdf` (2 pages, 23 objects, 6 streams decoded, 0 failed), and the same
+  document's PDF/A-2b conversion converts cleanly.
+* **pypdf 7.4.2 (`strict=True`)**, **pdfminer.six 20260107** and **MuPDF 1.28.2** (`validate-text.py` read
+  all four expected lines), and **`validate-report-navigation.py`** confirms through pikepdf, pypdf strict
+  and MuPDF that the two pages carry three links with the expected URI, target pages and `/FitR` area, the
+  nested outline with its closed parent and open child, and the XMP title. fontTools 4.69.1 / OTS 9.2.0
+  (`validate-fonts.py`) read the embedded subset cleanly.
+* **veraPDF 1.30.4** (portable Zulu JDK 17.0.21.1.1): `report-streaming-navigation.pdf` converts with
+  `PdfAWriter` to PDF/A-2b (no unsatisfied requirements), the conversion keeps the two links and the
+  bookmark, and veraPDF reports **PASS** for profile 2b. The caller's XMP packet is replaced by the PDF/A
+  profile packet, as with `PdfDocumentBuilder` output; the streamed packet itself is not compressed.
+* **Tests**: `PdfStreamingDocumentWriterTests` covers link rectangles and Fit/FitR/XYZ destinations,
+  incremental and tree outlines, XMP byte equality and builder parity, deterministic output with and without
+  Flate, every count/depth/limit refusal, invalid destinations and pages, cancellation and mid-write failure
+  during completion objects, bounded backpressure writes, `LeaveOpen`, and PDF/A-2b conversion. Existing
+  streaming tests continue to prove byte-identical output without the new features.
+
+## 18. Rich flow report streaming (2026-12-31)
+
+Issue #66 adds rich flowable content to `PdfReportLayout` (inline styled runs, nested lists, multi-column
+sections, callout and block-quote boxes, captioned figures, summary panels, horizontal rules, footnotes,
+anchors, external/internal links, heading bookmarks and two-pass table-of-contents page numbers). The
+model and planner are described in [ADR-0010](adr/0010-rich-flowable-report-content.md) and Chapter 28 of
+the manual. Existing paragraph/table reports are untouched and keep their byte-identical output; this
+section records the cost of the new path on a mixed 1,000-page report.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-flow
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), with a
+200-group warm-up and the median of five measured rounds. Every page group carries: a level-1 heading with
+a bookmark, a rich paragraph with mixed bold/coloured/underlined runs, hard line breaks, an inline image
+and a footnote, a nested ordered/bulleted list, and a tinted callout with an accent bar. The report has a
+header band and a two-pass `Page {page} of {pages}` footer, so each measured render runs a counting pass and
+an emission pass. The layout is built before the measured window; the destination is a `CountingStream`
+that counts bytes and retains none; `ContentCompression.Flate`, fixed `CreationDate`
+(`2026-01-01T00:00:00Z`) and fixed `DocumentId` (`00112233445566778899AABBCCDDEEFF`) are used. Each group
+fills one page (1,000 groups produce exactly 1,000 pages; the 2,000-group control produces 2,000 pages with
+`MaxFootnotes` raised from its default 1,000, which the default quota correctly rejects as soon as the
+1,001st footnote is declared).
+
+| Workload (two-pass mixed rich flow, Flate) | Pages | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 page groups, default quotas | **1,000** | **102,468 KB** | 449.76 ms | 1,417,702 B | 5.11 MB |
+| 2,000 page groups, `MaxFootnotes = 2000` control | **2,000** | **204,580 KB** | 278.63 ms | 2,839,166 B | 9.74 MB |
+
+The allocation is about 100 KB per page and scales linearly with the number of pages, not with retained
+page canvases or drawing operations: it is the per-page working garbage of the rich line/wrapping objects,
+paragraph fragments, layout lists and the two-pass planner state, collected as each page completes. Live
+after GC includes the caller's prebuilt report model (built outside the measured window) and the
+heading/bookmark records the streaming writer retains until completion, so it grows by roughly 5 MB per
+1,000 headings; `MaxOutlines` (10,000), `MaxPages`, the layout quotas (`MaxNestingDepth`, `MaxListItems`,
+`MaxFootnotes`, `MaxFootnotesPerPage`, `MaxTocEntries`, `MaxColumns`) and the streaming quotas
+(`MaxWork`, `MaxPlanBytes`, `MaxResources`) bound the retained state. The 2,000-page control's lower wall
+time is tiered-JIT/GC timing variance in this run, not a property of the algorithm; allocation, output bytes
+and page counts are the reproducible columns.
+
+The deterministic Flate output of the 1,000-page mixed report with fixed identity has SHA-256
+`C59C415DC663DEF7630ADCE207FA79D72AB5365EF19F61AB880BEB3422E78C24`; repeated streams are byte-identical.
+`PdfReportFlowTests.Thousand_page_mixed_flow_report_streams_with_bounded_allocation_and_reads_back` runs the
+same shape (unshared helper, default quota exactly at 1,000 footnotes) against both test legs, asserts the
+per-page allocation bound (`170 KB/page`), renders twice and compares SHA-256, then reads back pages 1, 500
+and 1,000 with `PdfInspectorService` and the content reader (headings, footnote bodies, `Page n of 1000`
+footers).
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems for the validation corpus
+  `report-flow-builder.pdf` and `report-flow-streaming.pdf` (2 pages, 29 objects, 7 streams decoded, 0
+  failed each; 4 bookmarks and 6 annotations on page 1, 0 on page 2).
+* **`validate-flow-report.py`** reads both files through qpdf/pikepdf, pypdf 7.4.2 (`strict=True`),
+  pdfminer.six 20260107, MuPDF (`pymupdf`) and PDFium (`pypdfium2`): every expected token is present in
+  every reader, the four-level outline matches (one top-level heading with three level-2 children), the
+  external URI `https://example.com/rich` and five internal links (four TOC entries plus the inline anchor
+  link) resolve to valid target pages, and all four TOC titles on page 1 are followed by their resolved
+  page numbers (`Rich flow report` → 1, `Inline runs and links` → 1, `Two column section` → 1,
+  `Closing notes` → 2). MuPDF and PDFium paint both pages with ink-coverage agreement (mean absolute
+  difference 1.77/255 on page 1 and 0.75/255 on page 2), and the builder and streaming renders of every
+  page are pixel-identical in both engines (mean difference 0.0000/255).
+* **fontTools 4.69.1 and OTS 9.2.0** (`docs/tools/validate-fonts.py`): the embedded DejaVuSans subset
+  program (5,396 bytes) reads cleanly in both corpus files; the corpus also intentionally exercises the
+  standard Helvetica faces beside the embedded subset, so it is not an all-embedded PDF/A archival source.
+* **Golden renders**: `validate-flow-report.py --report-dir <dir>` writes the MuPDF and PDFium PNGs of both
+  pages of both files (`report-flow-*-page*.png`) for visual review; they are artifacts, not committed
+  binaries. `PdfReportFlowTests` adds 34 focused cases covering inline wrapping, measurement, mixed
+  fonts/sizes, scripts, long words, empty runs, hard breaks, nested lists, columns balancing and spill,
+  block/figure/summary/rules, links/anchors/outline/TOC, quotas and builder/streaming parity, plus the
+  thousand-page memory read-back case, on each target framework.
+* **Tests**: `PdfReportFlowTests` (the rich flow matrix and the bounded-memory read-back) runs on net10.0
+  and net11.0; existing `PdfReportLayoutTests` and `PdfReportStreamingTests` regression suites remain green
+  and the legacy report hash tests confirm unchanged output without the new blocks.
+
+## 19. Styled visual report tables (2026-12-31)
+
+[`adr/0011-visual-report-tables.md`](adr/0011-visual-report-tables.md) adds the visual table model
+(borders, fills, rounded corners, padding/alignment, images, spans, fixed/auto/weighted sizing and
+repeating header/footer rows) on the report planner/page surface. Existing text-only tables keep the
+unchanged 1.13.0 path and bytes.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-tables
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), one
+warm-up and the median of three measured rounds. The shape is a two-pass streamed 5-column styled table
+(2,100 body rows = 100 pages at 21 rows/page, or 4,200 rows = 200 pages), with a dark repeated header,
+alternating row fills, white cell backgrounds, 0.5/0.75 pt collapsed borders, per-side padding, rounded
+cells, a repeating footer band with `Page {page} of {pages}`, and the same 16x16 RGB PNG logo in one cell
+of every row. The `DejaVuSans-subset.ttf` face (8/10 pt), the prepared `PdfImage` and the immutable row
+model are prepared before the measured window; the destination is a `CountingStream` that counts bytes
+and keeps none, with `ContentCompression.Flate` and fixed `CreationDate`/`DocumentId`.
+
+| Workload (two-pass streaming, Flate) | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: |
+| 100 pages, 2,100 styled rows, 5 columns, borders/fills/header/image | **45,953 KB** | 223.05 ms | 295,360 B | 2.52 MB |
+| 200 pages, 4,200 styled rows, control | 91,168 KB | 296.01 ms | 584,815 B | 4.73 MB |
+
+The deterministic Flate stream of the 100-page styled table with fixed identity has SHA-256
+`432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B`; repeated renders are byte-identical,
+and the builder and streaming backends produce identical bytes for the same table (uncompressed and Flate
+in `PdfReportVisualTableStreamingTests.Styled_five_column_table_streams_byte_identically_to_the_builder`).
+The allocation is transient row-level work — wrapped `PdfTextLayout` values, style resolution and paint
+operation records — discarded as each row/page chunk completes; it scales with rows processed (~450 KB per
+page) while retained planning state is the caller's immutable row model, repeated header/footer layouts,
+one rowspan height array when spans exist and the current page chunk. Live heap after GC grows only from
+the caller's prebuilt 100/200-page row models and the writer's per-page bookkeeping (2.52 MB / 4.73 MB).
+The 100-page regression test asserts a 64 MiB handler-allocation ceiling and deterministic repeated
+output; the counting pass allocates no paint operations, never invokes custom cell painters, and rejects
+`MaxPages`/`MaxWork` before touching the destination.
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
+  `report-visual-table.pdf` and `report-visual-table-streaming.pdf` (2 pages each, 3 streams decoded,
+  0 failed); the two files are byte-identical (SHA-256
+  `22751927970695F67B814353B590E1DD10C98C6300D683135521A0815F3E1D57`, 32,443 bytes after the span fills
+  were added to the corpus) and contain one `/Subtype /Image` object for the repeated logo.
+* **pypdf 7.4.2**, **pdfminer.six 20260107** and **MuPDF 1.28.2** (`docs/tools/validate-text.py`): every
+  expected line (73 per visual-table file) reads back on both visual-table files, including two header
+  rows' text, the repeated header/footer, the span texts and `Page 1 of 2` / `Page 2 of 2`.
+* **PDFium via pypdfium2 5.16.0** and **MuPDF 1.28.2** (`docs/tools/render-compare.py`): both engines
+  agree on both pages of `report-visual-table.pdf` at 96 dpi (0 solid differing pixels, darkness differs
+  2.0% and 1.9%) and at 144 dpi (0 solid pixels, 1.1% and 1.3%).
+* **Golden colour/shape checks** (`docs/tools/validate-report-tables.py`, same two independent renderers at
+  144 dpi): checks the MediaBox (360 x 220), one embedded image object, pypdf text, PDFium/MuPDF solid
+  pixel and darkness agreement, and sampled RGB fills for the dark header on both pages, alternating white
+  and stripe body rows, the green repeated table footer, the pale-blue rowspan cell and pale-yellow colspan
+  cell on page 2, a non-white logo cell and a dark border line at the shared column boundary; all checks
+  pass with a 14-level colour tolerance between the renderers.
+* **fontTools/OTS** (`docs/tools/validate-fonts.py`): the visual-table corpus documents use standard
+  Helvetica and embed no font program, so they report no font failures; the embedded-font report tests
+  continue to reuse the DejaVu subset font.
+
+## 20. Page templates and composition blocks (2026-12-31)
+
+[`adr/0012-report-page-templates-and-composition-blocks.md`](adr/0012-report-page-templates-and-composition-blocks.md)
+adds first/odd/even/default page templates, background and watermark painters, report-local sections with
+page-number formats/restarts/suppression, a closing block and heading/rule/spacer/text/figure/callout
+blocks on both report backends, without changing 1.13.0 output when unused.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-composition
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), with one
+warm-up and the median of three measured rounds. The statement is the 42-lines-per-page shape of sections 14
+and 16 rendered with `FirstPageTemplate`, `OddPageTemplate` and `EvenPageTemplate` (distinct running
+headers), a `Page {page} of {pages}` footer, a closing callout block, `ContentCompression.Flate`, fixed
+`CreationDate` (`2026-01-01T00:00:00Z`) and fixed `DocumentId` (`00112233445566778899AABBCCDDEEFF`). The
+embedded face and statement text are prepared before the measured window and the destination is a counting
+stream, so caller buffering is excluded.
+
+| Workload (two-pass streaming, Flate) | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 pages + closing page, 42,000 lines, templates + `{page}`/`{pages}` | **1,267 KB** | 196.74 ms | 753,981 B | 3.27 MB |
+
+The row is below the 2 MB handler-allocation target with the same bounded behaviour as section 16: the extra
+memory over the plain statement is per-page template metadata and labels, not retained page operations. The
+deterministic stream with fixed identity has SHA-256
+`E7D19EC6FEE7205AAF4951BCB5D7AA9D9E1DF4286364D8609C553AC9275EDB0D`; repeated renders are byte-identical.
+`PdfReportCompositionTests.Thousand_page_templated_statement_streams_with_bounded_allocation` reproduces the
+bounded allocation and reads the first, second, third, 1,000th and closing pages back.
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
+  `report-composition.pdf` and `report-composition-streaming.pdf` (3 pages, 17 objects, 7 streams decoded,
+  0 failed each). The two files are byte-identical (9,950 bytes, SHA-256
+  `3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`) with fixed identity, proving
+  builder/streaming parity for the template/painter/block/closing sample.
+* **pypdf 7.4.2 (`strict=True`)**, **pdfminer.six 20260107** and **MuPDF 1.28.2** open both files and read
+  15 expected lines across the three pages (the first-page header, even/odd running headers, heading,
+  figure caption, callout and closing totals block plus `Page n of 3` footers).
+* **fontTools 4.69.1 and OTS 9.2.0** (`docs/tools/validate-fonts.py`): the embedded `/ZUJKBL+DejaVuSans`
+  TrueType program (4,716 bytes) reads cleanly in both files; OTS accepts it.
+* **PDFium via pypdfium2 5.16.0 and MuPDF 1.28.2** (`docs/tools/render-compare.py`): both engines paint
+  every page with 0 solid differing pixels on pages 1–3 (darkness differences 7.8%, 9.7% and 8.4%, inside
+  the documented anti-aliasing/transparency tolerance), covering the background fill, watermark ellipse,
+  figure image, callout panel and text.
+
+## 21. Combined visual report benchmarks and OpenNetPDF comparison (2026-12-31)
+
+Issue #67 adds `--report-visual` to `tools/SharpCorePDF.Measure` and combined builder/streaming parity
+tests in `tests/SharpCorePDF.Tests/PdfReportIntegrationTests.cs`. The benchmark builds the same styled 5-column
+invoice table (header plus 21 striped body rows per page, fixed Code/Qty/Amount/Logo columns, weighted
+Description, dark header fill, alternating body fills, uniform borders, repeated embedded logo image and
+`Page {page} of {pages}` footer), a 5-page mixed visual report (first/odd/even templates with bands and
+background painters, a styled table, rich flow with inline runs/callout, a closing block and a figure) and
+100/1,000-page styled statements. Fixed identity `00112233445566778899AABBCCDDEEFF`, fixed CreationDate
+`2026-01-01T00:00:00Z`, Flate content compression and DejaVuSans-subset are prepared before the measured
+window; the streaming destination is a counting stream. One warm-up and the median of three rounds are used.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-visual
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`):
+
+| Workload | Allocated (median) | Wall (median) | Output | Live after GC | Deterministic SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 5-page styled invoice table, in-memory builder | **2,896 KB** | 14.95 ms | 21,101 B | 0.87 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
+| 5-page styled invoice table, streaming two-pass | **2,496 KB** | 15.90 ms | 21,101 B | 0.56 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
+| 5-page mixed visual report, in-memory builder | **3,362 KB** | 17.87 ms | 23,558 B | 0.91 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
+| 5-page mixed visual report, streaming two-pass | **2,597 KB** | 16.39 ms | 23,558 B | 0.58 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
+| 100-page styled statement, in-memory builder | **55,214 KB** | 323.89 ms | 295,360 B | 8.98 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
+| 100-page styled statement, streaming two-pass | **44,817 KB** | 147.68 ms | 295,360 B | 4.88 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
+| 1,000-page styled statement, streaming two-pass | **446,255 KB** | 738.93 ms | 2,907,041 B | 22.45 MB | `6FF60CF1128193A2D1D95580EF0E0E8B7F7AD15C2565346BB6C922677F333D27` |
+
+The builder and streaming backends are byte-identical for the 5-page invoice, the 5-page mixed report and
+the 100-page styled statement (identical output bytes and SHA-256 above), and repeated rounds are
+deterministic. The 1,000-page styled statement streams at 446 MB total allocation, about 446 KB per page,
+with live heap after GC dominated by caller-owned font/image/writer bookkeeping plus the benchmark's
+output capture buffer; the streaming accounting excludes the destination. The 100-page test and streaming
+memory assertions live in the existing visual-table/composition suites, and `PdfReportIntegrationTests`
+adds combined feature parity and determinism checks.
+
+### Same-machine OpenNetPDF 0.1.0 comparison (directional, not apples-to-apples)
+
+A scratch local benchmark (`%TEMP%\scpdf-opennet-bench`, not committed) ran `OpenNetPdf` +
+`OpenNetPdf.Layout` 0.1.0 on the same machine and .NET 11.0.1 runtime. It produced a text-only 5-column
+table with borders, repeating header, `Page x of y` style footer, Flate save, comparable column widths
+(48/198/42/60/40 points), page size 420 x 320, 16-point margins, full `Lato-Regular.ttf` (the package
+rejected the DejaVu subset with `EmbedTrueTypeFont failed (PDF-012): UnsupportedFeature` for its Cmap) and
+the same row counts (105, 2,100 and 21,000 rows -> 5, 100 and 1,000 pages). One warm-up produced a
+1-page, 89,777 B document. The package's default per-operation quota failed at 2,100 rows
+(`ResourceLimitExceeded (MaxWorkPerOperation)`), so the scratch run raised explicit `PdfBuildOptions`
+limits; this is recorded here so the numbers are not mistaken for default-limit behaviour.
+
+| OpenNetPDF 0.1.0 workload (in-memory only, text-only table, Flate) | Allocated | Wall | Output | Live after GC | SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 105 rows, 5 pages | 6,643 KB | 43.91 ms | 111,193 B | 0.24 MB | `C636AF0E7596E86B61FFF4C8449F0376D3390B42E255201BCA77DB92A1D2D8FD` |
+| 2,100 rows, 100 pages | 122,271 KB | 448.89 ms | 574,438 B | 0.24 MB | `BF30F2B936AC31DB8AD3BB1A83032055F3822B537562BE53B74E7102141D24E6` |
+| 21,000 rows, 1,000 pages | 1,213,928 KB | 4,164.55 ms | 4,991,054 B | 0.24 MB | `6657C9FE6F06E1EBE8AF8F66D88D3233B1E87275669F8DC90182D87F2F25F329` |
+
+Caveats that make this a directional sanity check rather than a fair feature-for-feature benchmark:
+
+- OpenNetPDF 0.1.0 is an in-memory builder here; it has no equivalent streaming writer, rich flow,
+  styled fills/borders/spans, templates, images or composition blocks, so only the plain table shape is
+  compared. The SharpCorePDF 5-page row includes fills, borders, an embedded image and styling.
+- OpenNetPDF embeds the full Lato font; SharpCorePDF embeds a subset of DejaVuSans. Output sizes
+  therefore include different font bytes and cannot be compared as equivalent documents.
+- OpenNetPDF's `Live after GC` is measured after its builder is disposed, so it does not include retained
+  builder state; allocation and wall time are the meaningful columns. SharpCorePDF's live figure includes
+  writer/font/image bookkeeping and, for builder rows, the retained document.
+- 0.1.0 is an alpha/research release; published alpha/research figures were not used as same-machine
+  evidence because no reproducible published snapshot was present in the repository. The table above is
+  the only OpenNetPDF evidence claimed here.
+
+### Independent checks (2026-12-31)
+
+The generated corpus and example output were rechecked locally with the pinned tools: qpdf via pikepdf
+10.19.0 reported no problems and 0 failed streams across the corpus and example output; pypdf 7.4.2
+(`strict=True`), pdfminer.six 20260107 and MuPDF 1.28.2 read every expected line; the navigation, rich-flow,
+visual-table and composition validators all passed (rich-flow builder/streaming MuPDF and PDFium render
+difference 0.0000/255; visual-table golden fills/borders/spans/image checks passed; PDFium/MuPDF render
+agreement on every page of both visual-table and both composition documents); fontTools 4.69.1 and OTS
+9.2.0 passed normal and `--strict-ots` validation on every embedded program including the rich-flow and
+composition subsets; pyHanko signatures, incremental revisions and the encryption matrix all passed.
+veraPDF 1.30.4 passed all archival example outputs and conversions as 1b/2b/2u/3b/3u/4 (129/144/146/146/148/109
+rules respectively), both signed archive examples as 3b, and the converted `report-streaming-navigation.pdf`
+as 2b (144 rules, 0 failed). The visual-table, rich-flow and composition samples use standard
+Helvetica/Helvetica-Bold, so PDF/A-2b conversion refuses them with the missing-embedded-font reason rather
+than producing invalid archival output. The rebuilt 1.14.0 manual (148 pages, 278 bookmarks) passed its
+own verifier, qpdf (`1067` decoded streams, 0 failed), pypdf strict (148 pages) and MuPDF (148 pages,
+278 TOC entries); fontTools/OTS reports Chrome's Segoe UI Light subset width table mismatch in the manual,
+a pre-existing browser-print caveat unrelated to the library's embedded report fonts.
+

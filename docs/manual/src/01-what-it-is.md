@@ -10,8 +10,9 @@ answers six questions:
 3. *How do I write the one page that does not exist yet?* — a cover with a logo and text, fixed in
    place, written in memory and merged in front of the rest (Chapter 12), with optional Flate content
    compression and a forward-only streaming writer for very large fixed-position reports; and an optional
-   `PdfReportLayout` layer that flows paragraphs and simple tables across pages with repeating headers and
-   page bands (Chapter 28).
+   `PdfReportLayout` layer that flows paragraphs, rich flowable content and styled visual tables across
+   pages with repeating headers, page templates, sections, composition blocks and deterministic
+   bounded-memory streaming (Chapter 28).
 4. *How do I change an existing document without editing its content?* — rotate, delete, move or
    duplicate pages and override document information, written to a new file (Chapter 14).
 5. *What does this page say, and where does it say it?* — the letters, the words and the blocks, in the

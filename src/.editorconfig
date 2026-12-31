@@ -37,6 +37,11 @@ dotnet_diagnostic.CA1720.severity = none
 # decimal style; renaming it would put the API at odds with the documents it writes and reads.
 dotnet_diagnostic.CA1720.severity = none
 
+[**/Authoring/Reports/PdfReportPageNumberStyle.cs]
+# CA1720: Decimal is the numbering style PDF names /D and the report API states; renaming it would
+# make the style disagree with PdfPageLabeling and every PDF reference manual.
+dotnet_diagnostic.CA1720.severity = none
+
 [**/ValueObjects/PdfEditOperation.cs]
 # S1694: an edit operation is a closed hierarchy of values that the engine switches over; an
 # interface would let any type claim to be an operation the engine cannot execute.
@@ -75,3 +80,9 @@ dotnet_diagnostic.S1751.severity = none
 # published surface the snapshot has carried since 1.2.0.
 [**/ReadModels/PdfPageDetail.cs]
 dotnet_diagnostic.S2365.severity = none
+
+# S2094: PdfReportCellContent is the closed discriminated union base of the visual table cell content
+# model. The three sealed records carry the text, image and custom payloads, and the painter switches over
+# them; an interface would let an arbitrary type claim to be cell content the engine cannot paint.
+[**/Authoring/Reports/PdfReportTableVisual.cs]
+dotnet_diagnostic.S2094.severity = none

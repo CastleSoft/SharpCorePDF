@@ -4,6 +4,127 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+## [1.14.0] - 2027-01-01
+
+### Added
+
+- **Integrated report validation, deterministic parity and benchmark evidence (issue #67).** A combined
+  integration suite verifies that rich flow content, styled visual tables, page templates, composition
+  blocks, links, outlines and XMP compose together with byte-identical builder and streaming output, and
+  that the combined report exposes the same text, annotations and outline in both backends. The
+  validation workflow now runs the flow, navigation and visual-table validators plus the composition
+  corpus through qpdf/pikepdf, pypdf strict, pdfminer.six, MuPDF/PDFium rendering and fontTools/OTS. The
+  new `--report-visual` measurement mode records 5-page styled invoices, a mixed visual report and a
+  1,000-page styled statement with streaming/in-memory allocations and deterministic hashes, and a
+  same-machine OpenNetPDF 0.1.0 comparison is recorded with explicit profile and font caveats in
+  `docs/measurements.md` section 21. Documentation, API map, ADR index, validation matrix and test
+  inventory were refreshed for 1.14.0; all additions from this release now live in
+  `PublicAPI.Shipped.txt`. Existing 1.13.0 report bytes stay identical when the new options are unused,
+  apart from the default `/Producer` version string, which follows the 1.14.0 release version; the 1.13.0
+  byte-hash regression test pins that producer string explicitly.
+
+- **Rich flowable report content: inline runs, lists, columns, blocks, links, footnotes and table of
+  contents.** `PdfReportLayout` in `SharpCorePDF.Infrastructure.Authoring.Reports` gains additive
+  `AddRichParagraph`, `AddHeading`/`AddRichHeading`, `AddAnchor`, `AddList`, `AddColumns`,
+  `AddCallout`/`AddRichCallout`, `AddBlockQuote`/`AddRichBlockQuote`, `AddFigure`, `AddSummaryPanel`,
+  `AddHorizontalRule` and `AddTableOfContents`. `PdfReportInline` composes styled runs (face, size,
+  colour, background, underline, strike, superscript/subscript), hard breaks, inline images, footnote
+  references and external URL or internal anchor links; `PdfReportTextStyle` styling wraps greedily
+  across run boundaries. Nested `PdfReportListOptions` lists (bullet or decimal/alphabetic/roman) use
+  hanging indents and item break policies; `PdfReportColumns` flows tables, images, boxes, lists and
+  blocks in explicit sequential or balanced multi-column sections with spill to the next page.
+  `PdfReportBlockStyle` presets cover callouts, block quotes and summary panels; captioned figures,
+  horizontal rules, per-page numbered footnotes with a separator line, anchors/cross-references, heading
+  outline entries and clickable table-of-contents entries with page numbers resolved in a counting pass
+  complete the set. Links and outline entries paint through the shared report page surface: builder
+  annotations are written by `PdfAuthoringWriter`, streaming annotations go through
+  `PdfStreamingPage.AddLink`/`AddBookmark` and resolve at completion, and annotations other than links
+  are refused. Six new `PdfReportLayoutOptions` quotas bound nesting depth, list items, total and
+  per-page footnotes, TOC entries and columns; nested columns, footnotes in columns/boxes, duplicate or
+  missing anchors and unsupported single-pass TOC/anchor resolution fail early with explicit errors
+  before the destination is touched. Existing 1.13.0 report output and APIs are unchanged; all additions are additive and now live in
+  `PublicAPI.Shipped.txt`. A 1,000-page mixed rich-flow report streams with about 100 KB of
+  per-page allocation (102,468 KB total, 5.11 MB live after GC, deterministic SHA-256
+  `C59C415D…E78C24`; 2,000-page control 204,580 KB) as recorded in `docs/measurements.md` section 18;
+  the validation corpus adds `report-flow-builder.pdf` and `report-flow-streaming.pdf` checked by qpdf,
+  pypdf, pdfminer.six, MuPDF, PDFium and fontTools/OTS in `validate-flow-report.py`. Manual Chapter 28,
+  Chapter 12 and ADR-0010 document the model, policies and boundaries (no HTML/CSS, shaping/bidi,
+  hyphenation, nested columns or footnotes in boxes/columns).
+- **Visual report tables with fills, borders, images, spans and auto column sizing.** `PdfReportTable`
+  gains additive `FromRows` construction with rich `PdfReportTableRow`/`PdfReportTableCell` values:
+  text, prepared `PdfImage` cells with `Natural`/`Contain`/`Cover`/`Stretch` fit, alt text and one-time
+  image embedding, custom painters through the shared `PdfReportPageSurface`, `ColumnSpan`/`RowSpan`
+  rectangles validated at construction, and row/column/cell alignment and style overrides. Columns gain
+  `Weighted`/`Fixed`/`Auto` width modes with min/max constraints and deterministic overflow diagnostics;
+  options gain table/column/row/cell style inheritance, per-edge borders with collapse/separate painting,
+  fills, rounded corners, opacity, per-side padding, minimum row heights, multiple repeating header rows
+  and optional repeating footer rows. Atomic image/custom/rowspan rows are refused rather than split, while
+  text-only styled rows split across pages with repeated fills/borders. Every visual feature paints
+  through the shared page surface and streams byte-identically to the builder; existing 1.13.0 tables
+  without new styling keep their exact bytes and all additions are additive and now live in `PublicAPI.Shipped.txt`. Adds
+  model/rendering/streaming/golden regression tests, a 100/200-page measurement scenario (`--report-tables`,
+  `docs/measurements.md` §19), ADR-0011, the rewritten manual Chapter 28 and validation corpus
+  `report-visual-table.pdf`/`report-visual-table-streaming.pdf` with PDFium/MuPDF visual checks.
+- **Report page templates, sections, closing blocks and composition blocks.** `PdfReportLayout` gains
+  additive page composition that renders identically through `PdfDocumentBuilder` and the bounded-memory
+  streaming writer: `PdfReportPageTemplate` with per-template margins, header/footer bands and
+  shared-surface background/watermark painters; first, odd, even and default template selection by
+  report-local physical page number with `PdfReportBand.None` suppression and a `{section}`/`{title}`
+  placeholder extension to `PdfReportBand.Text`; `PdfReportSection` with `PdfReportPageNumberStyle`
+  (`Decimal`, `LowerRoman`, `UpperRoman`, `LowerAlphabetic`, `UpperAlphabetic`), page start, restart and
+  suppression; `PdfReportClosingBlock` that flows after the final content (including empty and
+  page-boundary reports); and `PdfReportHeading`, `PdfReportHorizontalRule`, `PdfReportSpacer`,
+  `PdfReportTextBlock`, `PdfReportFigure` and `PdfReportCallout` composition blocks with before/after
+  spacing, keep-with-next/previous, `Auto`/`Avoid`/`Force` breaks, figure fit/aspect/caption/clipping,
+  callout background/border/padding/corner radius and an `OutlineHintHandler` hook for the later
+  links/TOC/outlines work. `PdfReportLayoutOptions` adds `Title`, numbering defaults, the four templates,
+  `ClosingBlock` and `OutlineHintHandler`; `PdfReportBandContext` and the new `PdfReportPageContext` expose
+  display labels, template kind, section and title while keeping 1.13.0 band semantics and byte-identical
+  output when the features are unused. The 1,000-page templated statement streams at 1,267 KB handler
+  allocation with Flate (`docs/measurements.md` section 20, ADR-0012); the validation corpus adds
+  byte-identical `report-composition.pdf`/`report-composition-streaming.pdf` read by qpdf, pypdf,
+  pdfminer.six, MuPDF, fontTools/OTS and PDFium/MuPDF render comparison.
+- **Bounded-memory streaming report rendering with deterministic page numbers.** `PdfReportLayout` gains
+  `RenderAsync(Stream, PdfReportStreamingOptions?, CancellationToken)` and
+  `RenderToWriterAsync(PdfStreamingDocumentWriter, PdfReportStreamingOptions?, CancellationToken)`, both
+  additive and backed by `PdfStreamingDocumentWriter` without falling back to `PdfDocumentBuilder`.
+  `PdfReportStreamingOptions` wraps `PdfStreamingWriterOptions` (identity, compression, `LeaveOpen`, buffer,
+  page and page-content limits) and adds metadata, `Mode` (`Auto`/`TwoPass`/`SinglePass`), `MaxPlanBytes`,
+  `MaxWork`, `MaxResources` and a wall-clock `Deadline`; `PdfReportStreamingMode` is the pass-mode enum.
+  `Auto` runs a pure counting/validation pass before emission when `{pages}` or a custom band needs the
+  final page count, and single-pass otherwise; single-pass refuses total-dependent bands before touching the
+  destination. The planner walks paragraphs lazily with reusable buffers and paints plain lines through a
+  span fast path, reuses fonts/images across pages, honours backpressure, cancellation and deadlines, and
+  leaves destination ownership to `LeaveOpen`. For the existing text report profile streaming output is
+  byte-identical to `PdfDocumentBuilder` (uncompressed and Flate) and repeatable with fixed identity; the
+  1,000-page statement allocates 775 KB in the handler with Flate (544 KB uncompressed, 117,241 KB in the
+  builder) and the 2,000-page control stays bounded in `docs/measurements.md` section 16 (ADR-0009). The
+  validation corpus adds `report-streaming.pdf`, byte-identical to `report-layout.pdf`, read back by qpdf,
+  pypdf, pdfminer.six and PDFium.
+- **Report visual style primitives and theme tokens.** `SharpCorePDF.Infrastructure.Authoring.Reports`
+  gains immutable, validated style values reusable by every report backend: solid fills (`PdfReportFill`),
+  per-edge borders with deterministic collapse and paint order (`PdfReportBorder`, `PdfReportBorderSide`,
+  `PdfReportBorderStyle`, `PdfReportBorderEdge`), per-side thickness (`PdfReportThickness`), corner
+  radius (`PdfReportCornerRadius`), extended text style with colour, background, underline, strike-through
+  and alignment (`PdfReportTextStyle`), image fit/DPI/max-size helpers (`PdfReportImageStyle`), and an
+  immutable `PdfReportTheme` with named style tokens and layered `PdfReportStyleOverride` precedence.
+  Existing report output is unchanged when no new style value is used.
+- **Backend-neutral report page surface and separated planning.** `PdfReportPageSurface` is a shared
+  drawing contract independent of `PdfDocumentBuilder`, `PdfPageCanvas`, `PdfStreamingDocumentWriter` and
+  `PdfStreamingPage`, with builder and streaming adapters, resource registration deduplication and
+  deterministic paint order. `PdfReportBand.CustomSurface` lets a band paint through the shared surface
+  in both backends while legacy `PdfReportBand.Custom` callbacks are replayed onto it; report planning is
+  pure, deterministic and forwards pages through an internal page target without touching a builder.
+  Existing 1.13.0 report rendering remains unchanged.
+- **Forward-only links, outlines and XMP in the streaming writer.** `PdfStreamingPage.AddLink` writes
+  external URI and internal GoTo page/coordinate link annotations, `PdfStreamingDocumentWriter.WithOutline`,
+  `AddOutlineItem` and `AddBookmark` collect a bounded nested bookmark tree, and `WithXmp` carries an XMP
+  packet byte-exact, all resolved and written at completion after the page object numbers are known. New
+  `PdfStreamingWriterOptions` limits (`MaxLinks` 100,000, `MaxOutlines` 10,000, `MaxOutlineDepth` 8,
+  `MaxXmpBytes` 16 MiB) bound the collected state; existing output without these features is byte-identical.
+  Independent qpdf/pypdf/MuPDF checks confirm links, destinations, outline and XMP, and a streamed report
+  with all three converts to PDF/A-2b and passes veraPDF 1.30.4; see `docs/measurements.md` section 17 and
+  `docs/validation.md`.
 ## [1.13.0] - 2026-12-31
 
 ### Added

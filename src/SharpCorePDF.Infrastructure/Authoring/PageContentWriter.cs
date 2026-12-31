@@ -80,6 +80,14 @@ internal static class PageContentWriter
                     content.Append(PageDrawing.ToPdfPath(selected.Path, page.Height));
                     content.WriteOperator(selected.Stroke ? "S" : "f");
                     break;
+
+                case FontResourceOperation font:
+                    resources.Font(font.Typeface);
+                    break;
+
+                case ImageResourceOperation imageResource:
+                    resources.Image(imageResource.Image);
+                    break;
             }
         }
 

@@ -60,3 +60,30 @@ issue: the layout can emit through a streaming target later without changing its
 - The flow profile is intentionally narrower than issue #58's external reference. Extending it with
   borders, cell backgrounds, columns or a streaming sink is additive work with its own tests, not a
   reason to turn this layer into an HTML layout engine.
+
+## Amendment (2026-12-31)
+
+ADR-0009 adds the bounded-memory streaming backend and the shared plan/page-surface split that ADR-0007
+left to later issues. `PdfReportLayout.Render(PdfDocumentBuilder)` and all 1.13.0 report output remain
+unchanged and byte-identical; `RenderAsync`/`RenderToWriterAsync` use the same deterministic planner and
+paint through `PdfStreamingDocumentWriter` with two-pass counting when the report depends on its total page
+count. See ADR-0009 for the replayability, quota, failure and determinism contracts.
+
+## Amendment (2026-12-31)
+
+ADR-0011 adds the visual table model (`PdfReportTable.FromRows`, rich text/image/custom cells, spans,
+per-edge borders with collapse/separate semantics, fills/rounded corners/opacity, per-side padding,
+alignment, fixed/auto/weighted column sizing, multiple repeating header and footer rows) on top of the
+style primitives from issue #60 and the shared surface from issue #61. The original 1.13.0 constructor and
+options without visual settings still take the unchanged text-only planning path, so `Render` output stays
+byte-identical when no new table feature is used; see ADR-0011 for the visual model, sizing algorithm,
+rowspan/atomic split policy and streaming memory evidence.
+
+## Amendment (2026-12-31, issue #64)
+
+ADR-0012 adds page templates (first, odd, even and default), per-template margins and bands, shared-surface
+background and watermark painters, report-local sections with page-number formats/restarts/suppression,
+a closing/summary block and heading, rule, spacer, text, figure and callout composition blocks with break
+and keep constraints. The existing `Header`, `Footer`, `Margins`, paragraph, table and band behavior stays
+unchanged and is byte-identical when the new features are not used; see ADR-0012 for the selection,
+numbering, painting-order and streaming contracts.
