@@ -266,12 +266,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git fetch origin main --tags
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "Tag $TAG already exists on the remote; reusing it."
           else
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git tag -a "$TAG" "$MERGE_SHA" -m "SharpCorePDF $VERSION"
+            git tag -f -a "$TAG" "$MERGE_SHA" -m "SharpCorePDF $VERSION"
             git push origin "refs/tags/$TAG"
           fi
 
