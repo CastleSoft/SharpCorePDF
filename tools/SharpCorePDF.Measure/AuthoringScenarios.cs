@@ -1,4 +1,5 @@
 using System.Globalization;
+using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure;
 
@@ -89,12 +90,39 @@ internal static class AuthoringScenarios
     /// <param name="options">The streaming writer options.</param>
     /// <param name="body">The embedded face.</param>
     /// <returns>The number of bytes written.</returns>
-    public static async Task<long> StatementStreamingAsync(
+    public static Task<long> StatementStreamingAsync(
         PdfStreamingWriterOptions options,
-        PdfTypeface body)
+        PdfTypeface body) =>
+        StatementStreamingCoreAsync(options, body, xmpPacket: null);
+
+    /// <summary>
+    /// Streams the same statement with one URL link and one outline bookmark per page, plus an XMP
+    /// packet, so the report features' added allocation and output are measured beside the baseline.
+    /// </summary>
+    /// <param name="options">The streaming writer options.</param>
+    /// <param name="body">The embedded face.</param>
+    /// <param name="xmpPacket">The XMP packet.</param>
+    /// <returns>The number of bytes written.</returns>
+    public static Task<long> StatementStreamingWithReportFeaturesAsync(
+        PdfStreamingWriterOptions options,
+        PdfTypeface body,
+        string xmpPacket) =>
+        StatementStreamingCoreAsync(options, body, xmpPacket);
+
+    private static async Task<long> StatementStreamingCoreAsync(
+        PdfStreamingWriterOptions options,
+        PdfTypeface body,
+        string? xmpPacket)
     {
         using var destination = new CountingStream();
         await using var writer = PdfStreamingDocumentWriter.Create(destination, options);
+
+        if (xmpPacket is not null)
+        {
+            writer.WithMetadata(new PdfMetadata { Title = "Statement with report navigation" })
+                .WithXmp(System.Text.Encoding.UTF8.GetBytes(xmpPacket));
+        }
+
         var header = new char[64];
         var line = new char[64];
 
@@ -112,6 +140,17 @@ internal static class AuthoringScenarios
             }
 
             page.DrawText("End of statement", 40, 660, body, 9, PdfColor.Black);
+
+            if (xmpPacket is not null)
+            {
+                page.AddLink(
+                    new PdfRectangle(360, 28, 572, 44),
+                    string.Create(CultureInfo.InvariantCulture, $"https://example.com/statement/{number}"));
+                writer.AddBookmark(
+                    string.Create(CultureInfo.InvariantCulture, $"Statement page {number}"),
+                    new PdfDestination { PageNumber = number, Area = new PdfRectangle(40, 40, 40, 40) });
+            }
+
             await writer.CompletePageAsync().ConfigureAwait(false);
         }
 

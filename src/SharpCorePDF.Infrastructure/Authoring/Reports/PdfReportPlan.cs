@@ -13,4 +13,7 @@ internal sealed class PdfReportPlannedPage
 {
     /// <summary>Gets the text lines of the page in drawing order.</summary>
     public List<PdfReportTextOperation> Text { get; } = [];
+
+    /// <summary>Gets the rich, shape, image and annotation operations of the page in drawing order.</summary>
+    public List<IPdfReportPageOperation> Operations { get; } = [];
 }

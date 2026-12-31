@@ -24,19 +24,22 @@ public sealed class PdfReportBand
     private readonly PdfTextStyle? style;
     private readonly PdfReportBandAlignment alignment;
     private readonly Action<PdfPageCanvas, PdfReportBandContext>? draw;
+    private readonly Action<PdfReportPageSurface, PdfReportBandContext>? surfaceDraw;
 
     private PdfReportBand(
         double height,
         string? template,
         PdfTextStyle? style,
         PdfReportBandAlignment alignment,
-        Action<PdfPageCanvas, PdfReportBandContext>? draw)
+        Action<PdfPageCanvas, PdfReportBandContext>? draw,
+        Action<PdfReportPageSurface, PdfReportBandContext>? surfaceDraw = null)
     {
         Height = height;
         this.template = template;
         this.style = style;
         this.alignment = alignment;
         this.draw = draw;
+        this.surfaceDraw = surfaceDraw;
     }
 
     /// <summary>Gets the height of the band in points.</summary>
@@ -93,11 +96,58 @@ public sealed class PdfReportBand
         return new PdfReportBand(height, template: null, style: null, PdfReportBandAlignment.Left, draw);
     }
 
-    internal void Draw(PdfPageCanvas canvas, PdfReportBandContext context)
+    /// <summary>Creates a band whose drawing is a caller-supplied callback on the backend-neutral page surface.</summary>
+    /// <param name="height">The height of the band in points; positive and finite.</param>
+    /// <param name="draw">The callback that draws the band on each page through the shared report page surface.</param>
+    /// <returns>The band.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="draw"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="height"/> is not finite or not greater than zero.</exception>
+    /// <remarks>
+    /// Unlike <see cref="Custom(double, Action{PdfPageCanvas, PdfReportBandContext})"/>, this callback works
+    /// through either report backend because it receives <see cref="PdfReportPageSurface"/> rather than a
+    /// builder canvas. Its callback receives a <see cref="PdfReportBandContext"/> that carries the final
+    /// page count, so single-pass streaming reports refused total-dependent custom bands.
+    /// </remarks>
+    public static PdfReportBand CustomSurface(double height, Action<PdfReportPageSurface, PdfReportBandContext> draw)
     {
+        ArgumentNullException.ThrowIfNull(draw);
+
+        if (!double.IsFinite(height) || height <= 0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(height), height, "A band height must be finite and greater than zero.");
+        }
+
+        return new PdfReportBand(height, template: null, style: null, PdfReportBandAlignment.Left, draw: null, surfaceDraw: draw);
+    }
+
+    /// <summary>Gets a value indicating whether drawing the band depends on the report's total page count.</summary>
+    internal bool RequiresPageCount =>
+        draw is not null
+        || surfaceDraw is not null
+        || (template?.Contains("{pages}", StringComparison.Ordinal) ?? false);
+
+    internal void Draw(PdfReportPageSurface surface, PdfReportBandContext context)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (surfaceDraw is not null)
+        {
+            surfaceDraw(surface, context);
+            return;
+        }
+
         if (draw is not null)
         {
+            var canvas = new PdfPageCanvas(surface.Size);
             draw(canvas, context);
+            PdfReportCanvasReplay.Paint(canvas, surface);
+            return;
+        }
+
+        if (surface is IPdfReportDirectTextSurface direct && template is not null)
+        {
+            DrawDirect(direct, context);
             return;
         }
 
@@ -112,8 +162,157 @@ public sealed class PdfReportBand
                 nameof(context));
         }
 
-        canvas.DrawTextLayout(layout, new PdfPoint(context.Left, context.Top));
+        surface.DrawTextLayout(layout, new PdfPoint(context.Left, context.Top));
     }
+
+    private void DrawDirect(IPdfReportDirectTextSurface surface, PdfReportBandContext context)
+    {
+        var source = template!;
+        Span<char> buffer = stackalloc char[1024];
+
+        if ((source.Length * 2) + 24 > buffer.Length)
+        {
+            var fallbackOptions = new PdfTextLayoutOptions(context.Width, MapAlignment(alignment));
+            var fallback = PdfTextLayouter.Layout(Resolve(source, context), style!, fallbackOptions);
+
+            if (fallback.LineCount != 1)
+            {
+                throw new ArgumentException(
+                    $"The band text '{Resolve(source, context)}' is wider than the {context.Width:0.###} points of the content area and a band draws one line.",
+                    nameof(context));
+            }
+
+            surface.DrawSpanText(
+                style!,
+                fallback.Lines[0].Text,
+                context.Left + fallback.Lines[0].Start.X,
+                context.Top + fallback.Lines[0].Start.Y);
+            return;
+        }
+
+        var resolved = ResolveTemplate(source, context, buffer);
+        var length = resolved;
+
+        // Collapse spaces the same way PdfTextLayouter does before measuring.
+        var write = 0;
+        var pendingSpace = false;
+
+        for (var index = 0; index < length; index++)
+        {
+            var character = buffer[index];
+
+            if (character == ' ')
+            {
+                pendingSpace = write > 0;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                buffer[write++] = ' ';
+                pendingSpace = false;
+            }
+
+            buffer[write++] = character;
+        }
+
+        var text = buffer[..write];
+        var textStyle = style!;
+        var alignmentValue = MapAlignment(alignment);
+        var space = Advance(" ", textStyle);
+        var used = 0d;
+        var hasWord = false;
+        var position = 0;
+
+        while (position < text.Length)
+        {
+            while (position < text.Length && text[position] == ' ')
+            {
+                position++;
+            }
+
+            if (position >= text.Length)
+            {
+                break;
+            }
+
+            var wordStart = position;
+
+            while (position < text.Length && text[position] != ' ')
+            {
+                position++;
+            }
+
+            var word = text[wordStart..position];
+            var width = Advance(word, textStyle);
+
+            if (width > context.Width)
+            {
+                throw new ArgumentException(
+                    $"The word '{word.ToString()}' is {width:0.###} points wide, wider than the {context.Width:0.###} points a line may occupy, and the options do not allow breaking words.");
+            }
+
+            var candidate = hasWord ? used + space + width : width;
+
+            if (hasWord && candidate > context.Width)
+            {
+                throw new ArgumentException(
+                    $"The band text '{text.ToString()}' is wider than the {context.Width:0.###} points of the content area and a band draws one line.",
+                    nameof(context));
+            }
+
+            used = candidate;
+            hasWord = true;
+        }
+
+        var lineWidth = Advance(text, textStyle);
+        var start = alignmentValue switch
+        {
+            PdfTextAlignment.Center => (context.Width - lineWidth) / 2d,
+            PdfTextAlignment.Right => context.Width - lineWidth,
+            _ => 0d,
+        };
+        var metrics = textStyle.Typeface.Metrics;
+        var ascent = metrics.Ascent * textStyle.FontSize / metrics.UnitsPerEm;
+        surface.DrawSpanText(textStyle, text, context.Left + start, context.Top + ascent);
+    }
+
+    private static int ResolveTemplate(string source, PdfReportBandContext context, Span<char> destination)
+    {
+        var position = 0;
+
+        for (var index = 0; index < source.Length;)
+        {
+            if (source[index] == '{')
+            {
+                if (index + 6 <= source.Length && string.CompareOrdinal(source, index, "{page}", 0, 6) == 0)
+                {
+                    context.PageNumber.TryFormat(destination[position..], out var written, default, CultureInfo.InvariantCulture);
+                    position += written;
+                    index += 6;
+                    continue;
+                }
+
+                if (index + 7 <= source.Length && string.CompareOrdinal(source, index, "{pages}", 0, 7) == 0)
+                {
+                    context.PageCount.TryFormat(destination[position..], out var written, default, CultureInfo.InvariantCulture);
+                    position += written;
+                    index += 7;
+                    continue;
+                }
+            }
+
+            destination[position++] = source[index++];
+        }
+
+        return position;
+    }
+
+    private static double Advance(ReadOnlySpan<char> text, PdfTextStyle style) =>
+        text.IsEmpty
+            ? 0d
+            : style.Typeface.Measure(text, style.FontSize, style.CharacterSpacing, style.WordSpacing)
+                * style.HorizontalScale / 100d;
 
     private static string Resolve(string template, PdfReportBandContext context) =>
         template

@@ -178,14 +178,16 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   measures with the face's own data and hands `DrawTextLayout` the lines to draw. `PdfAuthoringOptions.ContentCompression`
   can Flate-compress the authored page content streams (the default stays `None`, byte-identical to earlier
   output), and `PdfStreamingDocumentWriter` writes very large fixed-position reports forward-only with a
-  bounded buffer and writes each page once. Chapter 15 covers the
+  bounded buffer and writes each page once, with links, outlines and XMP metadata resolved at completion. Chapter 15 covers the
   shape surface — paths, fill and stroke, dashes, clipping, transforms, the saved graphics state and the
   opacity and blend mode a page selects with `SetAlpha` — and Chapter 16 covers measuring and wrapping.
   For a report that flows across pages, the optional `PdfReportLayout` layer in
   `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple tables, repeats table
   header rows, draws header and footer bands with `{page}`/`{pages}` numbering and emits pages through the
-  same builder; it is a deliberately narrow report profile, not an HTML/CSS layout engine, and Chapter 28
-  documents its policy for widows, orphans and unbreakable rows. The `author-page` and `draw-shapes`
+  same builder or, with `RenderAsync`/`RenderToWriterAsync`, through the bounded-memory streaming writer
+  with two-pass page numbers; it is a deliberately narrow report profile, not an HTML/CSS layout engine,
+  and Chapter 28 documents its policy for widows, orphans and unbreakable rows plus streaming quotas. The
+  `author-page` and `draw-shapes`
   scenarios in `examples/` show the fixed-position builder: one writes a cover and merges it in front of a
   document, the other draws a clipped, dashed, rotated page from nothing.
 * **An existing document can be edited into a new one.** `IPdfDocumentEditor` applies an immutable

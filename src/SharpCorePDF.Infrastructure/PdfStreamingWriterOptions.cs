@@ -38,6 +38,30 @@ public sealed record PdfStreamingWriterOptions
     /// </summary>
     public int MaxPageContentBytes { get; init; } = 16 * 1024 * 1024;
 
+    /// <summary>
+    /// Gets the largest number of link annotations the writer accepts across all pages. The default is
+    /// 100,000. Zero refuses every link; the limit is checked when a link is added.
+    /// </summary>
+    public int MaxLinks { get; init; } = 100_000;
+
+    /// <summary>
+    /// Gets the largest number of bookmarks the outline may contain. The default is 10,000. Zero refuses
+    /// every bookmark; the limit is checked when the outline is stated or a bookmark is added.
+    /// </summary>
+    public int MaxOutlines { get; init; } = 10_000;
+
+    /// <summary>
+    /// Gets the largest nesting depth of the outline, counting a top-level bookmark as the first level.
+    /// The default is 8, matching <see cref="SharpCorePDF.Domain.ValueObjects.PdfOutline.MaximumDepth"/>.
+    /// </summary>
+    public int MaxOutlineDepth { get; init; } = 8;
+
+    /// <summary>
+    /// Gets the largest XMP packet the writer accepts, in bytes. The default is 16 MiB. Zero refuses every
+    /// packet; the limit is checked when the packet is set.
+    /// </summary>
+    public int MaxXmpBytes { get; init; } = 16 * 1024 * 1024;
+
     /// <summary>Validates these options.</summary>
     /// <returns>Every problem found, or an empty list when the options are usable.</returns>
     public IReadOnlyList<string> Validate()
@@ -69,6 +93,26 @@ public sealed record PdfStreamingWriterOptions
         if (MaxPageContentBytes < 1024 || MaxPageContentBytes > Array.MaxLength)
         {
             errors.Add($"MaxPageContentBytes must be between 1024 and {Array.MaxLength}, but is {MaxPageContentBytes}.");
+        }
+
+        if (MaxLinks < 0)
+        {
+            errors.Add($"MaxLinks must be at least 0, but is {MaxLinks}.");
+        }
+
+        if (MaxOutlines < 0)
+        {
+            errors.Add($"MaxOutlines must be at least 0, but is {MaxOutlines}.");
+        }
+
+        if (MaxOutlineDepth is < 1 or > 32)
+        {
+            errors.Add($"MaxOutlineDepth must be between 1 and 32, but is {MaxOutlineDepth}.");
+        }
+
+        if (MaxXmpBytes < 0 || MaxXmpBytes > Array.MaxLength)
+        {
+            errors.Add($"MaxXmpBytes must be between 0 and {Array.MaxLength}, but is {MaxXmpBytes}.");
         }
 
         return errors;

@@ -1,0 +1,95 @@
+using SharpCorePDF.Domain.ValueObjects;
+
+namespace SharpCorePDF.Infrastructure.Authoring.Reports;
+
+/// <summary>Paints each completed report page straight onto a forward-only streaming writer page.</summary>
+internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPdfReportNavigationTarget
+{
+    private readonly PdfStreamingDocumentWriter writer;
+    private readonly PdfReportLayoutOptions options;
+    private readonly int? expectedPageCount;
+    private readonly PdfReportRenderGuard guard;
+    private PdfReportStreamingPageSurface? surface;
+    private int currentPageNumber;
+    private int emittedPages;
+
+    /// <summary>Initializes a new instance of the <see cref="PdfReportStreamingTarget"/> class.</summary>
+    /// <param name="writer">The writer that receives each completed page.</param>
+    /// <param name="options">The page geometry and bands.</param>
+    /// <param name="expectedPageCount">The counted page count in two-pass mode, or <see langword="null"/> in single-pass mode.</param>
+    /// <param name="guard">Cancellation and deadline observer.</param>
+    public PdfReportStreamingTarget(
+        PdfStreamingDocumentWriter writer,
+        PdfReportLayoutOptions options,
+        int? expectedPageCount,
+        PdfReportRenderGuard guard)
+    {
+        this.writer = writer;
+        this.options = options;
+        this.expectedPageCount = expectedPageCount;
+        this.guard = guard;
+    }
+
+    /// <summary>Gets the number of pages fully written to the writer.</summary>
+    public int EmittedPages => emittedPages;
+
+    /// <inheritdoc />
+    public bool RequiresLineContent => true;
+
+    /// <inheritdoc />
+    public void BeginPage(int pageNumber)
+    {
+        guard.ThrowIfStopped();
+
+        if (expectedPageCount is { } expected && pageNumber > expected)
+        {
+            throw new InvalidOperationException(
+                $"The report emission started page {pageNumber} but the counting pass counted only {expected} page(s); the report model must be deterministic and replayable.");
+        }
+
+        var page = writer.BeginPage(options.PageSize);
+        surface = new PdfReportStreamingPageSurface(page);
+        currentPageNumber = pageNumber;
+        PdfReportPainter.PaintHeader(options, surface, pageNumber, expectedPageCount ?? 0);
+        guard.ThrowIfStopped();
+    }
+
+    /// <inheritdoc />
+    public void AddLine(PdfReportTextOperation operation)
+    {
+        guard.ThrowIfStopped();
+        surface!.DrawTextLine(operation.Style, operation.Line, operation.Origin);
+    }
+
+    /// <inheritdoc />
+    public void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline)
+    {
+        guard.ThrowIfStopped();
+        ((IPdfReportDirectTextSurface)surface!).DrawSpanText(style, text, x, baseline);
+    }
+
+    /// <inheritdoc />
+    public void AddOperation(IPdfReportPageOperation operation)
+    {
+        guard.ThrowIfStopped();
+        PdfReportOperationPainter.Paint(operation, surface!);
+    }
+
+    /// <inheritdoc />
+    public void AddOutline(PdfReportOutlineEntry entry)
+    {
+        guard.ThrowIfStopped();
+        writer.AddBookmark(entry.Title, entry.Destination, entry.Level, entry.IsOpen);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask EndPageAsync()
+    {
+        guard.ThrowIfStopped();
+        PdfReportPainter.PaintFooter(options, surface!, currentPageNumber, expectedPageCount ?? 0);
+        guard.ThrowIfStopped();
+        await writer.CompletePageAsync(guard.Token).ConfigureAwait(false);
+        emittedPages++;
+        surface = null;
+    }
+}

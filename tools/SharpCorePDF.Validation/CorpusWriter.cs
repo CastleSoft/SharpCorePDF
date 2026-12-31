@@ -6,6 +6,7 @@ using SharpCorePDF.Application.Extensions;
 using SharpCorePDF.Domain.Aggregates;
 using SharpCorePDF.Domain.Entities;
 using SharpCorePDF.Domain.Ports;
+using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure;
 using SharpCorePDF.Infrastructure.Authoring;
@@ -65,6 +66,13 @@ internal static class CorpusWriter
     /// <summary>The lines of the report-flow document: three pages of a table with a repeating header and page numbers.</summary>
     private static readonly string[][] ReportText = BuildReportText();
 
+    /// <summary>The lines of the streamed report with links, an outline and XMP metadata.</summary>
+    private static readonly string[][] StreamingNavigationText =
+    [
+        ["Streaming report navigation", "Page 1 of 2"],
+        ["Streaming report destination", "Page 2 of 2"],
+    ];
+
     private static string[][] BuildReportText()
     {
         var pages = new List<string[]>();
@@ -99,13 +107,18 @@ internal static class CorpusWriter
         var embedded = await EmbeddedDocumentAsync().ConfigureAwait(false);
         var compressed = await EmbeddedDocumentAsync(PdfContentCompression.Flate).ConfigureAwait(false);
         var streaming = await StreamingDocumentAsync().ConfigureAwait(false);
-
+        var reportStreaming = await ReportStreamingDocumentAsync().ConfigureAwait(false);
+        var navigation = await StreamingNavigationDocumentAsync().ConfigureAwait(false);
+        var flow = await FlowReportCorpus.BuildAsync().ConfigureAwait(false);
+        await SaveAsync(directory, "report-flow-builder.pdf", flow.Builder).ConfigureAwait(false);
+        await SaveAsync(directory, "report-flow-streaming.pdf", flow.Streaming).ConfigureAwait(false);
         await SaveAsync(directory, "text-standard.pdf", standard).ConfigureAwait(false);
         await SaveAsync(directory, "text-embedded.pdf", embedded).ConfigureAwait(false);
         await SaveAsync(directory, "text-compressed.pdf", compressed).ConfigureAwait(false);
         await SaveAsync(directory, "text-streaming.pdf", streaming).ConfigureAwait(false);
         await SaveAsync(directory, "report-layout.pdf", ReportDocument()).ConfigureAwait(false);
-
+        await SaveAsync(directory, "report-streaming.pdf", reportStreaming).ConfigureAwait(false);
+        await SaveAsync(directory, "report-streaming-navigation.pdf", navigation).ConfigureAwait(false);
         // The merge copies pages it did not write, so the text has to survive the copier as well as the writer.
         var merged = await services.GetRequiredService<IPdfMerger>().MergeToBytesAsync(
             MergePlan.Create()
@@ -124,11 +137,43 @@ internal static class CorpusWriter
             new { file = "text-streaming.pdf", pages = EmbeddedText },
             new { file = "text-merged.pdf", pages = StandardText.Concat(EmbeddedText).ToArray() },
             new { file = "report-layout.pdf", pages = ReportText },
-        };
+            new { file = "report-streaming.pdf", pages = ReportText },
+            new { file = "report-streaming-navigation.pdf", pages = StreamingNavigationText },        };
 
         manifest["fonts"] = new[]
         {
             "text-standard.pdf", "text-embedded.pdf", "text-compressed.pdf", "text-streaming.pdf", "text-merged.pdf",
+            "report-streaming-navigation.pdf", "report-flow-builder.pdf", "report-flow-streaming.pdf",
+        };
+        manifest["flow"] = flow.Manifest;
+        manifest["navigation"] = new[]
+        {
+            new
+            {
+                file = "report-streaming-navigation.pdf",
+                pages = 2,
+                links = new object[]
+                {
+                    new { page = 1, uri = "https://example.com/report" },
+                    new { page = 1, targetPage = 2, area = new[] { 20d, 500d, 220d, 600d } },
+                    new { page = 2, targetPage = 1, area = (double[]?)null },
+                },
+                outline = new object[]
+                {
+                    new
+                    {
+                        title = "Report",
+                        targetPage = 1,
+                        open = false,
+                        children = new object[]
+                        {
+                            new { title = "Details", targetPage = 2, open = true },
+                        },
+                    },
+                    new { title = "Website", uri = "https://example.com/", open = true },
+                },
+                xmp = new[] { "Validation corpus: streamed report navigation" },
+            },
         };
         manifest["encryption"] = await WriteEncryptedAsync(directory, services, standard).ConfigureAwait(false);
         manifest["incremental"] = await WriteIncrementalAsync(directory, services).ConfigureAwait(false);
@@ -208,11 +253,111 @@ internal static class CorpusWriter
         return destination.ToArray();
     }
 
+    /// <summary>Writes the streamed report with links, an outline and an XMP packet for the navigation validators.</summary>
+    private static async Task<byte[]> StreamingNavigationDocumentAsync()
+    {
+        var face = PdfTypeface.FromTrueType(await File.ReadAllBytesAsync(
+            Path.Combine(AppContext.BaseDirectory, "Assets", "DejaVuSans-subset.ttf")).ConfigureAwait(false));
+        const string Packet = """
+            <?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
+               <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Validation corpus: streamed report navigation</rdf:li></rdf:Alt></dc:title>
+              </rdf:Description>
+             </rdf:RDF>
+            </x:xmpmeta>
+            <?xpacket end="w"?>
+            """;
+
+        using var destination = new MemoryStream();
+        await using var writer = PdfStreamingDocumentWriter.Create(
+            destination,
+            new PdfStreamingWriterOptions
+            {
+                Authoring = PdfAuthoringOptions.Default with
+                {
+                    CreationDate = Moment,
+                    DocumentId = SourceId,
+                    ContentCompression = PdfContentCompression.Flate,
+                },
+                LeaveOpen = true,
+            });
+
+        writer.WithMetadata(new PdfMetadata { Title = "Validation corpus: streamed report navigation" })
+            .WithXmp(System.Text.Encoding.UTF8.GetBytes(Packet))
+            .WithOutline(
+            [
+                new()
+                {
+                    Title = "Report",
+                    Destination = new PdfDestination { PageNumber = 1 },
+                    IsOpen = false,
+                    Children =
+                    [
+                        new()
+                        {
+                            Title = "Details",
+                            Destination = new PdfDestination { PageNumber = 2, Area = new PdfRectangle(20, 600, 20, 600) },
+                        },
+                    ],
+                },
+                new()
+                {
+                    Title = "Website",
+                    Destination = new PdfDestination { Uri = "https://example.com/" },
+                },
+            ]);
+
+        var first = writer.BeginPage(PdfPageSize.A4);
+        first.DrawText(StreamingNavigationText[0][0], 72, 100, face, 12)
+            .DrawText(StreamingNavigationText[0][1], 72, 120, face, 12)
+            .AddLink(new PdfRectangle(72, 140, 300, 160), "https://example.com/report")
+            .AddLink(
+                new PdfRectangle(72, 180, 300, 200),
+                new PdfDestination { PageNumber = 2, Area = new PdfRectangle(20, 500, 220, 600) });
+        await writer.CompletePageAsync().ConfigureAwait(false);
+
+        var second = writer.BeginPage(PdfPageSize.A4);
+        second.DrawText(StreamingNavigationText[1][0], 72, 100, face, 12)
+            .DrawText(StreamingNavigationText[1][1], 72, 120, face, 12)
+            .AddLink(new PdfRectangle(72, 140, 300, 160), new PdfDestination { PageNumber = 1 });
+        await writer.CompletePageAsync().ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+        return destination.ToArray();
+    }
+
     /// <summary>
     /// Writes the report-flow document: three pages of a simple table with a repeating header row and a footer
     /// carrying the page number and page count, so the independent text extractors read the layout's output too.
     /// </summary>
     private static byte[] ReportDocument()
+    {
+        var layout = ReportLayout();
+        return layout
+            .Render(PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId }))
+            .ToArray();
+    }
+
+    private static async Task<byte[]> ReportStreamingDocumentAsync()
+    {
+        var layout = ReportLayout();
+        using var destination = new MemoryStream();
+        await layout.RenderAsync(
+            destination,
+            new PdfReportStreamingOptions
+            {
+                WriterOptions = new PdfStreamingWriterOptions
+                {
+                    Authoring = PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId },
+                    LeaveOpen = true,
+                },
+            },
+            CancellationToken.None).ConfigureAwait(false);
+        return destination.ToArray();
+    }
+
+    private static PdfReportLayout ReportLayout()
     {
         var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
         var headerStyle = new PdfTextStyle(helvetica, 8, leading: 12);
@@ -232,10 +377,7 @@ internal static class CorpusWriter
             Footer = PdfReportBand.Text("Page {page} of {pages}", headerStyle, PdfReportBandAlignment.Right),
         });
         layout.AddTable(table, new PdfReportTableOptions(headerStyle, cellStyle, cellPadding: 2));
-
-        return layout
-            .Render(PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId }))
-            .ToArray();
+        return layout;
     }
 
     /// <summary>Writes one document per algorithm and permission set, plus one that only has an owner password.</summary>

@@ -25,4 +25,22 @@ public sealed record PdfReportLayoutOptions
 
     /// <summary>Gets the maximum number of pages the report may produce, or <see langword="null"/> for no limit.</summary>
     public int? MaxPages { get; init; }
+
+    /// <summary>Gets the deepest list nesting level the report allows; the default is 16.</summary>
+    public int MaxNestingDepth { get; init; } = 16;
+
+    /// <summary>Gets the largest number of list items one report may hold; the default is 100,000.</summary>
+    public int MaxListItems { get; init; } = 100_000;
+
+    /// <summary>Gets the largest number of footnote references one report may hold; the default is 1,000.</summary>
+    public int MaxFootnotes { get; init; } = 1_000;
+
+    /// <summary>Gets the largest number of footnotes one page may hold; the default is 50.</summary>
+    public int MaxFootnotesPerPage { get; init; } = 50;
+
+    /// <summary>Gets the largest number of table of contents entries one block may expand to; the default is 10,000.</summary>
+    public int MaxTocEntries { get; init; } = 10_000;
+
+    /// <summary>Gets the largest number of columns one section may have; the default is 16.</summary>
+    public int MaxColumns { get; init; } = 16;
 }

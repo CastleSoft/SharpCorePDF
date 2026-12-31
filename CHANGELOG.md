@@ -4,6 +4,76 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+### Added
+
+- **Rich flowable report content: inline runs, lists, columns, blocks, links, footnotes and table of
+  contents.** `PdfReportLayout` in `SharpCorePDF.Infrastructure.Authoring.Reports` gains additive
+  `AddRichParagraph`, `AddHeading`/`AddRichHeading`, `AddAnchor`, `AddList`, `AddColumns`,
+  `AddCallout`/`AddRichCallout`, `AddBlockQuote`/`AddRichBlockQuote`, `AddFigure`, `AddSummaryPanel`,
+  `AddHorizontalRule` and `AddTableOfContents`. `PdfReportInline` composes styled runs (face, size,
+  colour, background, underline, strike, superscript/subscript), hard breaks, inline images, footnote
+  references and external URL or internal anchor links; `PdfReportTextStyle` styling wraps greedily
+  across run boundaries. Nested `PdfReportListOptions` lists (bullet or decimal/alphabetic/roman) use
+  hanging indents and item break policies; `PdfReportColumns` flows tables, images, boxes, lists and
+  blocks in explicit sequential or balanced multi-column sections with spill to the next page.
+  `PdfReportBlockStyle` presets cover callouts, block quotes and summary panels; captioned figures,
+  horizontal rules, per-page numbered footnotes with a separator line, anchors/cross-references, heading
+  outline entries and clickable table-of-contents entries with page numbers resolved in a counting pass
+  complete the set. Links and outline entries paint through the shared report page surface: builder
+  annotations are written by `PdfAuthoringWriter`, streaming annotations go through
+  `PdfStreamingPage.AddLink`/`AddBookmark` and resolve at completion, and annotations other than links
+  are refused. Six new `PdfReportLayoutOptions` quotas bound nesting depth, list items, total and
+  per-page footnotes, TOC entries and columns; nested columns, footnotes in columns/boxes, duplicate or
+  missing anchors and unsupported single-pass TOC/anchor resolution fail early with explicit errors
+  before the destination is touched. Existing 1.13.0 report output and APIs are unchanged; all additions
+  are in `PublicAPI.Unshipped.txt`. A 1,000-page mixed rich-flow report streams with about 100 KB of
+  per-page allocation (102,468 KB total, 5.11 MB live after GC, deterministic SHA-256
+  `C59C415D…E78C24`; 2,000-page control 204,580 KB) as recorded in `docs/measurements.md` section 18;
+  the validation corpus adds `report-flow-builder.pdf` and `report-flow-streaming.pdf` checked by qpdf,
+  pypdf, pdfminer.six, MuPDF, PDFium and fontTools/OTS in `validate-flow-report.py`. Manual Chapter 28,
+  Chapter 12 and ADR-0010 document the model, policies and boundaries (no HTML/CSS, shaping/bidi,
+  hyphenation, nested columns or footnotes in boxes/columns).
+- **Bounded-memory streaming report rendering with deterministic page numbers.** `PdfReportLayout` gains
+  `RenderAsync(Stream, PdfReportStreamingOptions?, CancellationToken)` and
+  `RenderToWriterAsync(PdfStreamingDocumentWriter, PdfReportStreamingOptions?, CancellationToken)`, both
+  additive and backed by `PdfStreamingDocumentWriter` without falling back to `PdfDocumentBuilder`.
+  `PdfReportStreamingOptions` wraps `PdfStreamingWriterOptions` (identity, compression, `LeaveOpen`, buffer,
+  page and page-content limits) and adds metadata, `Mode` (`Auto`/`TwoPass`/`SinglePass`), `MaxPlanBytes`,
+  `MaxWork`, `MaxResources` and a wall-clock `Deadline`; `PdfReportStreamingMode` is the pass-mode enum.
+  `Auto` runs a pure counting/validation pass before emission when `{pages}` or a custom band needs the
+  final page count, and single-pass otherwise; single-pass refuses total-dependent bands before touching the
+  destination. The planner walks paragraphs lazily with reusable buffers and paints plain lines through a
+  span fast path, reuses fonts/images across pages, honours backpressure, cancellation and deadlines, and
+  leaves destination ownership to `LeaveOpen`. For the existing text report profile streaming output is
+  byte-identical to `PdfDocumentBuilder` (uncompressed and Flate) and repeatable with fixed identity; the
+  1,000-page statement allocates 775 KB in the handler with Flate (544 KB uncompressed, 117,241 KB in the
+  builder) and the 2,000-page control stays bounded in `docs/measurements.md` section 16 (ADR-0009). The
+  validation corpus adds `report-streaming.pdf`, byte-identical to `report-layout.pdf`, read back by qpdf,
+  pypdf, pdfminer.six and PDFium.
+- **Report visual style primitives and theme tokens.** `SharpCorePDF.Infrastructure.Authoring.Reports`
+  gains immutable, validated style values reusable by every report backend: solid fills (`PdfReportFill`),
+  per-edge borders with deterministic collapse and paint order (`PdfReportBorder`, `PdfReportBorderSide`,
+  `PdfReportBorderStyle`, `PdfReportBorderEdge`), per-side thickness (`PdfReportThickness`), corner
+  radius (`PdfReportCornerRadius`), extended text style with colour, background, underline, strike-through
+  and alignment (`PdfReportTextStyle`), image fit/DPI/max-size helpers (`PdfReportImageStyle`), and an
+  immutable `PdfReportTheme` with named style tokens and layered `PdfReportStyleOverride` precedence.
+  Existing report output is unchanged when no new style value is used.
+- **Backend-neutral report page surface and separated planning.** `PdfReportPageSurface` is a shared
+  drawing contract independent of `PdfDocumentBuilder`, `PdfPageCanvas`, `PdfStreamingDocumentWriter` and
+  `PdfStreamingPage`, with builder and streaming adapters, resource registration deduplication and
+  deterministic paint order. `PdfReportBand.CustomSurface` lets a band paint through the shared surface
+  in both backends while legacy `PdfReportBand.Custom` callbacks are replayed onto it; report planning is
+  pure, deterministic and forwards pages through an internal page target without touching a builder.
+  Existing 1.13.0 report rendering remains unchanged.
+- **Forward-only links, outlines and XMP in the streaming writer.** `PdfStreamingPage.AddLink` writes
+  external URI and internal GoTo page/coordinate link annotations, `PdfStreamingDocumentWriter.WithOutline`,
+  `AddOutlineItem` and `AddBookmark` collect a bounded nested bookmark tree, and `WithXmp` carries an XMP
+  packet byte-exact, all resolved and written at completion after the page object numbers are known. New
+  `PdfStreamingWriterOptions` limits (`MaxLinks` 100,000, `MaxOutlines` 10,000, `MaxOutlineDepth` 8,
+  `MaxXmpBytes` 16 MiB) bound the collected state; existing output without these features is byte-identical.
+  Independent qpdf/pypdf/MuPDF checks confirm links, destinations, outline and XMP, and a streamed report
+  with all three converts to PDF/A-2b and passes veraPDF 1.30.4; see `docs/measurements.md` section 17 and
+  `docs/validation.md`.
 ## [1.13.0] - 2026-12-31
 
 ### Added

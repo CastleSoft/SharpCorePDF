@@ -31,7 +31,7 @@ namespace SharpCorePDF.Infrastructure;
 /// memory, and every write observes the cancellation token. The writer is not thread safe.
 /// </para>
 /// </remarks>
-public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
+public sealed partial class PdfStreamingDocumentWriter : IAsyncDisposable
 {
     private enum WriterState
     {
@@ -67,6 +67,7 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
     private bool headerWritten;
     private WriterState state = WriterState.Active;
     private Exception? failure;
+    private int? resourceLimit;
     private readonly DateTimeOffset started = DateTimeOffset.UtcNow;
 
     private PdfStreamingDocumentWriter(Stream destination, PdfStreamingWriterOptions options)
@@ -229,15 +230,17 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
 
             var contentNumber = sink.AllocateObject();
             var pageNumber = sink.AllocateObject();
+            var annotationsNumber = page.Links is { Count: > 0 } ? sink.AllocateObject() : 0;
 
             await sink.WriteContentStreamAsync(contentNumber, body, flate, cancellationToken).ConfigureAwait(false);
 
             pageResources.AddGraphicsStates(content.Resources);
             pageBuffer.Reset();
-            WritePageObject(pageBuffer, pageNumber, pagesNumber, contentNumber, page.Size, pageResources);
+            WritePageObject(pageBuffer, pageNumber, pagesNumber, contentNumber, page.Size, pageResources, annotationsNumber);
             await sink.WriteRawObjectAsync(pageNumber, pageBuffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
 
             pageNumbers.Add(pageNumber);
+            RecordPageLinks(pageNumbers.Count - 1, annotationsNumber, page.Links);
             page.MarkCompleted();
             activePage = null;
         }
@@ -291,6 +294,7 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var outlineTree = ValidateReportFeatures();
 
             if (!headerWritten)
             {
@@ -311,11 +315,30 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
             resources.WriteObjects(hash);
             await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
 
+            var metadataNumber = QueueXmpObject();
+            var outlinesNumber = QueueOutlineObjects(outlineTree);
+            QueueLinkAnnotations();
+
+            if (metadataNumber is not null || outlinesNumber is not null || pagesWithLinks.Count > 0)
+            {
+                await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             await sink.WritePageTreeAsync(pagesNumber, pageNumbers, cancellationToken).ConfigureAwait(false);
 
             var catalog = new PdfDictionary()
                 .SetName("Type", "Catalog")
                 .Set("Pages", new PdfReference(pagesNumber, 0));
+
+            if (metadataNumber is { } metadataObject)
+            {
+                catalog.Set("Metadata", new PdfReference(metadataObject, 0));
+            }
+
+            if (outlinesNumber is { } outlinesObject)
+            {
+                catalog.Set("Outlines", new PdfReference(outlinesObject, 0));
+            }
 
             sink.WriteObject(catalogNumber, catalog);
             var informationNumber = PdfAuthoringWriter.WriteInformation(sink, metadata, authoring, creation);
@@ -396,6 +419,18 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
 
     internal PageResources PageResources => pageResources;
 
+    internal int ResourceCount => resources.Count;
+
+    internal int? ResourceLimit
+    {
+        get => resourceLimit;
+        set
+        {
+            resourceLimit = value;
+            resources.SetResourceLimit(value);
+        }
+    }
+
     private void EnsureActiveState()
     {
         ObjectDisposedException.ThrowIf(state == WriterState.Disposed, this);
@@ -427,7 +462,8 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
         int pagesNumber,
         int contentNumber,
         PdfPageSize size,
-        PageResources resources)
+        PageResources resources,
+        int annotationsNumber)
     {
         _ = pageNumber;
         buffer.Reset();
@@ -441,7 +477,16 @@ public sealed class PdfStreamingDocumentWriter : IAsyncDisposable
         WritePageResources(buffer, resources);
         buffer.WriteAscii(" /Contents ");
         buffer.WriteInteger(contentNumber);
-        buffer.WriteAscii(" 0 R >>");
+        buffer.WriteAscii(" 0 R");
+
+        if (annotationsNumber != 0)
+        {
+            buffer.WriteAscii(" /Annots ");
+            buffer.WriteInteger(annotationsNumber);
+            buffer.WriteAscii(" 0 R");
+        }
+
+        buffer.WriteAscii(" >>");
     }
 
     private void WritePageResources(StreamingByteBuffer buffer, PageResources resources)

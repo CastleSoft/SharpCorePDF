@@ -77,9 +77,51 @@ public sealed class PdfTypeface
     /// <exception cref="ArgumentException">The face has no glyph or code for a character of the text.</exception>
     public double Measure(string text, double fontSize)
     {
+        ArgumentNullException.ThrowIfNull(text);
         ValidateFontSize(fontSize);
 
-        return MeasureInEms(text) * fontSize;
+        return MeasureInEms(text.AsSpan()) * fontSize;
+    }
+
+    /// <summary>Measures a line of text without allocating a string.</summary>
+    /// <param name="text">The text to measure; it must not contain a line break.</param>
+    /// <param name="fontSize">The size the text would be set at, in points.</param>
+    /// <param name="characterSpacing">Extra space after every glyph, in points.</param>
+    /// <param name="wordSpacing">Extra space after every space character, in points.</param>
+    /// <returns>The advance width of the text, in points, as the writer sets it.</returns>
+    internal double Measure(
+        ReadOnlySpan<char> text,
+        double fontSize,
+        double characterSpacing,
+        double wordSpacing)
+    {
+        ValidateFontSize(fontSize);
+
+        if (!double.IsFinite(characterSpacing))
+        {
+            throw new ArgumentOutOfRangeException(nameof(characterSpacing), characterSpacing, "A character spacing must be finite.");
+        }
+
+        if (!double.IsFinite(wordSpacing))
+        {
+            throw new ArgumentOutOfRangeException(nameof(wordSpacing), wordSpacing, "A word spacing must be finite.");
+        }
+
+        if (text.IsEmpty)
+        {
+            return 0d;
+        }
+
+        var runes = 0;
+        var spaces = 0;
+
+        foreach (var rune in text.EnumerateRunes())
+        {
+            runes++;
+            spaces += rune.Value == ' ' ? 1 : 0;
+        }
+
+        return (MeasureInEms(text) * fontSize) + (runes * characterSpacing) + (spaces * wordSpacing);
     }
 
     /// <summary>Measures a line of text, including the spacing it would be drawn with.</summary>
@@ -98,28 +140,8 @@ public sealed class PdfTypeface
     /// <exception cref="ArgumentException">The face has no glyph or code for a character of the text.</exception>
     public double Measure(string text, double fontSize, double characterSpacing, double wordSpacing)
     {
-        ValidateFontSize(fontSize);
-
-        if (!double.IsFinite(characterSpacing))
-        {
-            throw new ArgumentOutOfRangeException(nameof(characterSpacing), characterSpacing, "A character spacing must be finite.");
-        }
-
-        if (!double.IsFinite(wordSpacing))
-        {
-            throw new ArgumentOutOfRangeException(nameof(wordSpacing), wordSpacing, "A word spacing must be finite.");
-        }
-
-        var glyphs = 0;
-        var spaces = 0;
-
-        foreach (var rune in text.EnumerateRunes())
-        {
-            glyphs++;
-            spaces += rune.Value == ' ' ? 1 : 0;
-        }
-
-        return (MeasureInEms(text) * fontSize) + (glyphs * characterSpacing) + (spaces * wordSpacing);
+        ArgumentNullException.ThrowIfNull(text);
+        return Measure(text.AsSpan(), fontSize, characterSpacing, wordSpacing);
     }
 
     /// <summary>Gets the parsed program of an embedded face.</summary>
@@ -166,11 +188,9 @@ public sealed class PdfTypeface
     /// <param name="text">The text.</param>
     /// <returns>The width in ems.</returns>
     /// <exception cref="ArgumentException">The face has no glyph or code for a character of the text.</exception>
-    private double MeasureInEms(string text)
+    private double MeasureInEms(ReadOnlySpan<char> text)
     {
-        ArgumentNullException.ThrowIfNull(text);
-
-        if (text.Length == 0)
+        if (text.IsEmpty)
         {
             return 0d;
         }

@@ -7,71 +7,116 @@ internal sealed partial class PdfReportPlanner
 {
     /// <summary>Wraps one paragraph and places its lines across pages under its break policy.</summary>
     /// <param name="paragraph">The paragraph element.</param>
-    private void PlanParagraph(PdfReportParagraphElement paragraph)
+    private async ValueTask PlanParagraphAsync(PdfReportParagraphElement paragraph)
     {
         var style = paragraph.Style;
         var options = paragraph.Options;
-        var layout = PdfTextLayouter.Layout(
-            paragraph.Text,
-            style,
-            new PdfTextLayoutOptions(ContentWidth, options.Alignment, breakWords: true));
-        var lineHeight = layout.LineHeight;
-        var lineCount = layout.LineCount;
+        var lineHeight = LineHeight(style);
 
-        if (LineHeight(style) > ContentHeight + Tolerance)
+        if (lineHeight > ContentHeight + Tolerance)
         {
             throw new InvalidOperationException(
                 $"A paragraph line is {lineHeight:0.###} points high and does not fit the {ContentHeight:0.###} point report content area.");
         }
 
-        var fullLines = LinesThatFit(ContentHeight, lineHeight);
-        var ascent = Ascent(style);
-        var index = 0;
+        Action? stopCheck = guard is null ? null : guard.ThrowIfStopped;
+        walker.Reset(paragraph.Text, style, options.Alignment, ContentWidth, lineHeight, stopCheck);
 
-        while (index < lineCount)
+        try
         {
-            var remaining = lineCount - index;
-            var capacity = LinesThatFit(Remaining, lineHeight);
+            var lineCount = walker.CountLines();
+            ChargeWalkerBudget(walker);
+            walker.Reset(paragraph.Text, style, options.Alignment, ContentWidth, lineHeight, stopCheck);
 
-            if (capacity <= 0)
+            var fullLines = LinesThatFit(ContentHeight, lineHeight);
+            var ascent = Ascent(style);
+            var index = 0;
+
+            while (index < lineCount)
             {
-                NewPage();
-                continue;
+                var remaining = lineCount - index;
+                var capacity = LinesThatFit(Remaining, lineHeight);
+
+                if (capacity <= 0)
+                {
+                    await NewPageAsync().ConfigureAwait(false);
+                    continue;
+                }
+
+                if (remaining <= capacity)
+                {
+                    PlaceLines(remaining);
+                    break;
+                }
+
+                var take = ChooseParagraphChunk(options.BreakPolicy, remaining, capacity, fullLines);
+                if (take < 0)
+                {
+                    await NewPageAsync().ConfigureAwait(false);
+                    continue;
+                }
+
+                PlaceLines(take);
+                index += take;
+
+                if (index < lineCount)
+                {
+                    await NewPageAsync().ConfigureAwait(false);
+                }
             }
 
-            if (remaining <= capacity)
-            {
-                PlaceLines(index, remaining);
-                break;
-            }
+            CursorY += options.SpaceAfter;
 
-            var take = ChooseParagraphChunk(options.BreakPolicy, remaining, capacity, fullLines);
-            if (take < 0)
+            void PlaceLines(int count)
             {
-                continue;
-            }
+                var top = CursorY;
 
-            PlaceLines(index, take);
-            index += take;
+                for (var offset = 0; offset < count; offset++)
+                {
+                    if (!walker.NextLine())
+                    {
+                        throw new InvalidOperationException(
+                            "The paragraph line walker ended before the line count it reported.");
+                    }
 
-            if (index < lineCount)
-            {
-                NewPage();
+                    ChargeWalkerBudget(walker);
+                    PlaceWalkerLine(style, ContentLeft, top + (offset * lineHeight) + ascent);
+                }
+
+                CursorY = top + (count * lineHeight);
             }
         }
-
-        CursorY += options.SpaceAfter;
-
-        void PlaceLines(int start, int count)
+        finally
         {
-            for (var offset = 0; offset < count; offset++)
+            ReleaseWalkerBudget();
+        }
+    }
+
+    /// <summary>Places the walker's current line directly or as a full line object.</summary>
+    /// <param name="style">The style the line is drawn with.</param>
+    /// <param name="left">The x coordinate of the layout's left edge on the page.</param>
+    /// <param name="baseline">The baseline y coordinate the line lands on.</param>
+    private void PlaceWalkerLine(PdfTextStyle style, double left, double baseline)
+    {
+        RecordWork();
+
+        if (!target!.RequiresLineContent)
+        {
+            return;
+        }
+
+        if (target is IPdfReportDirectTextTarget direct && !walker.IsMultiRun)
+        {
+            if (!walker.IsEmpty)
             {
-                var line = layout.Lines[start + offset];
-                AddLine(style, line, ContentLeft, CursorY + (offset * lineHeight) + ascent);
+                direct.AddSpanLine(style, walker.LineText, left + walker.Start, baseline);
             }
 
-            CursorY += count * lineHeight;
+            return;
         }
+
+        var line = walker.BuildLine();
+        target.AddLine(new PdfReportTextOperation(style, line, new PdfPoint(left, baseline - line.Baseline)));
     }
 
     /// <summary>Chooses how many lines of a paragraph to place before a break, or moves it to a new page.</summary>
@@ -93,20 +138,13 @@ internal sealed partial class PdfReportPlanner
 
         if (policy == PdfReportParagraphBreakPolicy.KeepTogether)
         {
-            if (remaining <= fullLines)
-            {
-                NewPage();
-                return -1;
-            }
-
-            return capacity;
+            return remaining <= fullLines ? -1 : capacity;
         }
 
         if (capacity < 2)
         {
             if (!IsFreshPage && fullLines >= 2)
             {
-                NewPage();
                 return -1;
             }
 
@@ -125,7 +163,6 @@ internal sealed partial class PdfReportPlanner
                 return capacity - 1;
             }
 
-            NewPage();
             return -1;
         }
 

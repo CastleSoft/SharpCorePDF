@@ -40,7 +40,7 @@ public sealed class PdfDocumentBuilder
     private readonly List<IAuthoredPage> pages = [];
     private PdfMetadata metadata = PdfMetadata.Empty;
     private ReadOnlyMemory<byte>? xmp;
-    private IReadOnlyList<PdfOutlineItem> bookmarks = [];
+    private List<PdfOutlineItem> bookmarks = [];
 
     private PdfDocumentBuilder(PdfAuthoringOptions options) => Options = options;
 
@@ -141,6 +141,21 @@ public sealed class PdfDocumentBuilder
 
         bookmarks = [.. outline];
         return this;
+    }
+
+    /// <summary>Appends report headings to the bookmark list without replacing existing bookmarks.</summary>
+    /// <param name="items">The bookmarks to append, in order.</param>
+    internal void AppendOutline(IReadOnlyList<PdfOutlineItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        Validate(items, nameof(items));
+        bookmarks.AddRange(items);
     }
 
     /// <summary>Adds a page copied from another document.</summary>

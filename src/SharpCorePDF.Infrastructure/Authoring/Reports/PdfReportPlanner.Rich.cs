@@ -1,0 +1,667 @@
+﻿using SharpCorePDF.Domain.ReadModels;
+using SharpCorePDF.Domain.ValueObjects;
+
+namespace SharpCorePDF.Infrastructure.Authoring.Reports;
+
+/// <summary>The rich paragraph, heading, link, outline and footnote flow of the report planner.</summary>
+internal sealed partial class PdfReportPlanner
+{
+    private const double FootnoteSeparatorGapBefore = 4d;
+    private const double FootnoteSeparatorThickness = 0.5d;
+    private const double FootnoteSeparatorGapAfter = 2d;
+    private const double FootnoteSeparatorHeight = FootnoteSeparatorGapBefore + FootnoteSeparatorThickness + FootnoteSeparatorGapAfter;
+
+    private double PageHeight => layoutOptions.PageSize.HeightPoints;
+
+    private sealed record PageFootnote(int Number, IReadOnlyList<PdfReportRichLine> Lines, long EstimatedBytes);
+
+    private async ValueTask PlanRichParagraphAsync(
+        PdfReportRichParagraphElement paragraph,
+        Action<double, double>? onFirstLine)
+    {
+        var layout = PdfReportRichTextLayouter.Layout(
+            paragraph.Inlines,
+            paragraph.Options,
+            ContentWidth,
+            StopCheck);
+        await PlaceRichLayoutAsync(
+            layout,
+            paragraph.Options,
+            ContentLeft,
+            ContentWidth,
+            onFirstLine,
+            applySpaceAfter: true).ConfigureAwait(false);
+    }
+
+    private async ValueTask PlanHeadingAsync(PdfReportHeadingElement heading, IPdfReportElement? next)
+    {
+        var left = ContentLeft;
+        var layout = PdfReportRichTextLayouter.Layout(
+            heading.Inlines,
+            heading.Options,
+            ContentWidth,
+            StopCheck);
+        var headingHeight = layout.Lines.Sum(line => line.Height);
+
+        if (heading.KeepWithNext && next is not null && !IsFreshPage)
+        {
+            var nextHeight = MinimumFirstChunkHeight(next);
+
+            if (headingHeight + heading.Options.SpaceAfter + nextHeight > Remaining + Tolerance
+                && headingHeight + heading.Options.SpaceAfter <= ContentHeight + Tolerance
+                && headingHeight + heading.Options.SpaceAfter + nextHeight <= ContentHeight + Tolerance)
+            {
+                await NewPageAsync().ConfigureAwait(false);
+                left = ContentLeft;
+            }
+        }
+
+        var anchor = heading.Anchor ?? $"heading-{++autoHeadingOrdinal}";
+        var started = false;
+        Action<double, double> onFirstLine = (lineLeft, top) =>
+        {
+            if (started)
+            {
+                return;
+            }
+
+            started = true;
+            RecordAnchor(anchor, lineLeft, top);
+
+            if (heading.Bookmark)
+            {
+                EmitOutline(heading, lineLeft, top);
+            }
+        };
+
+        await PlaceRichLayoutAsync(
+            layout,
+            heading.Options,
+            left,
+            ContentWidth,
+            onFirstLine,
+            applySpaceAfter: true).ConfigureAwait(false);
+    }
+
+    /// <summary>Places a laid-out rich paragraph across pages, columns and footnotes.</summary>
+    /// <param name="layout">The laid-out lines.</param>
+    /// <param name="options">The alignment, spacing and break policy.</param>
+    /// <param name="left">The x coordinate of the paragraph's left edge.</param>
+    /// <param name="width">The width the paragraph was laid out in.</param>
+    /// <param name="onFirstLine">An optional callback invoked with the top of the first placed line.</param>
+    /// <param name="applySpaceAfter">Whether to add the paragraph's trailing space.</param>
+    /// <returns>A task that completes when the paragraph was placed.</returns>
+    private async ValueTask PlaceRichLayoutAsync(
+        PdfReportRichLayout layout,
+        PdfReportParagraphOptions options,
+        double left,
+        double width,
+        Action<double, double>? onFirstLine,
+        bool applySpaceAfter)
+    {
+        _ = width;
+        var leftInset = left - ContentLeft;
+        budget.Reserve(layout.EstimatedBytes, "rich paragraph lines");
+
+        try
+        {
+            var lines = layout.Lines;
+            var lineCount = lines.Count;
+
+            if (lineCount == 0)
+            {
+                if (applySpaceAfter)
+                {
+                    CursorY += options.SpaceAfter;
+                }
+
+                return;
+            }
+
+            var tooTall = lines.FirstOrDefault(line => line.Height > ContentHeight + Tolerance);
+
+            if (tooTall is not null)
+            {
+                throw new InvalidOperationException(
+                    $"A rich paragraph line is {tooTall.Height:0.###} points high and does not fit the {ContentHeight:0.###} point report content area.");
+            }
+
+            var index = 0;
+            var firstInvoked = false;
+
+            while (index < lineCount)
+            {
+                var capacity = RichLinesThatFit(lines, index, Remaining);
+
+                if (capacity <= 0)
+                {
+                    if (IsFreshPage && !(inColumns && !columnExpanded))
+                    {
+                        throw new InvalidOperationException(
+                            $"A rich paragraph line is {lines[index].Height:0.###} points high and does not fit the {Remaining:0.###} points left in the content area.");
+                    }
+
+                    await NewPageAsync().ConfigureAwait(false);
+                    continue;
+                }
+
+                var remaining = lineCount - index;
+                var take = remaining <= capacity
+                    ? remaining
+                    : ChooseParagraphChunk(options.BreakPolicy, remaining, capacity, RichLinesThatFit(lines, index, ContentHeight));
+
+                if (take < 0)
+                {
+                    if (IsFreshPage && !(inColumns && !columnExpanded))
+                    {
+                        take = Math.Max(1, capacity);
+                    }
+                    else
+                    {
+                        await NewPageAsync().ConfigureAwait(false);
+                        continue;
+                    }
+                }
+
+                var placed = 0;
+
+                while (placed < take)
+                {
+                    var line = lines[index];
+                    var top = CursorY;
+
+                    if (!TryPrepareLineFootnotes(line, top, out var entries, out var markerNumbers, out var delta))
+                    {
+                        if (placed == 0)
+                        {
+                            if (IsFreshPage && !(inColumns && !columnExpanded))
+                            {
+                                throw new InvalidOperationException(
+                                    $"Page {pageCount} cannot hold the line and its footnote in the {ContentHeight:0.###} point content area.");
+                            }
+
+                            await NewPageAsync().ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await NewPageAsync().ConfigureAwait(false);
+                        }
+
+                        break;
+                    }
+
+                    var currentLeft = ContentLeft + leftInset;
+
+                    if (!firstInvoked)
+                    {
+                        firstInvoked = true;
+                        onFirstLine?.Invoke(currentLeft, top);
+                    }
+
+                    CommitLineFootnotes(entries, delta);
+                    EmitRichLine(line, currentLeft, top, markerNumbers);
+                    RecordWork();
+                    CursorY = top + line.Height;
+                    index++;
+                    placed++;
+                }
+            }
+
+            if (applySpaceAfter)
+            {
+                CursorY += options.SpaceAfter;
+            }
+        }
+        finally
+        {
+            budget.Release(layout.EstimatedBytes);
+        }
+    }
+
+    private static int RichLinesThatFit(IReadOnlyList<PdfReportRichLine> lines, int start, double height)
+    {
+        var used = 0d;
+        var count = 0;
+
+        for (var index = start; index < lines.Count; index++)
+        {
+            var next = used + lines[index].Height;
+
+            if (next > height + Tolerance)
+            {
+                break;
+            }
+
+            used = next;
+            count++;
+        }
+
+        return count;
+    }
+
+    private bool TryPrepareLineFootnotes(
+        PdfReportRichLine line,
+        double top,
+        out List<PageFootnote> entries,
+        out IReadOnlyDictionary<int, int> markerNumbers,
+        out double delta)
+    {
+        entries = [];
+        markerNumbers = new Dictionary<int, int>();
+        delta = 0d;
+        var markers = new Dictionary<int, int>();
+
+        for (var index = 0; index < line.Fragments.Count; index++)
+        {
+            if (line.Fragments[index].Footnote is not { } footnote)
+            {
+                continue;
+            }
+
+            if (inColumns)
+            {
+                throw new InvalidOperationException(
+                    "Footnote references are not supported inside a column section; place the footnote in top-level flow content instead.");
+            }
+
+            var number = pageFootnotes.Count + entries.Count + 1;
+            var style = footnote.Style!;
+            var bodyOptions = new PdfReportParagraphOptions(
+                alignment: style.HorizontalAlignment,
+                breakPolicy: PdfReportParagraphBreakPolicy.Allow);
+            var bodyText = $"{PdfReportRichTextLayouter.FootnoteMarkerText(number)}. {footnote.Content}";
+            var body = PdfReportRichTextLayouter.Layout(
+                [PdfReportInline.Text(bodyText, style, uri: null, anchor: null)],
+                bodyOptions,
+                pageContentWidth,
+                StopCheck);
+            entries.Add(new PageFootnote(number, body.Lines, body.EstimatedBytes));
+            markers[index] = number;
+        }
+
+        if (entries.Count == 0)
+        {
+            return top + line.Height <= FlowBottom + Tolerance;
+        }
+
+        if (pageFootnotes.Count + entries.Count > layoutOptions.MaxFootnotesPerPage)
+        {
+            if (pageFootnotes.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Page {pageCount} has {entries.Count} footnote(s), more than the MaxFootnotesPerPage limit of {layoutOptions.MaxFootnotesPerPage}.");
+            }
+
+            return false;
+        }
+
+        var added = entries.Sum(entry => entry.Lines.Sum(part => part.Height))
+            + (pageFootnotes.Count == 0 ? FootnoteSeparatorHeight : 0d);
+
+        if (top + line.Height > ContentBottom - (footnoteAreaHeight + added) + Tolerance)
+        {
+            return false;
+        }
+
+        delta = added;
+        markerNumbers = markers;
+        return true;
+    }
+
+    private void CommitLineFootnotes(List<PageFootnote> entries, double delta)
+    {
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        long estimated = 0;
+
+        foreach (var entry in entries)
+        {
+            pageFootnotes.Add(entry);
+            estimated += entry.EstimatedBytes;
+        }
+
+        footnoteAreaHeight += delta;
+
+        if (estimated > 0)
+        {
+            budget.Reserve(estimated, "page footnotes");
+            footnoteBudget += estimated;
+        }
+    }
+
+    private ValueTask FlushFootnotesAsync()
+    {
+        if (pageFootnotes.Count == 0)
+        {
+            ReleaseFootnoteBudget();
+            return ValueTask.CompletedTask;
+        }
+
+        var top = ContentBottom - footnoteAreaHeight;
+        var separatorWidth = Math.Min(180d, pageContentWidth * 0.35d);
+
+        if (separatorWidth > 0d)
+        {
+            var stroke = new PdfStroke(new PdfPaint(new PdfColor(120, 120, 120)), FootnoteSeparatorThickness);
+            target!.AddOperation(new PdfReportLineOperation(
+                new PdfPoint(pageContentLeft, top + FootnoteSeparatorGapBefore),
+                new PdfPoint(pageContentLeft + separatorWidth, top + FootnoteSeparatorGapBefore),
+                stroke));
+        }
+
+        var cursor = top + FootnoteSeparatorHeight;
+
+        foreach (var entry in pageFootnotes)
+        {
+            foreach (var line in entry.Lines)
+            {
+                EmitRichLine(line, pageContentLeft, cursor, markerNumbers: null);
+                RecordWork();
+                cursor += line.Height;
+            }
+        }
+
+        pageFootnotes.Clear();
+        footnoteAreaHeight = 0d;
+        ReleaseFootnoteBudget();
+        return ValueTask.CompletedTask;
+    }
+
+    private void ReleaseFootnoteBudget()
+    {
+        if (footnoteBudget > 0)
+        {
+            budget.Release(footnoteBudget);
+            footnoteBudget = 0;
+        }
+    }
+
+    private void EmitRichLine(
+        PdfReportRichLine line,
+        double left,
+        double top,
+        IReadOnlyDictionary<int, int>? markerNumbers)
+    {
+        if (target is null || !target.RequiresLineContent)
+        {
+            return;
+        }
+
+        var baseline = top + line.Ascent;
+
+        for (var index = 0; index < line.Fragments.Count; index++)
+        {
+            var fragment = line.Fragments[index];
+
+            if (fragment.SourceStyle.Background.IsNone || fragment.Width <= 0d)
+            {
+                continue;
+            }
+
+            var backgroundTop = baseline - fragment.Ascent;
+            var backgroundBottom = baseline + fragment.Descent;
+            var bounds = new PdfRectangle(left + fragment.X, backgroundTop, left + fragment.X + fragment.Width, backgroundBottom);
+
+            if (bounds.Height > 0d)
+            {
+                target.AddOperation(new PdfReportRectangleOperation(bounds, fragment.SourceStyle.Background.ToPaint(), null));
+            }
+        }
+
+        foreach (var image in line.Images)
+        {
+            target.AddOperation(new PdfReportImageOperation(
+                image.Image,
+                left + image.X,
+                baseline - image.Height,
+                image.Width,
+                image.Height));
+        }
+
+        for (var index = 0; index < line.Fragments.Count; index++)
+        {
+            var fragment = line.Fragments[index];
+            var text = fragment.Text;
+
+            if (fragment.Footnote is not null)
+            {
+                var markerNumber = 1;
+
+                if (markerNumbers is not null && markerNumbers.TryGetValue(index, out var assigned))
+                {
+                    markerNumber = assigned;
+                }
+
+                text = PdfReportRichTextLayouter.FootnoteMarkerText(markerNumber);
+            }
+
+            if (text.Length > 0)
+            {
+                target.AddOperation(new PdfReportStyledTextOperation(text, left + fragment.X, baseline, fragment.DrawStyle));
+            }
+        }
+
+        foreach (var fragment in line.Fragments)
+        {
+            if (fragment.Width <= 0d || (!fragment.SourceStyle.Underline && !fragment.SourceStyle.StrikeThrough))
+            {
+                continue;
+            }
+
+            var thickness = Math.Max(0.5d, fragment.DrawStyle.FontSize * 0.07d);
+            var paint = new PdfPaint(fragment.SourceStyle.ForegroundColor);
+
+            if (fragment.SourceStyle.Underline)
+            {
+                var underlineTop = baseline + (fragment.DrawStyle.FontSize * 0.12d);
+                target.AddOperation(new PdfReportRectangleOperation(
+                    new PdfRectangle(left + fragment.X, underlineTop, left + fragment.X + fragment.Width, underlineTop + thickness),
+                    paint,
+                    null));
+            }
+
+            if (fragment.SourceStyle.StrikeThrough)
+            {
+                var strikeTop = baseline - (fragment.DrawStyle.FontSize * 0.3d) - (thickness / 2d);
+                target.AddOperation(new PdfReportRectangleOperation(
+                    new PdfRectangle(left + fragment.X, strikeTop, left + fragment.X + fragment.Width, strikeTop + thickness),
+                    paint,
+                    null));
+            }
+        }
+
+        string? spanUri = null;
+        string? spanAnchor = null;
+        var spanLeft = 0d;
+        var spanRight = 0d;
+        var spanTop = 0d;
+        var spanBottom = 0d;
+        var hasSpan = false;
+
+        for (var index = 0; index < line.Fragments.Count; index++)
+        {
+            var fragment = line.Fragments[index];
+
+            if (fragment.Width <= 0d || (fragment.Uri is null && fragment.Anchor is null))
+            {
+                FlushSpan();
+                continue;
+            }
+
+            var topY = baseline - fragment.Ascent;
+            var bottomY = baseline + Math.Max(fragment.Descent, 0.5d);
+            var fragmentLeft = left + fragment.X;
+            var fragmentRight = fragmentLeft + fragment.Width;
+
+            if (hasSpan && spanUri == fragment.Uri && spanAnchor == fragment.Anchor && Math.Abs(fragmentLeft - spanRight) <= 0.01d)
+            {
+                spanRight = fragmentRight;
+                spanTop = Math.Min(spanTop, topY);
+                spanBottom = Math.Max(spanBottom, bottomY);
+            }
+            else
+            {
+                FlushSpan();
+                spanUri = fragment.Uri;
+                spanAnchor = fragment.Anchor;
+                spanLeft = fragmentLeft;
+                spanRight = fragmentRight;
+                spanTop = topY;
+                spanBottom = bottomY;
+                hasSpan = true;
+            }
+        }
+
+        FlushSpan();
+
+        foreach (var image in line.Images)
+        {
+            if (image.Uri is null && image.Anchor is null)
+            {
+                continue;
+            }
+
+            var rectangle = new PdfRectangle(
+                left + image.X,
+                PageHeight - baseline,
+                left + image.X + image.Width,
+                PageHeight - (baseline - image.Height));
+            target.AddOperation(new PdfReportAnnotationOperation(CreateLinkAnnotation(rectangle, image.Uri, image.Anchor)));
+        }
+
+        void FlushSpan()
+        {
+            if (!hasSpan)
+            {
+                return;
+            }
+
+            var rectangle = new PdfRectangle(
+                spanLeft,
+                PageHeight - spanBottom,
+                spanRight,
+                PageHeight - spanTop);
+            target.AddOperation(new PdfReportAnnotationOperation(CreateLinkAnnotation(rectangle, spanUri, spanAnchor)));
+            hasSpan = false;
+        }
+    }
+
+    private PdfAnnotation CreateLinkAnnotation(PdfRectangle rectangle, string? uri, string? anchor)
+    {
+        if (uri is not null)
+        {
+            return PdfAnnotations.Link(rectangle, uri);
+        }
+
+        return PdfAnnotations.Link(rectangle, ResolveAnchorDestination(anchor!));
+    }
+
+    private PdfDestination ResolveAnchorDestination(string anchor)
+    {
+        if (knownAnchors is not null && knownAnchors.TryGetValue(anchor, out var anchorInfo))
+        {
+            return anchorInfo.Destination;
+        }
+
+        if (discoveredAnchors.TryGetValue(anchor, out var local))
+        {
+            return local.Destination;
+        }
+
+        throw new InvalidOperationException(
+            $"The report links to the anchor '{anchor}' before it is defined; internal anchor links require two-pass planning.");
+    }
+
+    private void RecordAnchor(string name, double left, double top)
+    {
+        if (measurementOnly)
+        {
+            return;
+        }
+
+        var corner = new PdfRectangle(left, PageHeight - top, left, PageHeight - top);
+        var destination = new PdfDestination
+        {
+            PageNumber = pageOffset + pageCount,
+            Area = corner,
+        };
+        discoveredAnchors[name] = new PdfReportAnchor(pageCount, destination);
+    }
+
+    private void EmitOutline(PdfReportHeadingElement heading, double left, double top)
+    {
+        if (measurementOnly || target is not IPdfReportNavigationTarget navigation)
+        {
+            return;
+        }
+
+        var level = heading.Level - 1;
+
+        if (lastOutlineLevel < 0)
+        {
+            level = 0;
+        }
+        else
+        {
+            level = Math.Min(level, lastOutlineLevel + 1);
+        }
+
+        lastOutlineLevel = level;
+        var corner = new PdfRectangle(left, PageHeight - top, left, PageHeight - top);
+        navigation.AddOutline(new PdfReportOutlineEntry(
+            level,
+            heading.Title,
+            new PdfDestination { PageNumber = pageOffset + pageCount, Area = corner },
+            heading.IsBookmarkOpen));
+    }
+
+    private double MinimumFirstChunkHeight(IPdfReportElement? next)
+    {
+        if (next is null)
+        {
+            return 0d;
+        }
+
+        return next switch
+        {
+            PdfReportParagraphElement paragraph => LineHeight(paragraph.Style),
+            PdfReportRichParagraphElement rich => FirstInlineHeight(rich.Inlines, rich.Options.Alignment),
+            PdfReportHeadingElement heading => FirstInlineHeight(heading.Inlines, heading.Options.Alignment),
+            PdfReportListElement list => list.Items.Count > 0 ? FirstInlineHeight(list.Items[0].Inlines, list.Items[0].ParagraphOptions.Alignment) : 0d,
+            PdfReportTableElement table => LineHeight(table.Options.HeaderStyle) + LineHeight(table.Options.CellStyle),
+            PdfReportCalloutElement callout => FirstInlineHeight(callout.Body, callout.ParagraphOptions.Alignment) + callout.Style.Padding.Top + callout.Style.Padding.Bottom + (callout.Style.Border.Top.Width),
+            PdfReportBlockQuoteElement quote => FirstInlineHeight(quote.Body, quote.ParagraphOptions.Alignment) + quote.Style.Padding.Top + quote.Style.Padding.Bottom + (quote.Style.Border.Top.Width),
+            PdfReportFigureElement figure => Math.Min(ContentHeight, NaturalFigureHeight(figure)),
+            PdfReportSummaryPanelElement panel => LineHeight(panel.LabelStyle.ResolveTextStyle()),
+            PdfReportRuleElement rule => rule.Options.SpaceBefore + rule.Options.SpaceAfter + Math.Max(0.5d, rule.Options.Line.Width),
+            PdfReportColumnsElement columns => columns.Columns.Elements.Count > 0 ? MinimumFirstChunkHeight(columns.Columns.Elements[0]) : 0d,
+            PdfReportTableOfContentsElement toc => LineHeight(toc.Options.Style.ResolveTextStyle()),
+            _ => 0d,
+        };
+    }
+
+    private static double FirstInlineHeight(IReadOnlyList<PdfReportInline> inlines, PdfTextAlignment alignment)
+    {
+        _ = alignment;
+
+        foreach (var inline in inlines)
+        {
+            if (inline.Kind == PdfReportInlineKind.Image)
+            {
+                return inline.Height;
+            }
+
+            if (inline.Style is { } style)
+            {
+                var script = inline.Kind == PdfReportInlineKind.Footnote ? PdfReportTextScript.Superscript : inline.Script;
+                var effective = PdfReportRichTextLayouter.EffectiveDrawStyle(style, script);
+                return PdfReportRichTextLayouter.EffectiveLineHeight(style, effective);
+            }
+        }
+
+        return 0d;
+    }
+}

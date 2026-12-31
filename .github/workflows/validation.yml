@@ -101,6 +101,12 @@ jobs:
       - name: Text round trip
         run: python docs/tools/validate-text.py "$RUNNER_TEMP/corpus"
 
+      - name: Streaming report navigation
+        run: python docs/tools/validate-report-navigation.py "$RUNNER_TEMP/corpus"
+
+      - name: Rich flow report, qpdf against MuPDF against PDFium
+        run: python docs/tools/validate-flow-report.py --report-dir artifacts/flow-rendering "$RUNNER_TEMP/corpus"
+
       - name: Encryption matrix
         run: |
           set -euo pipefail
@@ -112,7 +118,8 @@ jobs:
         run: |
           python docs/tools/validate-fonts.py \
             "$RUNNER_TEMP/SharpCorePDF.Examples/output" \
-            "$RUNNER_TEMP/corpus/text-embedded.pdf" "$RUNNER_TEMP/corpus/text-merged.pdf"
+            "$RUNNER_TEMP/corpus/text-embedded.pdf" "$RUNNER_TEMP/corpus/text-merged.pdf" \
+            "$RUNNER_TEMP/corpus/report-flow-builder.pdf" "$RUNNER_TEMP/corpus/report-flow-streaming.pdf"
 
       - name: Rendering, PDFium against MuPDF
         run: |
