@@ -981,3 +981,64 @@ in `PdfReportStreamingTests.Thousand_and_two_thousand_page_statements_stream_wit
 * **SharpCorePDF** reads the 1,000-page stream back through `PdfInspectorService` and the content reader in
   `PdfReportStreamingTests.Thousand_page_streamed_statement_reads_back_with_page_numbers`, including pages
   1, 500 and 1,000 and their page numbers.
+
+## 17. Styled visual report tables (2026-12-31)
+
+[`adr/0010-visual-report-tables.md`](adr/0010-visual-report-tables.md) adds the visual table model
+(borders, fills, rounded corners, padding/alignment, images, spans, fixed/auto/weighted sizing and
+repeating header/footer rows) on the report planner/page surface. Existing text-only tables keep the
+unchanged 1.13.0 path and bytes.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-tables
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), one
+warm-up and the median of three measured rounds. The shape is a two-pass streamed 5-column styled table
+(2,100 body rows = 100 pages at 21 rows/page, or 4,200 rows = 200 pages), with a dark repeated header,
+alternating row fills, white cell backgrounds, 0.5/0.75 pt collapsed borders, per-side padding, rounded
+cells, a repeating footer band with `Page {page} of {pages}`, and the same 16x16 RGB PNG logo in one cell
+of every row. The `DejaVuSans-subset.ttf` face (8/10 pt), the prepared `PdfImage` and the immutable row
+model are prepared before the measured window; the destination is a `CountingStream` that counts bytes
+and keeps none, with `ContentCompression.Flate` and fixed `CreationDate`/`DocumentId`.
+
+| Workload (two-pass streaming, Flate) | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: |
+| 100 pages, 2,100 styled rows, 5 columns, borders/fills/header/image | **45,953 KB** | 223.05 ms | 295,360 B | 2.52 MB |
+| 200 pages, 4,200 styled rows, control | 91,168 KB | 296.01 ms | 584,815 B | 4.73 MB |
+
+The deterministic Flate stream of the 100-page styled table with fixed identity has SHA-256
+`432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B`; repeated renders are byte-identical,
+and the builder and streaming backends produce identical bytes for the same table (uncompressed and Flate
+in `PdfReportVisualTableStreamingTests.Styled_five_column_table_streams_byte_identically_to_the_builder`).
+The allocation is transient row-level work — wrapped `PdfTextLayout` values, style resolution and paint
+operation records — discarded as each row/page chunk completes; it scales with rows processed (~450 KB per
+page) while retained planning state is the caller's immutable row model, repeated header/footer layouts,
+one rowspan height array when spans exist and the current page chunk. Live heap after GC grows only from
+the caller's prebuilt 100/200-page row models and the writer's per-page bookkeeping (2.52 MB / 4.73 MB).
+The 100-page regression test asserts a 64 MiB handler-allocation ceiling and deterministic repeated
+output; the counting pass allocates no paint operations, never invokes custom cell painters, and rejects
+`MaxPages`/`MaxWork` before touching the destination.
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
+  `report-visual-table.pdf` and `report-visual-table-streaming.pdf` (2 pages each, 3 streams decoded,
+  0 failed); the two files are byte-identical (SHA-256
+  `22751927970695F67B814353B590E1DD10C98C6300D683135521A0815F3E1D57`, 32,443 bytes after the span fills
+  were added to the corpus) and contain one `/Subtype /Image` object for the repeated logo.
+* **pypdf 7.4.2**, **pdfminer.six 20260107** and **MuPDF 1.28.2** (`docs/tools/validate-text.py`): every
+  expected line (73 per visual-table file) reads back on both visual-table files, including two header
+  rows' text, the repeated header/footer, the span texts and `Page 1 of 2` / `Page 2 of 2`.
+* **PDFium via pypdfium2 5.16.0** and **MuPDF 1.28.2** (`docs/tools/render-compare.py`): both engines
+  agree on both pages of `report-visual-table.pdf` at 96 dpi (0 solid differing pixels, darkness differs
+  2.0% and 1.9%) and at 144 dpi (0 solid pixels, 1.1% and 1.3%).
+* **Golden colour/shape checks** (`docs/tools/validate-report-tables.py`, same two independent renderers at
+  144 dpi): checks the MediaBox (360 x 220), one embedded image object, pypdf text, PDFium/MuPDF solid
+  pixel and darkness agreement, and sampled RGB fills for the dark header on both pages, alternating white
+  and stripe body rows, the green repeated table footer, the pale-blue rowspan cell and pale-yellow colspan
+  cell on page 2, a non-white logo cell and a dark border line at the shared column boundary; all checks
+  pass with a 14-level colour tolerance between the renderers.
+* **fontTools/OTS** (`docs/tools/validate-fonts.py`): the visual-table corpus documents use standard
+  Helvetica and embed no font program, so they report no font failures; the embedded-font report tests
+  continue to reuse the DejaVu subset font.

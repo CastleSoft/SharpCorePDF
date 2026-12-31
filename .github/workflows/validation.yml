@@ -120,7 +120,10 @@ jobs:
             "$RUNNER_TEMP/SharpCorePDF.Examples/output" \
             "$RUNNER_TEMP/corpus/text-standard.pdf" "$RUNNER_TEMP/corpus/text-embedded.pdf" \
             "$RUNNER_TEMP/corpus/text-merged.pdf" "$RUNNER_TEMP/corpus/incremental.pdf" \
-            "$RUNNER_TEMP/corpus/signed.pdf"
+            "$RUNNER_TEMP/corpus/signed.pdf" "$RUNNER_TEMP/corpus/report-visual-table.pdf"
+
+      - name: Visual table golden checks
+        run: python docs/tools/validate-report-tables.py "$RUNNER_TEMP/corpus"
 
       - name: Incremental update invariants
         run: python docs/tools/validate-incremental.py "$RUNNER_TEMP/corpus"

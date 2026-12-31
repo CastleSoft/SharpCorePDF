@@ -36,8 +36,9 @@ example runs with `dotnet run --project examples/SharpCorePDF.Examples -- <name>
 | Write a page from nothing: fixed position, images, shapes, text | `PdfDocumentBuilder`, `PdfPageCanvas`, `PdfTypeface` | [12](manual/src/12-authoring.md), [15](manual/src/15-drawing.md), [16](manual/src/16-text-layout.md) | `author-page`, `creator-parity`, `draw-shapes` |
 | Compress authored page content streams | `PdfAuthoringOptions.ContentCompression` | [12](manual/src/12-authoring.md) | `author-page` |
 | Stream a very large fixed-position report with bounded memory | `PdfStreamingDocumentWriter`, `PdfStreamingPage`, `PdfStreamingWriterOptions` | [12](manual/src/12-authoring.md) | n/a |
-| Flow paragraphs and simple tables across pages with repeating headers, bands and page numbers | `PdfReportLayout`, `PdfReportTable`, `PdfReportBand` | [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --author`) |
-| Stream a paginated report with bounded memory and deterministic page numbers | `PdfReportLayout.RenderAsync`, `PdfReportStreamingOptions`, `PdfReportStreamingMode` | [12](manual/src/12-authoring.md), [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --report-streaming`) |
+| Flow paragraphs and tables across pages with repeating headers/footers, bands and page numbers | `PdfReportLayout`, `PdfReportTable`, `PdfReportBand` | [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --author`) |
+| Style tables with fills, per-edge borders, rounded corners, padding, images, spans and auto/fixed/weighted columns | `PdfReportTable.FromRows`, `PdfReportTableRow`, `PdfReportTableCell`, `PdfReportStyleOverride` | [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --report-tables`) |
+| Stream a paginated report with bounded memory and deterministic page numbers | `PdfReportLayout.RenderAsync`, `PdfReportStreamingOptions`, `PdfReportStreamingMode` | [12](manual/src/12-authoring.md), [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --report-streaming` and `--report-tables`) |
 
 ## Trust and output
 

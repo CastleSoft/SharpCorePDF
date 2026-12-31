@@ -68,3 +68,13 @@ left to later issues. `PdfReportLayout.Render(PdfDocumentBuilder)` and all 1.13.
 unchanged and byte-identical; `RenderAsync`/`RenderToWriterAsync` use the same deterministic planner and
 paint through `PdfStreamingDocumentWriter` with two-pass counting when the report depends on its total page
 count. See ADR-0009 for the replayability, quota, failure and determinism contracts.
+
+## Amendment (2026-12-31)
+
+ADR-0010 adds the visual table model (`PdfReportTable.FromRows`, rich text/image/custom cells, spans,
+per-edge borders with collapse/separate semantics, fills/rounded corners/opacity, per-side padding,
+alignment, fixed/auto/weighted column sizing, multiple repeating header and footer rows) on top of the
+style primitives from issue #60 and the shared surface from issue #61. The original 1.13.0 constructor and
+options without visual settings still take the unchanged text-only planning path, so `Render` output stays
+byte-identical when no new table feature is used; see ADR-0010 for the visual model, sizing algorithm,
+rowspan/atomic split policy and streaming memory evidence.
