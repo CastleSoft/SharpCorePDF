@@ -9,8 +9,12 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <remarks>
 /// <para>
 /// The narrow profile offers one-line text bands and caller-drawn bands. A text band replaces the
-/// placeholders <c>{page}</c> and <c>{pages}</c> with the one-based page number and the page count, so a
-/// footer such as <c>"Page {page} of {pages}"</c> needs no second pass by the caller.
+/// placeholders <c>{page}</c> and <c>{pages}</c> with the formatted page number and report page count,
+/// and <c>{section}</c> and <c>{title}</c> with the section and report titles, so a footer such as
+/// <c>"Page {page} of {pages}"</c> needs no second pass by the caller.
+/// </para>
+/// <para>
+/// <see cref="None"/> is a sentinel for page templates that suppress an inherited band.
 /// </para>
 /// <para>
 /// The band is laid out within the content width of the page and must fit that width; text that is wider

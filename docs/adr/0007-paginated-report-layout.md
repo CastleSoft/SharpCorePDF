@@ -68,3 +68,12 @@ left to later issues. `PdfReportLayout.Render(PdfDocumentBuilder)` and all 1.13.
 unchanged and byte-identical; `RenderAsync`/`RenderToWriterAsync` use the same deterministic planner and
 paint through `PdfStreamingDocumentWriter` with two-pass counting when the report depends on its total page
 count. See ADR-0009 for the replayability, quota, failure and determinism contracts.
+
+## Amendment (2026-12-31, issue #64)
+
+ADR-0010 adds page templates (first, odd, even and default), per-template margins and bands, shared-surface
+background and watermark painters, report-local sections with page-number formats/restarts/suppression,
+a closing/summary block and heading, rule, spacer, text, figure and callout composition blocks with break
+and keep constraints. The existing `Header`, `Footer`, `Margins`, paragraph, table and band behavior stays
+unchanged and is byte-identical when the new features are not used; see ADR-0010 for the selection,
+numbering, painting-order and streaming contracts.

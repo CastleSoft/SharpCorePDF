@@ -6,6 +6,23 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <summary>Formats report-local page numbers in the styles a report states.</summary>
 internal static class PdfReportPageNumberFormatter
 {
+    private static readonly (int Value, string Text)[] RomanTable =
+    [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+
     /// <summary>Formats a page number in a style; zero and negative values stay decimal.</summary>
     /// <param name="value">The page number.</param>
     /// <param name="style">The numbering style.</param>
@@ -36,26 +53,9 @@ internal static class PdfReportPageNumberFormatter
                 $"Roman page numbering supports values from 1 to 3999, but the report asked for {value}.");
         }
 
-        (int Value, string Text)[] table =
-        [
-            (1000, "M"),
-            (900, "CM"),
-            (500, "D"),
-            (400, "CD"),
-            (100, "C"),
-            (90, "XC"),
-            (50, "L"),
-            (40, "XL"),
-            (10, "X"),
-            (9, "IX"),
-            (5, "V"),
-            (4, "IV"),
-            (1, "I"),
-        ];
-
         var builder = new StringBuilder(16);
 
-        foreach (var (unit, text) in table)
+        foreach (var (unit, text) in RomanTable)
         {
             while (value >= unit)
             {

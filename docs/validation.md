@@ -34,7 +34,14 @@ through `validate-text.py`. `report-layout.pdf` and `report-streaming.pdf` each 
 across three pages, including the repeated table header and the `Page n of 3` footer. On 2026-12-31 pypdf
 7.4.2 and pdfminer.six 20260107 read every expected line from both documents, and qpdf reported no problems;
 `report-streaming.pdf` is written by `PdfReportLayout.RenderAsync` through the streaming writer and is
-byte-identical to `report-layout.pdf` (6,834 bytes each). A streamed 1,000-page statement was also checked
+byte-identical to `report-layout.pdf` (6,834 bytes each). `report-composition.pdf` and
+`report-composition-streaming.pdf` carry 15 expected lines across three pages each (first-page header,
+odd/even running headers, heading, figure caption, callout, closing totals block and `Page n of 3` footers)
+and are byte-identical (9,950 bytes each, SHA-256
+`3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`); qpdf/pikepdf 10.19.0, pypdf 7.4.2
+(`strict=True`), pdfminer.six 20260107 and MuPDF 1.28.2 read them cleanly, fontTools 4.69.1/OTS 9.2.0 accept
+the embedded TrueType subset and PDFium/pypdfium2 5.16.0 versus MuPDF agree on every page (0 solid differing
+pixels). A streamed 1,000-page statement was also checked
 locally with qpdf (1,000 pages, 1,003 streams decoded, 0 failed) and read back with pypdf, pdfminer.six and
 PDFium/pypdfium2 (pages 1, 500 and 1,000). MuPDF (`pymupdf`) was not installed in that local validation venv
 and the pinned wheel could not be installed offline, so PDFium stood in as the third independent reader for
@@ -80,7 +87,7 @@ a file is well formed, not that it carries what was written into it; the manifes
 
 | Documents | What the manifest states |
 | --- | --- |
-| `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf`, `report-streaming.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, and a three-page flow-layout table with a repeating header row, page bands and page numbers written through the builder and through the streaming report renderer |
+| `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf`, `report-streaming.pdf`, `report-composition.pdf`, `report-composition-streaming.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, a three-page flow-layout table with a repeating header row, page bands and page numbers written through the builder and through the streaming report renderer, and a three-page templated composition report with first/odd/even headers, background and watermark painters, a figure caption, a callout and a closing totals block through the builder and the streaming renderer |
 | `encrypted-<algorithm>-<permissions>.pdf` (eight) and `encrypted-aes-256-owner-only.pdf` | the algorithm, `V`, `R` and key length, both passwords, the permissions, and the text |
 | `incremental.pdf` over `incremental-source.pdf` | three revisions, the rotations each one gives the pages, and the source's identifier |
 | `signed.pdf`, `signed-twice.pdf`, `signed-then-edited.pdf`, `signer.pem` | each signature field and the coverage pyHanko must report for it |

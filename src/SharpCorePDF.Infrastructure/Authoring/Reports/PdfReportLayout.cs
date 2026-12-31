@@ -17,10 +17,14 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// outlines and imported pages can be combined on the same builder.
 /// </para>
 /// <para>
-/// The page geometry is stated in <see cref="PdfReportLayoutOptions"/>: a page size, outer margins, and
-/// header and footer bands whose heights sit inside the margins. A fresh report with no elements emits
-/// one page carrying only its bands. Page numbers in bands count the pages the report emits, starting at
-/// one, regardless of pages the builder already held before <see cref="Render"/>.
+/// The page geometry is stated in <see cref="PdfReportLayoutOptions"/>: a page size, outer margins,
+/// header and footer bands whose heights sit inside the margins, and optional first, odd, even and default
+/// page templates with their own margins, bands, background and watermark painters. Composition blocks add
+/// headings, rules, spacers, text, figures, callouts, breaks and report-local sections; a closing block
+/// renders once after the final content. A fresh report with no elements emits one page carrying only its
+/// bands (and closing block when one is set). Page numbers are report-local, starting at
+/// <see cref="PdfReportLayoutOptions.PageNumberStart"/> unless a section restarts them, regardless of pages
+/// the builder already held before <see cref="Render"/>.
 /// </para>
 /// <para>
 /// Instances are not thread safe. Elements may be added between renders; each render lays the current

@@ -183,10 +183,14 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   opacity and blend mode a page selects with `SetAlpha` — and Chapter 16 covers measuring and wrapping.
   For a report that flows across pages, the optional `PdfReportLayout` layer in
   `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple tables, repeats table
-  header rows, draws header and footer bands with `{page}`/`{pages}` numbering and emits pages through the
-  same builder or, with `RenderAsync`/`RenderToWriterAsync`, through the bounded-memory streaming writer
-  with two-pass page numbers; it is a deliberately narrow report profile, not an HTML/CSS layout engine,
-  and Chapter 28 documents its policy for widows, orphans and unbreakable rows plus streaming quotas. The
+  header rows, applies first/odd/even/default page templates with per-template margins, header/footer bands,
+  shared-surface background/watermark painters and `{page}`/`{pages}`/`{section}`/`{title}` numbering, adds
+  report-local sections, a flowing closing block and heading/rule/spacer/figure/callout composition blocks
+  with keep and break constraints, and emits pages through the same builder or, with
+  `RenderAsync`/`RenderToWriterAsync`, through the bounded-memory streaming writer with deterministic
+  two-pass page numbers; it is a deliberately narrow report profile, not an HTML/CSS layout engine, and
+  Chapter 28 documents the templates, blocks, policies for widows/orphans and unbreakable rows, and
+  streaming quotas. The
   `author-page` and `draw-shapes`
   scenarios in `examples/` show the fixed-position builder: one writes a cover and merges it in front of a
   document, the other draws a clipped, dashed, rotated page from nothing.

@@ -4,10 +4,17 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
 /// <summary>The page geometry, bands and guard rails of a paginated report.</summary>
 /// <remarks>
+/// <para>
 /// The defaults are an A4 page with 36-point margins, no bands and no maximum page count. The header
 /// occupies its height at the top of the content width, immediately after the top margin; the content
 /// area starts below it. The footer occupies its height immediately before the bottom margin, and the
 /// content area ends above it.
+/// </para>
+/// <para>
+/// First, odd, even and default page templates can override margins and bands per page, and add
+/// background and watermark painters. Report-local sections can change the page-number style, restart the
+/// number or suppress it, and the closing block renders once after the final content.
+/// </para>
 /// </remarks>
 public sealed record PdfReportLayoutOptions
 {

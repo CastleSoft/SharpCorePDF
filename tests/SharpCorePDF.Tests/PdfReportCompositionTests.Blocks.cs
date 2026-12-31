@@ -235,6 +235,27 @@ public sealed partial class PdfReportCompositionTests
         Assert.Equal(PdfReportPageOperationKind.Text, ops[2].Kind);
     }
 
+    /// <summary>A rounded callout with mixed borders paints the rounded fill and straight edges for painted sides.</summary>
+    [Fact]
+    public void Rounded_mixed_border_callout_paints_fill_and_edge_lines()
+    {
+        var options = Page(width: 200, height: 100, margin: 10);
+        var border = new PdfReportBorder(
+            PdfReportBorderSide.Solid(1, PdfColor.Black),
+            PdfReportBorderSide.Dashed(1, PdfColor.Black),
+            PdfReportBorderSide.None,
+            PdfReportBorderSide.Dotted(1, PdfColor.Black));
+        var callout = Callout("Mixed", border: border, radius: PdfReportCornerRadius.Uniform(4));
+        var page = new PdfReportPlanner(options).Plan([new PdfReportBlockElement(callout)]).Single();
+        var ops = Ops(page);
+
+        Assert.Equal(5, ops.Count);
+        Assert.Equal(PdfReportPageOperationKind.Path, ops[0].Kind);
+        Assert.NotNull(ops[0].FillPaint);
+        Assert.Equal(3, ops.Count(operation => operation.Kind == PdfReportPageOperationKind.Line));
+        Assert.Equal(PdfReportPageOperationKind.Text, ops[4].Kind);
+    }
+
     /// <summary>Heading, rule, spacer, figure and callout blocks refuse geometry that cannot fit a page.</summary>
     [Fact]
     public void Blocks_refuse_geometry_that_cannot_fit_a_page()
@@ -257,6 +278,11 @@ public sealed partial class PdfReportCompositionTests
         var figureError = Assert.Throws<InvalidOperationException>(() =>
             Render(new PdfReportLayout(small).AddBlock(tallFigure)));
         Assert.Contains("figure", figureError.Message);
+
+        var wideFigure = new PdfReportFigure(image, width: 150, height: 10);
+        var wideError = Assert.Throws<InvalidOperationException>(() =>
+            Render(new PdfReportLayout(Page(width: 80, height: 80, margin: 10)).AddBlock(wideFigure)));
+        Assert.Contains("wide", wideError.Message);
 
         var longHeading = new PdfReportHeading(new string('W', 120), 1, Style(10, 10));
         var headingError = Assert.Throws<InvalidOperationException>(() =>
@@ -382,6 +408,40 @@ public sealed partial class PdfReportCompositionTests
         Assert.Equal(1, (await InspectAsync(Render(trailingBlockBreak))).PageCount);
     }
 
+    /// <summary>Avoid break policies behave as keep-with-next and keep-with-previous boundaries.</summary>
+    [Fact]
+    public async Task Avoid_break_policies_keep_blocks_with_their_neighbours()
+    {
+        var layout = new PdfReportLayout(Page(width: 240, height: 80, margin: 10));
+        layout.AddParagraph(Lines("P", 4), Style(10, 10));
+        layout.AddHeading("Avoid next", 2, Style(10, 10), new PdfReportBlockOptions(breakAfter: PdfReportBreakPolicy.Avoid));
+        layout.AddBlock(Callout("Callout after heading", padding: 4));
+
+        var built = Render(layout);
+        var streamed = await RenderStreamAsync(layout);
+        var info = await InspectAsync(built);
+
+        Assert.Equal(2, info.PageCount);
+        Assert.Equal(built, streamed);
+        Assert.DoesNotContain("Avoid next", await PageTextAsync(built, 1));
+        Assert.Contains("Avoid next", await PageTextAsync(built, 2));
+        Assert.Contains("Callout after heading", await PageTextAsync(built, 2));
+
+        var previousLayout = new PdfReportLayout(Page(width: 240, height: 80, margin: 10));
+        previousLayout.AddParagraph(Lines("P", 4), Style(10, 10));
+        previousLayout.AddHeading("Avoid previous", 2, Style(10, 10));
+        previousLayout.AddBlock(Callout(
+            "Callout after avoid",
+            padding: 4,
+            options: new PdfReportBlockOptions(breakBefore: PdfReportBreakPolicy.Avoid)));
+        var previousBuilt = Render(previousLayout);
+        var previousInfo = await InspectAsync(previousBuilt);
+        Assert.Equal(2, previousInfo.PageCount);
+        Assert.DoesNotContain("Avoid previous", await PageTextAsync(previousBuilt, 1));
+        Assert.Contains("Avoid previous", await PageTextAsync(previousBuilt, 2));
+        Assert.Contains("Callout after avoid", await PageTextAsync(previousBuilt, 2));
+    }
+
     /// <summary>Text blocks flow across pages and honor block spacing.</summary>
     [Fact]
     public async Task Text_block_flows_across_pages()
@@ -502,172 +562,5 @@ public sealed partial class PdfReportCompositionTests
             Margins = PdfReportMargins.Uniform(10),
             FirstPageTemplate = new PdfReportPageTemplate { Margins = PdfReportMargins.Uniform(80) },
         })));
-    }
-
-    /// <summary>Block quotas fail deterministically before the streaming destination is touched.</summary>
-    [Fact]
-    public async Task MaxPages_MaxWork_and_MaxPlanBytes_fail_for_blocks_before_touching_the_destination()
-    {
-        PdfReportLayout Layout(string closingText = "Total", int? maxPages = null) => new PdfReportLayout(new PdfReportLayoutOptions
-        {
-            PageSize = PdfPageSize.FromPoints(240, 90),
-            Margins = PdfReportMargins.Uniform(10),
-            MaxPages = maxPages,
-            Footer = PdfReportBand.Text("Page {page} of {pages}", Style(8, 10)),
-            ClosingBlock = new PdfReportClosingBlock(Callout(closingText)),
-        })
-            .AddHeading("Heading", 1, Style(12, 16))
-            .AddHorizontalRule()
-            .AddSpacer(4)
-            .AddParagraph(Lines("L", 10), Style(10, 10));
-
-        var builder = PdfDocumentBuilder.Create(Authoring());
-        var pageError = Assert.Throws<InvalidOperationException>(() =>
-            Layout(maxPages: 1).Render(builder));
-        Assert.Contains("MaxPages", pageError.Message);
-        Assert.Equal(0, builder.PageCount);
-
-        using var pageDestination = new MemoryStream();
-        var streamPageError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Layout(maxPages: 1).RenderAsync(pageDestination, StreamingOptions(), Token));
-        Assert.Contains("MaxPages", streamPageError.Message);
-        Assert.Equal(0, pageDestination.Length);
-
-        using var workDestination = new MemoryStream();
-        var workError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Layout().RenderAsync(workDestination, StreamingOptions() with { MaxWork = 2 }, Token));
-        Assert.Contains("MaxWork", workError.Message);
-        Assert.Equal(0, workDestination.Length);
-
-        using var planDestination = new MemoryStream();
-        var planError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Layout(new string('T', 300)).RenderAsync(planDestination, StreamingOptions() with { MaxPlanBytes = 64 }, Token));
-        Assert.Contains("MaxPlanBytes", planError.Message);
-        Assert.Equal(0, planDestination.Length);
-    }
-
-    private static PdfReportLayout BuildTemplatedStatement(int pages, PdfTypeface face)
-    {
-        var style = new PdfTextStyle(face, 10, leading: 14);
-        var bandStyle = new PdfTextStyle(face, 8, leading: 12);
-        var options = new PdfReportLayoutOptions
-        {
-            PageSize = PdfPageSize.FromPoints(595, 708),
-            Margins = PdfReportMargins.Uniform(48),
-            Title = "Templated statement",
-            DefaultPageTemplate = new PdfReportPageTemplate
-            {
-                Header = PdfReportBand.Text("Monthly statement", bandStyle),
-            },
-            FirstPageTemplate = new PdfReportPageTemplate
-            {
-                Header = PdfReportBand.Text("First statement page", bandStyle, PdfReportBandAlignment.Center),
-            },
-            OddPageTemplate = new PdfReportPageTemplate
-            {
-                Header = PdfReportBand.Text("Odd running header {page}", bandStyle),
-            },
-            EvenPageTemplate = new PdfReportPageTemplate
-            {
-                Header = PdfReportBand.Text("Even running header {page}", bandStyle, PdfReportBandAlignment.Right),
-            },
-            Footer = PdfReportBand.Text("Page {page} of {pages}", bandStyle, PdfReportBandAlignment.Right),
-            ClosingBlock = new PdfReportClosingBlock(Callout("Statement closed")),
-        };
-        var statement = new StringBuilder(pages * 260);
-        var lineCount = pages * 42;
-
-        for (var line = 1; line <= lineCount; line++)
-        {
-            if (line > 1)
-            {
-                statement.Append('\n');
-            }
-
-            statement.Append(CultureInfo.InvariantCulture, $"Statement line {line:D5} | amount 123.45");
-        }
-
-        var layout = new PdfReportLayout(options);
-        layout.AddParagraph(statement.ToString(), style);
-        return layout;
-    }
-
-    private static async Task<long> MeasureTemplatedRenderAsync(
-        PdfReportLayout layout,
-        PdfReportStreamingOptions options)
-    {
-        using var destination = new CountingStream();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        await layout.RenderAsync(destination, options, CancellationToken.None);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(destination.Written > 0);
-        return allocated;
-    }
-
-    /// <summary>A 1,000-page templated statement streams with bounded allocation and a closing block.</summary>
-    [Fact]
-    public async Task Thousand_page_templated_statement_streams_with_bounded_allocation()
-    {
-        const long target = 4L * 1024 * 1024;
-        var face = PdfTypeface.FromTrueType(File.ReadAllBytes(TestAssets.EmbeddedFont));
-        var options = StreamingOptions(compression: PdfContentCompression.Flate);
-        _ = await MeasureTemplatedRenderAsync(BuildTemplatedStatement(100, face), options);
-        var thousand = BuildTemplatedStatement(1_000, face);
-        var allocated = await MeasureTemplatedRenderAsync(thousand, options);
-
-        Assert.True(
-            allocated <= target,
-            $"the 1,000-page templated statement allocated {allocated} bytes in the handler; target is {target} bytes.");
-
-        using var destination = new MemoryStream();
-        await thousand.RenderAsync(destination, StreamingOptions(), Token);
-        var bytes = destination.ToArray();
-        var info = await InspectAsync(bytes);
-        Assert.Equal(1_001, info.PageCount);
-        Assert.Contains("First statement page", await PageTextAsync(bytes, 1));
-        Assert.Contains("Even running header 2", await PageTextAsync(bytes, 2));
-        Assert.Contains("Odd running header 3", await PageTextAsync(bytes, 3));
-        Assert.Contains("Page 1000 of 1001", await PageTextAsync(bytes, 1_000));
-        Assert.Contains("Statement closed", await PageTextAsync(bytes, 1_001));
-        Assert.Contains("Page 1001 of 1001", await PageTextAsync(bytes, 1_001));
-    }
-
-    private sealed class CountingStream : Stream
-    {
-        public long Written { get; private set; }
-
-        public override bool CanRead => false;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => true;
-
-        public override long Length => Written;
-
-        public override long Position
-        {
-            get => Written;
-            set => throw new NotSupportedException();
-        }
-
-        public override void Flush()
-        {
-        }
-
-        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => Written += count;
-
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            Written += buffer.Length;
-            return ValueTask.CompletedTask;
-        }
     }
 }

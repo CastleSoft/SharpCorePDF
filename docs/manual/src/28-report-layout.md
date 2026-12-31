@@ -2,11 +2,14 @@
 
 `PdfDocumentBuilder` places everything at a coordinate. When a statement, invoice or tabular report has to
 flow across pages, the optional report layer in `SharpCorePDF.Infrastructure.Authoring.Reports` adds
-paragraphs and simple tables in reading order, breaks pages, repeats a table header and draws a header
-and footer band with page numbers. `Render(PdfDocumentBuilder)` emits its pages through the in-memory
-builder, so fixed-position content, metadata, XMP, outlines and imported pages still live on the builder.
-`RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the same report model through the
-bounded-memory forward-only `PdfStreamingDocumentWriter` (Chapter 12 and the streaming section below).
+paragraphs and simple tables in reading order, breaks pages, repeats a table header and draws page
+templates with bands, page numbers, backgrounds and watermarks. Composition blocks add headings,
+horizontal rules, spacers, figures with captions, callout panels, explicit page breaks and keep constraints,
+and a closing block renders once after the final content. `Render(PdfDocumentBuilder)` emits its pages
+through the in-memory builder, so fixed-position content, metadata, XMP, outlines and imported pages still
+live on the builder. `RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the same report model
+through the bounded-memory forward-only `PdfStreamingDocumentWriter` (Chapter 12 and the streaming section
+below).
 
 The profile is deliberately narrow. It is not an HTML/CSS renderer and not a general layout engine; the
 decisions are recorded in
@@ -52,25 +55,30 @@ pages the report emits, starting at one. An empty report still emits one page, c
 
 ## Page geometry and bands
 
-`PdfReportLayoutOptions` carries the page size, outer margins, optional header and footer bands, and an
-optional `MaxPages` limit. The header band occupies its own height starting at the top margin; the content
-area starts below it. The footer band occupies its height immediately above the bottom margin; the content
-area ends above it. The content width is the page width less the left and right margins.
+`PdfReportLayoutOptions` carries the page size, outer margins, optional header and footer bands, optional
+page templates, page-numbering defaults, a `Title`, an optional `ClosingBlock`, an optional outline hint
+handler and an optional `MaxPages` limit. The header band occupies its own height starting at the top
+margin; the content area starts below it. The footer band occupies its height immediately above the bottom
+margin; the content area ends above it. The content width is the page width less the left and right
+margins. Each page template can override those margins and bands for the pages that use it.
 
-`PdfReportBand.Text` draws one line on every page. Its height is the style's leading, or the font's line
-height when the leading is zero. The two placeholders `{page}` and `{pages}` are replaced with the
-one-based page number and the final page count. The text is aligned `Left`, `Center` or `Right` within the
-content width; a text that needs more than one line, or a line wider than the content width, is refused
-rather than clipped.
+`PdfReportBand.Text` draws one line. Its height is the style's leading, or the font's line height when the
+leading is zero. The placeholders `{page}`, `{pages}`, `{section}` and `{title}` are replaced with the
+formatted section-local page number, the final report page count in the same numbering style, the active
+section's title and the report title. A section that suppresses numbering resolves `{page}` and `{pages}`
+to empty. The text is aligned `Left`, `Center` or `Right` within the content width; a text that needs more
+than one line, or a line wider than the content width, is refused rather than clipped.
 
 `PdfReportBand.Custom(height, draw)` calls a delegate with the page canvas and a `PdfReportBandContext`
 carrying the band's `Left`, `Top`, `Width`, `Height`, `PageNumber` and `PageCount` in the canvas's
-top-left coordinates. Use it for a rule, a logo or a custom footer; the delegate is responsible for
-staying inside the band it was given. `PdfReportBand.CustomSurface(height, draw)` is the backend-neutral
-form: its delegate receives a `PdfReportPageSurface` instead of a builder canvas, so the same callback
-paints through the in-memory builder and through streaming rendering (Chapter 28's streaming section
-and Chapter 12). A legacy canvas callback is replayed onto the shared surface when a report uses another
-backend, keeping existing code working.
+top-left coordinates, plus `DisplayPageNumber`, `PageLabel`, `PageCountLabel`, `IsPageNumberSuppressed`,
+`PageNumberStyle`, `PageKind`, `SectionNumber`, `SectionTitle` and `DocumentTitle`. Use it for a rule, a
+logo or a custom footer; the delegate is responsible for staying inside the band it was given.
+`PdfReportBand.CustomSurface(height, draw)` is the backend-neutral form: its delegate receives a
+`PdfReportPageSurface` instead of a builder canvas, so the same callback paints through the in-memory
+builder and through streaming rendering (Chapter 28's streaming section and Chapter 12). A legacy canvas
+callback is replayed onto the shared surface when a report uses another backend, keeping existing code
+working. `PdfReportBand.None` is a template sentinel that suppresses an inherited header or footer.
 
 `PdfReportPageSurface` carries the common authoring vocabulary reports need — text, laid-out lines,
 images, rectangles, ellipses, paths, clipping, transforms, alpha, colour spaces, graphics-state
@@ -139,9 +147,112 @@ construction, and refuse negative or non-finite lengths rather than clamping the
 | `PdfReportStyle`, `PdfReportStyleOverride`, `PdfReportStyleToken`, `PdfReportTheme` | Resolved style values, partial override layers (a null field inherits and an explicit `None` clears), and immutable named tokens. Resolution walks the base token chain from the document style upward and applies each layer deterministically; the caller can layer table, row, column and cell overrides with `Apply` or `Resolve(token, overrides)`. |
 
 Borders, fills, rounded corners, text styling and image fit helpers are the vocabulary the visual table
-and page-composition features build on; the 1.13.0 text-only layout itself does not yet paint them, so
-existing reports keep their exact bytes. The theme refuses duplicate token names, missing base tokens and
-inheritance cycles when it is constructed, and it has no mutable global state.
+and page-composition features build on. The table profile remains text-only (visual table styling is the
+separate table workstream); callout panels, figures and page template painters already paint fills, borders,
+rounded paths and images through the shared page surface, while existing reports keep their exact bytes.
+The theme refuses duplicate token names, missing base tokens and inheritance cycles when it is constructed,
+and it has no mutable global state.
+
+## Page templates, sections and composition blocks
+
+`PdfReportPageTemplate` describes the optional margins, header band, footer band, `BackgroundPainter` and
+`WatermarkPainter` of pages that use it. `PdfReportLayoutOptions` selects up to four templates:
+`DefaultPageTemplate`, `FirstPageTemplate`, `OddPageTemplate` and `EvenPageTemplate`. A template is laid over
+the layout's own margins/bands and the default template: a null value inherits the layer below, and
+`PdfReportBand.None` suppresses an inherited band. Template selection uses the report-local physical page
+index starting at one, independent of section restarts and of pages the builder already held: page one
+uses the first template when it is set (otherwise the odd template), later even pages use the even template
+and odd pages the odd template, each falling back to the default template.
+
+```csharp
+var bodyStyle = body;
+var textStyle = new PdfReportTextStyle(body);
+var panelStyle = new PdfReportStyle(
+    PdfReportFill.Solid(PdfColor.FromRgb(0xEE, 0xF3, 0xF8)),
+    PdfReportBorder.Uniform(0.75, PdfColor.FromRgb(0x1F, 0x3A, 0x5F)),
+    PdfReportThickness.Uniform(6));
+var logo = PdfImage.Open(File.ReadAllBytes("logo.png"));
+
+var firstHeader = PdfReportBand.Text("ACME INVOICE — {section}", heading, PdfReportBandAlignment.Center);
+var oddHeader = PdfReportBand.Text("ACME — {section}", body);
+var evenHeader = PdfReportBand.Text("ACME — {title}", body, PdfReportBandAlignment.Right);
+var footer = PdfReportBand.Text("Page {page} of {pages}", body, PdfReportBandAlignment.Center);
+
+var options = new PdfReportLayoutOptions
+{
+    PageSize = PdfPageSize.A4,
+    Margins = PdfReportMargins.Uniform(48),
+    Title = "Invoice INV-100",
+    Footer = footer,
+    DefaultPageTemplate = new PdfReportPageTemplate
+    {
+        BackgroundPainter = (surface, page) => surface.DrawRectangle(
+            new PdfRectangle(0, 0, page.PageSize.WidthPoints, page.PageSize.HeightPoints),
+            new PdfPaint(PdfColor.FromRgb(0xF7, 0xF9, 0xFC)),
+            stroke: null),
+    },
+    FirstPageTemplate = new PdfReportPageTemplate { Header = firstHeader },
+    OddPageTemplate = new PdfReportPageTemplate { Header = oddHeader },
+    EvenPageTemplate = new PdfReportPageTemplate { Header = evenHeader },
+    ClosingBlock = new PdfReportClosingBlock(
+        new PdfReportHeading("Totals", 2, heading),
+        new PdfReportCallout("Total due: 100.00", textStyle, panelStyle)),
+};
+
+var report = new PdfReportLayout(options)
+    .AddSection(new PdfReportSection("Summary"))
+    .AddHeading("Invoice INV-100", 1, heading, new PdfReportBlockOptions(spaceAfter: 6, keepWithNext: true))
+    .AddParagraph("Line item 1", bodyStyle)
+    .AddPageBreak()
+    .AddSection(new PdfReportSection("Details"))
+    .AddHeading("Details", 2, heading)
+    .AddFigure(logo, new PdfReportImageStyle(PdfReportImageFit.Contain), width: 120, caption: "Logo", captionStyle: body)
+    .AddCallout("Thank you for your business.", textStyle, panelStyle);
+```
+
+A template painter receives the shared `PdfReportPageSurface` and a `PdfReportPageContext` with the page
+size, resolved margins, content geometry, physical and displayed page numbers, formatted labels, numbering
+style, suppression flag, template kind, section number/title and report title. The background paints before
+the header and flow content; the watermark paints after the content and before the footer. Both backends
+invoke the same callback once per emitted page. A template painter is treated as total-page-dependent
+because its context carries the final page count: `Auto` mode uses two-pass streaming and `SinglePass`
+refuses the report before touching the destination; the counting pass never calls a painter.
+
+`PdfReportPageNumberStyle` selects `Decimal` (1, 2), `LowerRoman`/`UpperRoman` (i, ii / I, II; up to 3999) or
+`LowerAlphabetic`/`UpperAlphabetic` (a, b / A, B). `PageNumberStart` sets the first displayed number and
+`SuppressPageNumbers` silences labels. `AddSection(new PdfReportSection(title, pageNumberStyle,
+startPageNumber, suppressPageNumbers, startOnNewPage))` starts a report-local section: a section at the
+start configures page one without adding a blank page, a section in the middle starts a new page when the
+current page has content, a section at the end adds no blank page, and `StartOnNewPage = false` changes
+state for pages started after the marker while the current page keeps the band it already painted. A null
+numbering option inherits the preceding section's state; a set `StartPageNumber` restarts the next page.
+`{section}` resolves to the section title and `{title}` to the report title. Page labels format `{page}`
+from the section-local number and `{pages}` from the total physical report page count in the page's style.
+
+`PdfReportClosingBlock` holds one or more composition blocks planned once after the last flow element and
+before the final page is finished. It flows onto a new page when it does not fit, using the active template
+and page numbering on that page; an empty report still renders page one with the closing block on it.
+
+Composition blocks are added with `AddBlock`, `AddHeading`, `AddHorizontalRule`, `AddSpacer`, `AddFigure`,
+`AddCallout` or `AddPageBreak`:
+
+| Block | What it places |
+| --- | --- |
+| `PdfReportHeading` | A level 1–6 heading that is kept whole, wraps in the content width and emits a `PdfReportOutlineHint` (title, level, physical page, x, y) to `OutlineHintHandler` on each emission pass. |
+| `PdfReportHorizontalRule` | A stroke (`Solid`, `Dashed` or `Dotted` with width and opacity) across a fraction of the content width. |
+| `PdfReportSpacer` | A fixed vertical gap. |
+| `PdfReportTextBlock` | A flowing paragraph with block-level before/after spacing and paragraph alignment/spacing/break policy. |
+| `PdfReportFigure` | A prepared `PdfImage` in a box derived from its pixel size and DPI (or a stated width/height), with `Natural`, `Contain`, `Cover` (clipped to the box) or `Stretch` fit, alignment, maximum dimensions, aspect-ratio preservation and an optional wrapped caption. |
+| `PdfReportCallout` | A whole panel with solid background, per-edge border, padding, corner radius and wrapped text; rounded panels paint a path, mixed borders paint edges in the deterministic top/right/bottom/left order. |
+
+`PdfReportBlockOptions` states `SpaceBefore` (ignored at the top of a fresh page), `SpaceAfter`,
+`KeepWithNext`, `KeepWithPrevious` and `BreakBefore`/`BreakAfter` as `Auto`, `Avoid` or `Force`. `Avoid` is
+the boundary form of keep-with-previous/next. A block's keep-with-next considers the following block or the
+first one or two lines of a following paragraph or table header/first row; a following block's
+keep-with-previous is honored while the preceding block is placed. A forced break after the last content or
+at the end of the report adds no trailing blank page. Figure and callout blocks are atomic: a figure or
+panel taller than a full content area is refused rather than split or clipped, while a text block flows
+like a paragraph.
 
 ## Limits and refusals
 
@@ -153,10 +264,15 @@ effective page limit is the smaller of `PdfReportLayoutOptions.MaxPages` and the
 destination is touched.
 
 The layout refuses, by throwing, a page size, margin or band combination that leaves no positive content
-area; a paragraph line taller than the content area; a table column too narrow for its padding; a table
-header taller than the content area; a row taller than the table body area under `KeepTogether`; a padded
-row line that cannot fit at all under `AllowSplit`; and band text wider than the content area. `null`
-arguments and undefined enum values are refused at the call that supplies them.
+area (including any resolved page template); a paragraph line taller than the content area; a table column
+too narrow for its padding; a table header taller than the content area; a row taller than the table body
+area under `KeepTogether`; a padded row line that cannot fit at all under `AllowSplit`; band text wider
+than the content area; a heading, rule, spacer, figure or callout taller than the content area; a figure
+box wider than the content width; a callout whose padding leaves no text width; and an outline title that
+is blank when set. `null` arguments, out-of-range levels, spacing, dimensions and undefined enum values are
+refused at the call that supplies them; `PageNumberStart`, `PageNumberStyle` and template geometry are
+checked when the report is planned, before the builder receives a page or the stream is touched. Roman
+numbering refuses values above 3999 when the label is formatted.
 
 ## Streaming a report
 
@@ -203,30 +319,34 @@ destination is touched. The writer options keep `Authoring` (including compressi
 ### Pass modes and replayability
 
 - **`Auto` (default)** — uses two-pass counting and emission when the report depends on its total page
-  count, namely a `{pages}` placeholder in a header/footer text band or any custom band callback (its
-  `PdfReportBandContext` carries the final `PageCount`). A report with only `{page}` numbering or no bands
-  emits single-pass.
+  count, namely a `{pages}` placeholder in any header/footer text band, any custom band callback (its
+  `PdfReportBandContext` carries the final `PageCount`) or any page-template background/watermark painter
+  (its `PdfReportPageContext` carries the final `PageCount`). A report with only `{page}` numbering, a
+  `{section}`/`{title}` placeholder, templates without painters, sections, blocks or a closing block emits
+  single-pass.
 - **`TwoPass`** — always runs the pure, deterministic planner against a counting target that retains only
   page and line counters and writes nothing, then runs the planner again and paints each page immediately
   through `PdfStreamingPage`/`CompletePageAsync`, discarding its content buffer before the next page. The
-  counting pass never invokes band callbacks; the emission pass invokes them once per page. Page counts from
-  the two passes must agree or the render fails with an `InvalidOperationException`.
+  counting pass never invokes band callbacks or template painters; the emission pass invokes them once per
+  page. Page counts from the two passes must agree or the render fails with an `InvalidOperationException`.
 - **`SinglePass`** — emits each completed page as soon as the planner closes it. Asking for single-pass mode
-  with a `{pages}` band or a custom band fails immediately with `InvalidOperationException` before the
-  destination is touched; use `TwoPass` or `Auto`, or replace the total-dependent band.
+  with a `{pages}` band, a custom band or a template painter fails immediately with
+  `InvalidOperationException` before the destination is touched; use `TwoPass` or `Auto`, or remove the
+  total-dependent band or painter.
 
-`PdfReportLayout` materialises paragraphs as strings and table rows at `AddParagraph`/`AddTable`; the
-planner only reads that immutable model, so both passes see the same elements and rows. One-shot external
-enumerables are not part of this profile; a future element type that consumes one must require single-pass
-or materialise it explicitly. Custom band callbacks run only during emission, once per page.
+`PdfReportLayout` materialises paragraphs as strings, table rows and composition blocks at
+`AddParagraph`/`AddTable`/`AddBlock`; the planner only reads that immutable model, so both passes see the
+same elements and rows. One-shot external enumerables are not part of this profile; a future element type
+that consumes one must require single-pass or materialise it explicitly. Custom band callbacks and template
+painters run only during emission, once per page; outline hint handlers run only in an emission pass.
 
 ### Streamed quotas and failure contract
 
 | Setting | Limit |
 | --- | --- |
 | `MaxPages` (layout and/or writer options) | Total report/document pages; the smaller remaining limit applies. |
-| `MaxWork` | Placed lines in one planning pass (default ten million; `null` disables). |
-| `MaxPlanBytes` | Concurrent planner state: the reusable paragraph line buffer and current table row/header estimates (default 16 MiB; `null` disables). |
+| `MaxWork` | Placed lines and block drawing operations in one planning pass (default ten million; `null` disables). |
+| `MaxPlanBytes` | Concurrent planner state: the reusable paragraph line buffer, current table row/header estimates and current heading/caption/callout layout estimates (default 16 MiB; `null` disables). |
 | `MaxResources` | Distinct fonts and images registered for the document (default 1,024; `null` disables). Fonts/images are registered once and reused across pages; duplicates do not count twice. |
 | `MaxPageContentBytes` | Uncompressed content stream bytes of one page, enforced by the writer while the page is drawn. |
 | `Deadline` | Wall-clock limit of the whole render (default none); an elapsed deadline throws `TimeoutException`. |
@@ -241,29 +361,39 @@ The streaming path never falls back to `PdfDocumentBuilder`.
 
 ### Determinism, parity and measured memory
 
-With a fixed `CreationDate` and `DocumentId`, repeated streams are byte-identical. For the existing text
-report profile (paragraphs, tables, bands, `{page}`/`{pages}`, page limits, widow/orphan and row-break
-policies) streaming output is byte-identical to `PdfDocumentBuilder` output, uncompressed and Flate
-compressed, including object order; no object-order difference exists for this profile. Streamed paragraph
-lines use a reusable span buffer and single-run lines paint directly through the writer's span text path,
-so the 1,000-page statement with `Page {page} of {pages}` allocates 775 KB in the handler with Flate
-(544 KB uncompressed in the test) against 117,241 KB for the in-memory builder; the 2,000-page control
-allocates 1,439 KB (983 KB uncompressed), scaling with the writer's per-page bookkeeping rather than with
-content height. `docs/measurements.md` section 16 records the harness rows and independent qpdf, pypdf,
-pdfminer.six and PDFium checks (`report-streaming.pdf` is byte-identical to `report-layout.pdf`).
+With a fixed `CreationDate` and `DocumentId`, repeated streams are byte-identical. For both the existing
+text report profile (paragraphs, tables, bands, `{page}`/`{pages}`, page limits, widow/orphan and row-break
+policies) and the page-template/composition profile (first/odd/even/default templates, background and
+watermark painters, sections, closing blocks, headings, rules, spacers, figures, callouts and breaks)
+streaming output is byte-identical to `PdfDocumentBuilder` output, uncompressed and Flate compressed,
+including object order; no object-order difference exists for this profile. Streamed paragraph lines use a
+reusable span buffer and single-run lines paint directly through the writer's span text path, and block
+drawings go through the same shared page surface. The 1,000-page statement with `Page {page} of {pages}`
+allocates 775 KB in the handler with Flate (544 KB uncompressed in the test) against 117,241 KB for the
+in-memory builder; the 2,000-page control allocates 1,439 KB (983 KB uncompressed). The 1,000-page
+templated statement with distinct first/odd/even headers, a closing callout block and the same footer
+allocates 1,267 KB with Flate in `--report-composition`, and its stream is deterministic (`E7D19EC6…DB0D`).
+`docs/measurements.md` sections 16 and 17 record both harness rows and independent qpdf, pypdf,
+pdfminer.six, MuPDF, fontTools/OTS and PDFium/MuPDF checks (`report-streaming.pdf` is byte-identical to
+`report-layout.pdf`, and `report-composition-streaming.pdf` to `report-composition.pdf`).
 
 ## What it does not do
 
 There is no HTML or CSS import, no inline runs of mixed style inside one paragraph, no hyphenation, no
-columns, no text wrapped around images, no footnotes, no images inside the flowing content, no table
-borders or spans, and no shaped or bidirectional text. Paragraphs and tables are a flow of text; use
-`PdfDocumentBuilder` for fixed-position drawings and images, or a reporting library when a general layout
-engine is required. Both backends exist: `Render(PdfDocumentBuilder)` holds the report in the builder until
-`ToArray` or `SaveAsync` returns, while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory pages
-through `PdfStreamingDocumentWriter` (Chapter 12). Custom bands that need their total page count require
-two-pass streaming; single-pass refuses them rather than passing an unknown total.
+columns, no text wrapped around images, no footnotes, no table borders or spans, and no shaped or
+bidirectional text. Paragraphs and tables are a flow of text; figures and callouts are whole composition
+blocks, not inline objects around which paragraphs wrap. Use `PdfDocumentBuilder` for arbitrary
+fixed-position drawing, or a reporting library when a general layout engine is required. Both backends
+exist: `Render(PdfDocumentBuilder)` holds the report in the builder until `ToArray` or `SaveAsync` returns,
+while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory pages through `PdfStreamingDocumentWriter`
+(Chapter 12). Custom bands, template painters and `{pages}` depend on the total page count and use two-pass
+streaming; single-pass refuses them rather than passing an unknown total. Templates can change margins
+between pages, but a single paragraph or table that crosses onto a differently sized template keeps the
+wrap width it started with; table cells stay text-only until the table-styling workstream.
 
-The regression suites are `PdfReportLayoutTests` and `PdfReportStreamingTests` in
-`tests/SharpCorePDF.Tests`; `docs/measurements.md` sections 8 and 16 record the builder and streaming
-1,000-page statement benchmarks, and the validation corpus includes `report-layout.pdf` and
-`report-streaming.pdf`, whose text is read back by pypdf, pdfminer.six and PDFium in `validate-text.py`.
+The regression suites are `PdfReportLayoutTests`, `PdfReportStreamingTests`,
+`PdfReportPageSurfaceTests`, `PdfReportStyleTests` and `PdfReportCompositionTests` in
+`tests/SharpCorePDF.Tests`; `docs/measurements.md` sections 8, 16 and 17 record the builder and streaming
+1,000-page statement benchmarks, and the validation corpus includes `report-layout.pdf`,
+`report-streaming.pdf`, `report-composition.pdf` and `report-composition-streaming.pdf`, whose text is read
+back by pypdf, pdfminer.six and MuPDF in `validate-text.py`.

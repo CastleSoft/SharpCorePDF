@@ -237,8 +237,8 @@ layer (Chapter 28) can render to this writer directly: `PdfReportLayout.RenderAs
 creates the writer, applies metadata and completes the document, while `RenderToWriterAsync(writer, options)`
 appends report pages and leaves `CompleteAsync` to the caller. `PdfReportStreamingOptions` wraps
 `PdfStreamingWriterOptions` and adds pass mode (`Auto`, `TwoPass`, `SinglePass`), `Metadata`, `MaxPlanBytes`,
-`MaxWork`, `MaxResources` and `Deadline`; reports using `{pages}` or custom bands use two-pass counting and
-emission by default, and single-pass refuses them before touching the destination. With a fixed
+`MaxWork`, `MaxResources` and `Deadline`; reports using `{pages}`, custom bands or template painters use
+two-pass counting and emission by default, and single-pass refuses them before touching the destination. With a fixed
 `CreationDate` and `DocumentId`, a streamed document is reproducible byte for byte.
 
 ## An XMP packet, bookmarks and imported pages
@@ -292,7 +292,8 @@ bookmark that points at a page that was not imported points at the imported page
 This is an authoring API for fixed-position content, not a general page-flow engine. Text wraps, aligns
 and justifies inside a column — Chapter 16 — but the builder has no table, list, page break or column set
 of its own: the optional `PdfReportLayout` layer in Chapter 28 adds flowing paragraphs, simple fixed-column
-tables, repeating table headers and page headers/footers on top of it. What remains outside is text shaping
+tables, repeating table headers, page templates with bands/backgrounds/watermarks, composition blocks and a
+closing block on top of it. What remains outside is text shaping
 (kerning and ligatures come from the font program, not from this library), mixed styles in one paragraph,
 hyphenation, columns, footnotes, images in the flow, form authoring, redaction and encryption of the
 authored page. SVG is not embedded, and neither is any format beyond the PNG, JPEG, BMP and GIF described
@@ -311,7 +312,8 @@ uncompressed by default or Flate-compressed when `ContentCompression` selects it
 image and font streams. The authoring surface does not itself claim PDF/A or PDF/UA conformance; use
 `PdfAWriter` for an archival conversion. The streaming writer is limited to fixed-position drawn pages
 and document information: it does not write XMP, bookmarks or imported pages. `PdfReportLayout` (Chapter
-28) streams its paragraphs, tables and bands through this writer with `RenderAsync`/`RenderToWriterAsync`.
+28) streams its paragraphs, tables, templates, blocks and bands through this writer with
+`RenderAsync`/`RenderToWriterAsync`.
 
 ## The surface at a glance
 
@@ -321,7 +323,7 @@ and document information: it does not write XMP, bookmarks or imported pages. `P
 | `PdfStreamingDocumentWriter.Create(destination, options?)` | Starts a forward-only bounded-memory document over a caller-owned stream; `BeginPage` / `CompletePageAsync` write each page once, `CompleteAsync` finishes and validates the file. |
 | `PdfStreamingPage` | The fixed-position drawing surface of one streamed page, with the same calls as `PdfPageCanvas` and a `ReadOnlySpan<char>` `DrawText` overload. |
 | `PdfStreamingWriterOptions` | Sets `Authoring`, `LeaveOpen`, `BufferSize`, `MaxPages` and `MaxPageContentBytes`. |
-| `PdfReportLayout` (Chapter 28) | Flows paragraphs and simple fixed-column tables across pages through `PdfDocumentBuilder` (`Render`) or bounded-memory streaming (`RenderAsync` / `RenderToWriterAsync`), with repeating headers and page bands. |
+| `PdfReportLayout` (Chapter 28) | Flows paragraphs and simple fixed-column tables across pages through `PdfDocumentBuilder` (`Render`) or bounded-memory streaming (`RenderAsync` / `RenderToWriterAsync`), with repeating headers, page templates, bands, sections, closing blocks and composition blocks. |
 | `PdfReportStreamingOptions` | Wraps `PdfStreamingWriterOptions` and adds report pass mode, metadata, plan/work/resource quotas and a deadline. |
 | `WithMetadata(metadata)` | Sets title, author, subject, keywords, creator, dates and custom entries. |
 | `WithXmp(packet)` / `WithXmp(xmpMetadata)` | Writes an XMP packet into the catalog exactly as given. |

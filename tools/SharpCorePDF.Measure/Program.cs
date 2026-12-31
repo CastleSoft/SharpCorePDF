@@ -70,6 +70,16 @@ if (args.Contains("--report-streaming"))
     return;
 }
 
+// The templated report rows measure the 1,000-page statement with first/odd/even templates, a closing
+// block and {page}/{pages}:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-composition
+if (args.Contains("--report-composition"))
+{
+    await ReportCompositionScenarios.RunAsync();
+    return;
+}
+
 // The creator and editor rows are the Release 1.1 acceptance shapes. They are recorded before the
 // implementation so that the first passing phase already has a baseline to be judged against:
 //
