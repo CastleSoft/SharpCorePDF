@@ -32,6 +32,36 @@ internal static class PdfReportPainter
         PaintFooter(options, surface, pageNumber, pageCount);
     }
 
+    /// <summary>Paints a collected planned page, including rich, shape, image and annotation operations.</summary>
+    /// <param name="options">The page geometry and bands.</param>
+    /// <param name="surface">The page surface to paint on.</param>
+    /// <param name="page">The planned page.</param>
+    /// <param name="pageNumber">The one-based page number.</param>
+    /// <param name="pageCount">The total number of report pages.</param>
+    public static void PaintPage(
+        PdfReportLayoutOptions options,
+        PdfReportPageSurface surface,
+        PdfReportPlannedPage page,
+        int pageNumber,
+        int pageCount)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        PaintHeader(options, surface, pageNumber, pageCount);
+
+        foreach (var operation in page.Text)
+        {
+            surface.DrawTextLine(operation.Style, operation.Line, operation.Origin);
+        }
+
+        foreach (var operation in page.Operations)
+        {
+            PdfReportOperationPainter.Paint(operation, surface);
+        }
+
+        PaintFooter(options, surface, pageNumber, pageCount);
+    }
+
     /// <summary>Paints only the header band of a page, before its flow content.</summary>
     /// <param name="options">The page geometry and bands.</param>
     /// <param name="surface">The page surface to paint on.</param>

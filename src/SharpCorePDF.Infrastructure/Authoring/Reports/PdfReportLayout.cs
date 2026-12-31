@@ -68,6 +68,251 @@ public sealed class PdfReportLayout
         return this;
     }
 
+    /// <summary>Adds a paragraph composed of styled inline runs that wraps across run boundaries.</summary>
+    /// <param name="inlines">The inline items, in reading order.</param>
+    /// <param name="options">The alignment, spacing and break policy; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="inlines"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="inlines"/> is empty or contains a null item.</exception>
+    public PdfReportLayout AddRichParagraph(
+        IEnumerable<PdfReportInline> inlines,
+        PdfReportParagraphOptions? options = null)
+    {
+        elements.Add(PdfReportFlowFactory.RichParagraph(inlines, options));
+        return this;
+    }
+
+    /// <summary>Adds a heading that can declare an anchor, a bookmark and a table-of-contents entry.</summary>
+    /// <param name="text">The heading text.</param>
+    /// <param name="style">The heading text style.</param>
+    /// <param name="level">The one-based heading level, from one to eight.</param>
+    /// <param name="anchor">The explicit anchor, or <see langword="null"/> to generate one.</param>
+    /// <param name="bookmark">Whether the heading adds a bookmark to the document outline.</param>
+    /// <param name="includeInTableOfContents">Whether an automatic table of contents includes the heading.</param>
+    /// <param name="keepWithNext">Whether the heading avoids being left alone at the foot of a page.</param>
+    /// <param name="isOpen">Whether the bookmark shows its children by default.</param>
+    /// <param name="options">The alignment, spacing and break policy; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> or <paramref name="style"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddHeading(
+        string text,
+        PdfTextStyle style,
+        int level = 1,
+        string? anchor = null,
+        bool bookmark = true,
+        bool includeInTableOfContents = true,
+        bool keepWithNext = true,
+        bool isOpen = true,
+        PdfReportParagraphOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(style);
+        var inline = PdfReportInline.Text(text, new PdfReportTextStyle(style));
+        elements.Add(PdfReportFlowFactory.Heading(
+            [inline],
+            text,
+            level,
+            anchor,
+            bookmark,
+            includeInTableOfContents,
+            keepWithNext,
+            isOpen,
+            options));
+        return this;
+    }
+
+    /// <summary>Adds a heading made of styled inline runs.</summary>
+    /// <param name="inlines">The heading content.</param>
+    /// <param name="level">The one-based heading level, from one to eight.</param>
+    /// <param name="anchor">The explicit anchor, or <see langword="null"/> to generate one.</param>
+    /// <param name="bookmark">Whether the heading adds a bookmark to the document outline.</param>
+    /// <param name="includeInTableOfContents">Whether an automatic table of contents includes the heading.</param>
+    /// <param name="keepWithNext">Whether the heading avoids being left alone at the foot of a page.</param>
+    /// <param name="isOpen">Whether the bookmark shows its children by default.</param>
+    /// <param name="options">The alignment, spacing and break policy; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="inlines"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddRichHeading(
+        IEnumerable<PdfReportInline> inlines,
+        int level = 1,
+        string? anchor = null,
+        bool bookmark = true,
+        bool includeInTableOfContents = true,
+        bool keepWithNext = true,
+        bool isOpen = true,
+        PdfReportParagraphOptions? options = null)
+    {
+        elements.Add(PdfReportFlowFactory.Heading(
+            inlines,
+            title: null,
+            level,
+            anchor,
+            bookmark,
+            includeInTableOfContents,
+            keepWithNext,
+            isOpen,
+            options));
+        return this;
+    }
+
+    /// <summary>Adds a named destination at the current flow position with no visible content.</summary>
+    /// <param name="name">The anchor name.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is empty or whitespace.</exception>
+    public PdfReportLayout AddAnchor(string name)
+    {
+        elements.Add(PdfReportFlowFactory.Anchor(name));
+        return this;
+    }
+
+    /// <summary>Adds an ordered, unordered or nested list.</summary>
+    /// <param name="items">The list items.</param>
+    /// <param name="options">The marker style, indentation and spacing; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddList(IEnumerable<PdfReportListItem> items, PdfReportListOptions? options = null)
+    {
+        elements.Add(PdfReportFlowFactory.List(items, options));
+        return this;
+    }
+
+    /// <summary>Adds a multi-column flow section.</summary>
+    /// <param name="columns">The columns and their content.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="columns"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddColumns(PdfReportColumns columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        elements.Add(new PdfReportColumnsElement(columns));
+        return this;
+    }
+
+    /// <summary>Adds a callout or admonition box with plain body text.</summary>
+    /// <param name="title">The optional title.</param>
+    /// <param name="body">The body text.</param>
+    /// <param name="bodyStyle">The body text style.</param>
+    /// <param name="style">The box style; <see cref="PdfReportBlockStyle.Callout"/> when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="body"/> or <paramref name="bodyStyle"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddCallout(
+        string? title,
+        string body,
+        PdfReportTextStyle bodyStyle,
+        PdfReportBlockStyle? style = null)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(bodyStyle);
+        var box = style ?? PdfReportBlockStyle.Callout;
+        return AddRichCallout(title, [PdfReportInline.Text(body, bodyStyle)], box with { TitleStyle = box.TitleStyle ?? bodyStyle });
+    }
+
+    /// <summary>Adds a callout or admonition box with rich body content.</summary>
+    /// <param name="title">The optional title.</param>
+    /// <param name="body">The body inlines.</param>
+    /// <param name="style">The box style; <see cref="PdfReportBlockStyle.Callout"/> when omitted.</param>
+    /// <param name="options">The body alignment and break policy; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddRichCallout(
+        string? title,
+        IEnumerable<PdfReportInline> body,
+        PdfReportBlockStyle? style = null,
+        PdfReportParagraphOptions? options = null)
+    {
+        elements.Add(PdfReportFlowFactory.Callout(title, body, style, options));
+        return this;
+    }
+
+    /// <summary>Adds a block quote with plain text.</summary>
+    /// <param name="text">The quote text.</param>
+    /// <param name="style">The quote text style.</param>
+    /// <param name="blockStyle">The box style; <see cref="PdfReportBlockStyle.Quote"/> when omitted.</param>
+    /// <param name="options">The alignment and break policy; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddBlockQuote(
+        string text,
+        PdfReportTextStyle style,
+        PdfReportBlockStyle? blockStyle = null,
+        PdfReportParagraphOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(style);
+        return AddRichBlockQuote([PdfReportInline.Text(text, style)], blockStyle, options);
+    }
+
+    /// <summary>Adds a block quote with rich content.</summary>
+    /// <param name="body">The quote inlines.</param>
+    /// <param name="blockStyle">The box style; <see cref="PdfReportBlockStyle.Quote"/> when omitted.</param>
+    /// <param name="options">The alignment and break policy; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddRichBlockQuote(
+        IEnumerable<PdfReportInline> body,
+        PdfReportBlockStyle? blockStyle = null,
+        PdfReportParagraphOptions? options = null)
+    {
+        elements.Add(PdfReportFlowFactory.BlockQuote(body, blockStyle, options));
+        return this;
+    }
+
+    /// <summary>Adds a captioned figure image that flows with the surrounding content.</summary>
+    /// <param name="image">The bytes of a PNG, JPEG, BMP or GIF image.</param>
+    /// <param name="caption">The optional caption text.</param>
+    /// <param name="captionStyle">The caption style; required when a caption is stated.</param>
+    /// <param name="options">The figure options; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddFigure(
+        ReadOnlyMemory<byte> image,
+        string? caption = null,
+        PdfReportTextStyle? captionStyle = null,
+        PdfReportFigureOptions? options = null)
+    {
+        elements.Add(PdfReportFlowFactory.Figure(image, caption, captionStyle, options));
+        return this;
+    }
+
+    /// <summary>Adds a panel of label and value fields.</summary>
+    /// <param name="title">The optional panel title.</param>
+    /// <param name="fields">The fields in order.</param>
+    /// <param name="labelStyle">The label style.</param>
+    /// <param name="valueStyle">The value style.</param>
+    /// <param name="style">The box style; <see cref="PdfReportBlockStyle.Summary"/> when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddSummaryPanel(
+        string? title,
+        IEnumerable<PdfReportSummaryField> fields,
+        PdfReportTextStyle labelStyle,
+        PdfReportTextStyle valueStyle,
+        PdfReportBlockStyle? style = null)
+    {
+        elements.Add(PdfReportFlowFactory.SummaryPanel(title, fields, labelStyle, valueStyle, style));
+        return this;
+    }
+
+    /// <summary>Adds a horizontal rule.</summary>
+    /// <param name="options">The line and spacing; the defaults when omitted.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    public PdfReportLayout AddHorizontalRule(PdfReportRuleOptions? options = null)
+    {
+        elements.Add(PdfReportFlowFactory.Rule(options));
+        return this;
+    }
+
+    /// <summary>Adds a table of contents with the stated entry style that includes every heading automatically.</summary>
+    /// <param name="style">The style entries and page numbers are drawn with.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="style"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddTableOfContents(PdfReportTextStyle style) =>
+        AddTableOfContents(new PdfReportTableOfContentsOptions(style));
+
+    /// <summary>Adds a table of contents block whose page numbers resolve in the two-pass planning pass.</summary>
+    /// <param name="options">The style, entries and layout of the table of contents.</param>
+    /// <returns>This layout, so calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    public PdfReportLayout AddTableOfContents(PdfReportTableOfContentsOptions options)
+    {
+        elements.Add(PdfReportFlowFactory.TableOfContents(options));
+        return this;
+    }
+
     /// <summary>Lays the report out and appends its pages to the builder through <see cref="PdfDocumentBuilder.AddPage"/>.</summary>
     /// <param name="builder">The builder that receives the pages.</param>
     /// <returns>The same builder, so calls can be chained.</returns>
@@ -83,8 +328,34 @@ public sealed class PdfReportLayout
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        var planner = new PdfReportPlanner(options);
-        var pages = planner.Plan(elements);
+        var scan = PdfReportFlowAnalysis.Scan(elements, options);
+        var pageOffset = builder.PageCount;
+        IReadOnlyDictionary<string, PdfReportAnchor>? anchors = null;
+
+        if (scan.RequiresAnchorResolution)
+        {
+            var countingPlanner = new PdfReportPlanner(
+                options,
+                guard: null,
+                maxWork: null,
+                maxPlanBytes: null,
+                knownAnchors: null,
+                pageOffset: pageOffset);
+            var counting = new PdfReportCountingTarget();
+            countingPlanner.PlanTo(elements, counting, scan);
+            anchors = countingPlanner.Anchors;
+        }
+
+        var planner = new PdfReportPlanner(
+            options,
+            guard: null,
+            maxWork: null,
+            maxPlanBytes: null,
+            knownAnchors: anchors,
+            pageOffset: pageOffset);
+        var collector = new PdfReportCollectingTarget();
+        planner.PlanTo(elements, collector, scan);
+        var pages = collector.Pages;
         var pageCount = pages.Count;
         var pageSize = options.PageSize;
 
@@ -97,11 +368,12 @@ public sealed class PdfReportLayout
                 PdfReportPainter.PaintPage(
                     options,
                     new PdfReportBuilderPageSurface(canvas),
-                    page.Text,
+                    page,
                     pageNumber,
                     pageCount));
         }
 
+        builder.AppendOutline(PdfReportOutlineBuilder.Build(collector.Outline));
         return builder;
     }
 

@@ -1,3 +1,4 @@
+using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Authoring;
 
 namespace SharpCorePDF.Infrastructure;
@@ -5,6 +6,17 @@ namespace SharpCorePDF.Infrastructure;
 /// <summary>Internal operation hooks used by the backend-neutral report page surface adapter.</summary>
 public sealed partial class PdfPageCanvas
 {
+    private List<PdfAnnotation>? reportAnnotations;
+
+    internal IReadOnlyList<PdfAnnotation>? ReportAnnotations => reportAnnotations;
+
+    internal void AddReportAnnotation(PdfAnnotation annotation)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        reportAnnotations ??= [];
+        reportAnnotations.Add(annotation);
+    }
+
     internal void RegisterReportFont(PdfTypeface typeface)
     {
         ArgumentNullException.ThrowIfNull(typeface);

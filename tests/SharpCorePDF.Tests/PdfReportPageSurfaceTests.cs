@@ -402,26 +402,42 @@ public sealed class PdfReportPageSurfaceTests
         Assert.NotNull(typeof(PdfReportBand).GetMethod(nameof(PdfReportBand.CustomSurface)));
     }
 
-    /// <summary>Both adapters refuse annotations until their backend supports them, with a clear message.</summary>
+    /// <summary>Both adapters accept link annotations and refuse other annotation kinds with a clear message.</summary>
     [Fact]
-    public async Task Adapters_refuse_annotations_with_a_clear_error_until_supported()
+    public async Task Adapters_accept_link_annotations_and_refuse_other_kinds()
     {
         var annotation = PdfAnnotations.Link(new PdfRectangle(10, 10, 50, 50), "https://example.com");
-        var linkException = Assert.Throws<NotSupportedException>(() =>
-            new PdfReportBuilderPageSurface(new PdfPageCanvas(PdfPageSize.Letter)).AddAnnotation(annotation));
-        Assert.Contains("annotation", linkException.Message, StringComparison.OrdinalIgnoreCase);
+        var builderCanvas = new PdfPageCanvas(PdfPageSize.Letter);
+        var builderSurface = new PdfReportBuilderPageSurface(builderCanvas);
+        Assert.Same(builderSurface, builderSurface.AddAnnotation(annotation));
+        var recorded = Assert.Single(builderCanvas.ReportAnnotations!);
+        Assert.Same(annotation, recorded);
 
         using var destination = new MemoryStream();
         await using var writer = PdfStreamingDocumentWriter.Create(destination, StreamingOptions());
         var page = writer.BeginPage(PdfPageSize.Letter);
         var surface = new PdfReportStreamingPageSurface(page);
-        var streamingException = Assert.Throws<NotSupportedException>(() => surface.AddAnnotation(annotation));
-        Assert.Contains("annotation", streamingException.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Same(surface, surface.AddAnnotation(annotation));
+        var recordedStreamingLink = Assert.Single(page.Links!);
+        Assert.Equal("https://example.com", recordedStreamingLink.Destination.Uri);
+        Assert.Equal(new PdfRectangle(10, 10, 50, 50), recordedStreamingLink.Rectangle);
         await writer.DisposeAsync();
 
-        Assert.Throws<ArgumentNullException>(() => new PdfReportBuilderPageSurface(new PdfPageCanvas(PdfPageSize.Letter)).AddAnnotation(null!));
-        Assert.Throws<ArgumentNullException>(() => surface.AddAnnotation(null!));
-        Assert.Throws<ArgumentNullException>(() => new PdfReportBuilderPageSurface(new PdfPageCanvas(PdfPageSize.Letter)).AddLink(null!, "https://example.com"));
+        var nonLink = PdfAnnotations.Text(new PdfRectangle(10, 10, 40, 30), "note");
+        var builderException = Assert.Throws<NotSupportedException>(() => builderSurface.AddAnnotation(nonLink));
+        Assert.Contains("link annotations", builderException.Message, StringComparison.OrdinalIgnoreCase);
+
+        using var secondDestination = new MemoryStream();
+        await using var secondWriter = PdfStreamingDocumentWriter.Create(secondDestination, StreamingOptions());
+        var secondPage = secondWriter.BeginPage(PdfPageSize.Letter);
+        var secondSurface = new PdfReportStreamingPageSurface(secondPage);
+        var streamingException = Assert.Throws<NotSupportedException>(() => secondSurface.AddAnnotation(nonLink));
+        Assert.Contains("link annotations", streamingException.Message, StringComparison.OrdinalIgnoreCase);
+        await secondWriter.DisposeAsync();
+
+        Assert.Throws<ArgumentNullException>(() => builderSurface.AddAnnotation(null!));
+        Assert.Throws<ArgumentNullException>(() => secondSurface.AddAnnotation(null!));
+        Assert.Throws<ArgumentNullException>(() => builderSurface.AddLink(null!, "https://example.com"));
     }
 
     /// <summary>Records report surface calls in order for assertions.</summary>

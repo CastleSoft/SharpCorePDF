@@ -3,7 +3,7 @@ using SharpCorePDF.Domain.ValueObjects;
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
 /// <summary>Paints each completed report page straight onto a forward-only streaming writer page.</summary>
-internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget
+internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPdfReportNavigationTarget
 {
     private readonly PdfStreamingDocumentWriter writer;
     private readonly PdfReportLayoutOptions options;
@@ -66,6 +66,20 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget
     {
         guard.ThrowIfStopped();
         ((IPdfReportDirectTextSurface)surface!).DrawSpanText(style, text, x, baseline);
+    }
+
+    /// <inheritdoc />
+    public void AddOperation(IPdfReportPageOperation operation)
+    {
+        guard.ThrowIfStopped();
+        PdfReportOperationPainter.Paint(operation, surface!);
+    }
+
+    /// <inheritdoc />
+    public void AddOutline(PdfReportOutlineEntry entry)
+    {
+        guard.ThrowIfStopped();
+        writer.AddBookmark(entry.Title, entry.Destination, entry.Level, entry.IsOpen);
     }
 
     /// <inheritdoc />

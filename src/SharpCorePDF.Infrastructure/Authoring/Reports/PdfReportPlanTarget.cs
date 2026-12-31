@@ -14,8 +14,20 @@ internal interface IPdfReportPageTarget
     /// <param name="operation">The placed text line.</param>
     void AddLine(PdfReportTextOperation operation);
 
+    /// <summary>Receives one rich, shape, image or annotation operation of the active page.</summary>
+    /// <param name="operation">The operation to paint.</param>
+    void AddOperation(IPdfReportPageOperation operation);
+
     /// <summary>Finishes the active page.</summary>
     ValueTask EndPageAsync();
+}
+
+/// <summary>A target that receives heading bookmarks while the report is planned.</summary>
+internal interface IPdfReportNavigationTarget
+{
+    /// <summary>Receives one heading bookmark.</summary>
+    /// <param name="entry">The bookmark.</param>
+    void AddOutline(PdfReportOutlineEntry entry);
 }
 
 /// <summary>A target that can paint a plain single-run line directly from a span.</summary>
@@ -30,13 +42,17 @@ internal interface IPdfReportDirectTextTarget : IPdfReportPageTarget
 }
 
 /// <summary>Collects planned pages and their placed lines in memory for the builder render path.</summary>
-internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget
+internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfReportNavigationTarget
 {
     private readonly List<PdfReportPlannedPage> pages = [];
+    private readonly List<PdfReportOutlineEntry> outline = [];
     private PdfReportPlannedPage? current;
 
     /// <summary>Gets the collected pages, in order.</summary>
     public IReadOnlyList<PdfReportPlannedPage> Pages => pages;
+
+    /// <summary>Gets the collected heading bookmarks, in order.</summary>
+    public IReadOnlyList<PdfReportOutlineEntry> Outline => outline;
 
     public bool RequiresLineContent => true;
 
@@ -56,6 +72,18 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget
 
         current.Text.Add(operation);
     }
+
+    public void AddOperation(IPdfReportPageOperation operation)
+    {
+        if (current is null)
+        {
+            throw new InvalidOperationException("No page is active.");
+        }
+
+        current.Operations.Add(operation);
+    }
+
+    public void AddOutline(PdfReportOutlineEntry entry) => outline.Add(entry);
 
     public ValueTask EndPageAsync()
     {
@@ -78,6 +106,8 @@ internal sealed class PdfReportCountingTarget : IPdfReportDirectTextTarget
     }
 
     public void AddLine(PdfReportTextOperation operation) => _ = operation;
+
+    public void AddOperation(IPdfReportPageOperation operation) => _ = operation;
 
     public void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline)
     {

@@ -56,7 +56,7 @@ internal sealed partial class PdfReportPlanner
                 ? 0d
                 : FirstRowMinimum(firstRow, fullBodyArea, cellLineHeight, padding, options.RowBreakPolicy);
 
-            if (CursorY + headerHeight + minimumFirstRow > ContentBottom + Tolerance)
+            if (CursorY + headerHeight + minimumFirstRow > FlowBottom + Tolerance)
             {
                 await NewPageAsync().ConfigureAwait(false);
 

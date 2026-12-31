@@ -1,3 +1,4 @@
+using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Authoring;
 
@@ -159,9 +160,9 @@ internal sealed class PdfReportBuilderPageSurface : PdfReportPageSurface, IPdfRe
 
     public override PdfReportPageSurface AddAnnotation(PdfAnnotation annotation)
     {
-        ArgumentNullException.ThrowIfNull(annotation);
-        throw new NotSupportedException(
-            "The in-memory report page surface cannot write annotations yet; use a shared surface backend that supports annotations or combine fixed-position annotations on the document builder.");
+        PdfReportAnnotationSupport.ValidateLink(annotation);
+        canvas.AddReportAnnotation(annotation);
+        return this;
     }
 
     void IPdfReportPageSurfaceOperations.DrawTextOperation(TextOperation operation) =>
@@ -345,9 +346,19 @@ internal sealed class PdfReportStreamingPageSurface : PdfReportPageSurface, IPdf
 
     public override PdfReportPageSurface AddAnnotation(PdfAnnotation annotation)
     {
-        ArgumentNullException.ThrowIfNull(annotation);
-        throw new NotSupportedException(
-            "The streaming report page surface cannot write annotations yet; forward-only link and annotation output is added by the streaming writer parity work.");
+        PdfReportAnnotationSupport.ValidateLink(annotation);
+        var rectangle = annotation.Rectangle;
+        var topLeft = new PdfRectangle(
+            rectangle.Left,
+            page.Height - rectangle.Top,
+            rectangle.Right,
+            page.Height - rectangle.Bottom);
+        var destination = annotation.Destination!;
+        var effective = destination.Uri is { } uri
+            ? new PdfDestination { Uri = uri }
+            : destination;
+        page.AddLink(topLeft, effective);
+        return this;
     }
 
     void IPdfReportPageSurfaceOperations.DrawTextOperation(TextOperation operation) =>
@@ -360,6 +371,30 @@ internal sealed class PdfReportStreamingPageSurface : PdfReportPageSurface, IPdf
         double width,
         double height) =>
         page.DrawReportEmbeddedImage(image, x, y, width, height);
+}
+
+/// <summary>Validates annotations both report page surface adapters accept.</summary>
+internal static class PdfReportAnnotationSupport
+{
+    public static void ValidateLink(PdfAnnotation annotation)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+
+        if (annotation.Kind != PdfAnnotationKind.Link)
+        {
+            throw new NotSupportedException(
+                $"The report page surface currently writes link annotations only, not {annotation.Kind} annotations.");
+        }
+
+        var problems = annotation.Validate();
+
+        if (problems.Count > 0)
+        {
+            throw new ArgumentException(
+                $"The link annotation is not valid: {string.Join(" ", problems)}",
+                nameof(annotation));
+        }
+    }
 }
 
 /// <summary>Shared validation for the report page surface adapters.</summary>

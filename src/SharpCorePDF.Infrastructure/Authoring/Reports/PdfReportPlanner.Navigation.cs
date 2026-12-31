@@ -1,0 +1,232 @@
+﻿using System.Globalization;
+using SharpCorePDF.Domain.ValueObjects;
+
+namespace SharpCorePDF.Infrastructure.Authoring.Reports;
+
+/// <summary>The table of contents flow of the report planner.</summary>
+internal sealed partial class PdfReportPlanner
+{
+    private sealed record TocEntryLayout(string Anchor, string Title, int Level);
+
+    private async ValueTask PlanTableOfContentsAsync(PdfReportTableOfContentsElement toc)
+    {
+        var options = toc.Options;
+        var planScan = this.scan
+            ?? throw new InvalidOperationException(
+                "A table of contents requires the report scan and the two-pass anchor pass; it cannot be measured in isolation.");
+        var descriptors = BuildTocEntries(options, planScan);
+
+        if (descriptors.Count == 0)
+        {
+            CursorY += options.SpaceAfter;
+            return;
+        }
+
+        var drawStyle = options.Style.ResolveTextStyle();
+        var pageNumberReserve = PdfReportRichTextLayouter.Advance("000000", drawStyle) + options.PageNumberGap;
+
+        foreach (var entry in descriptors)
+        {
+            var indent = (entry.Level - 1) * options.IndentPerLevel;
+            var titleWidth = ContentWidth - indent - pageNumberReserve;
+
+            if (!double.IsFinite(titleWidth) || titleWidth <= 0d)
+            {
+                throw new InvalidOperationException(
+                    $"Table of contents entry '{entry.Anchor}' is indented by {indent:0.###} points, which leaves no positive title width beside the page number column.");
+            }
+
+            var titleLayout = PdfReportRichTextLayouter.Layout(
+                [PdfReportInline.Text(entry.Title, options.Style)],
+                new PdfReportParagraphOptions(PdfTextAlignment.Left, breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether),
+                titleWidth,
+                StopCheck);
+            budget.Reserve(titleLayout.EstimatedBytes, "table of contents entry");
+
+            try
+            {
+                await PlaceTocEntryAsync(
+                    entry,
+                    titleLayout,
+                    options,
+                    drawStyle,
+                    indent,
+                    pageNumberReserve).ConfigureAwait(false);
+            }
+            finally
+            {
+                budget.Release(titleLayout.EstimatedBytes);
+            }
+        }
+
+        CursorY += options.SpaceAfter;
+    }
+
+    private List<TocEntryLayout> BuildTocEntries(
+        PdfReportTableOfContentsOptions options,
+        PdfReportPlanScan scan)
+    {
+        var titlesByAnchor = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var heading in scan.Headings)
+        {
+            titlesByAnchor[heading.Anchor] = heading.Title;
+        }
+
+        var entries = new List<TocEntryLayout>();
+
+        if (options.Entries is { } explicitEntries)
+        {
+            foreach (var entry in explicitEntries)
+            {
+                var title = entry.Title
+                    ?? (titlesByAnchor.TryGetValue(entry.Anchor, out var headingTitle)
+                        ? headingTitle
+                        : throw new InvalidOperationException(
+                            $"The table of contents entry for anchor '{entry.Anchor}' needs a title because the anchor is not a heading."));
+                entries.Add(new TocEntryLayout(entry.Anchor, title, entry.Level));
+            }
+        }
+        else
+        {
+            foreach (var heading in scan.Headings)
+            {
+                if (heading.IncludeInTableOfContents && heading.Level <= options.MaxLevel)
+                {
+                    entries.Add(new TocEntryLayout(heading.Anchor, heading.Title, heading.Level));
+                }
+            }
+        }
+
+        if (entries.Count > layoutOptions.MaxTocEntries)
+        {
+            throw new InvalidOperationException(
+                $"The table of contents has {entries.Count} entries, more than the MaxTocEntries limit of {layoutOptions.MaxTocEntries}.");
+        }
+
+        return entries;
+    }
+
+    private async ValueTask PlaceTocEntryAsync(
+        TocEntryLayout entry,
+        PdfReportRichLayout titleLayout,
+        PdfReportTableOfContentsOptions options,
+        PdfTextStyle drawStyle,
+        double indent,
+        double pageNumberReserve)
+    {
+        _ = pageNumberReserve;
+        var entryHeight = titleLayout.Lines.Sum(line => line.Height);
+
+        if (entryHeight > ContentHeight + Tolerance)
+        {
+            throw new InvalidOperationException(
+                $"Table of contents entry '{entry.Anchor}' is {entryHeight:0.###} points high and does not fit the {ContentHeight:0.###} point content area.");
+        }
+
+        if (entryHeight > Remaining + Tolerance)
+        {
+            if (IsFreshPage && !(inColumns && !columnExpanded))
+            {
+                await NewPageAsync().ConfigureAwait(false);
+
+                if (entryHeight > Remaining + Tolerance)
+                {
+                    throw new InvalidOperationException(
+                        $"Table of contents entry '{entry.Anchor}' is {entryHeight:0.###} points high and does not fit the {ContentHeight:0.###} point content area.");
+                }
+            }
+            else
+            {
+                await NewPageAsync().ConfigureAwait(false);
+
+                while (entryHeight > Remaining + Tolerance)
+                {
+                    if (IsFreshPage && ColumnTop + ContentHeight <= ContentBottom + Tolerance && !inColumns)
+                    {
+                        throw new InvalidOperationException(
+                            $"Table of contents entry '{entry.Anchor}' is {entryHeight:0.###} points high and does not fit the {ContentHeight:0.###} point content area.");
+                    }
+
+                    await NewPageAsync().ConfigureAwait(false);
+                }
+            }
+        }
+
+        var titleLeft = ContentLeft + indent;
+        var top = CursorY;
+        var cursor = top;
+        var hasContent = target is not null && target.RequiresLineContent;
+        PdfReportAnchor? anchorInfo = null;
+
+        if (hasContent && knownAnchors is not null)
+        {
+            knownAnchors.TryGetValue(entry.Anchor, out anchorInfo);
+        }
+
+        if (hasContent && anchorInfo is null && discoveredAnchors.TryGetValue(entry.Anchor, out var local))
+        {
+            anchorInfo = local;
+        }
+
+        if (hasContent && anchorInfo is null)
+        {
+            throw new InvalidOperationException(
+                $"The table of contents anchor '{entry.Anchor}' has no resolved page number; table of contents page numbers require two-pass planning.");
+        }
+
+        var pageText = anchorInfo is null
+            ? "0"
+            : anchorInfo.ReportPageNumber.ToString(CultureInfo.InvariantCulture);
+        var pageNumberWidth = PdfReportRichTextLayouter.Advance(pageText, drawStyle);
+        var pageNumberX = ContentLeft + ContentWidth - pageNumberWidth;
+
+        for (var index = 0; index < titleLayout.Lines.Count; index++)
+        {
+            var line = titleLayout.Lines[index];
+            EmitRichLine(line, titleLeft, cursor, markerNumbers: null);
+            RecordWork();
+
+            if (index == titleLayout.Lines.Count - 1 && hasContent)
+            {
+                var baseline = cursor + line.Ascent;
+                target!.AddOperation(new PdfReportStyledTextOperation(pageText, pageNumberX, baseline, drawStyle));
+
+                if (options.DotLeaders)
+                {
+                    var titleEnd = titleLeft + line.NaturalWidth + 2d;
+                    var leaderEnd = pageNumberX - options.PageNumberGap;
+
+                    if (leaderEnd - titleEnd > 1d)
+                    {
+                        var leaderStroke = new PdfStroke(
+                            new PdfPaint(options.Style.ForegroundColor),
+                            0.5d,
+                            dashArray: [0.5d, 2.5d]);
+                        var y = baseline - (drawStyle.FontSize * 0.25d);
+                        target.AddOperation(new PdfReportLineOperation(
+                            new PdfPoint(titleEnd, y),
+                            new PdfPoint(leaderEnd, y),
+                            leaderStroke));
+                    }
+                }
+            }
+
+            cursor += line.Height;
+        }
+
+        if (hasContent && anchorInfo is not null)
+        {
+            var topLeft = new PdfRectangle(ContentLeft, top, ContentLeft + ContentWidth, cursor);
+            var annotationRectangle = new PdfRectangle(
+                topLeft.Left,
+                PageHeight - topLeft.Top,
+                topLeft.Right,
+                PageHeight - topLeft.Bottom);
+            target!.AddOperation(new PdfReportAnnotationOperation(
+                PdfAnnotations.Link(annotationRectangle, anchorInfo.Destination)));
+        }
+
+        CursorY = cursor;
+    }
+}
