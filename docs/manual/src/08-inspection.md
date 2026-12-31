@@ -413,6 +413,56 @@ safer in the sense of catching every error: a file can change between inspection
 merger validates again. The gain is a better conversation with the user, not a substitute for handling
 `PdfException` (Chapter 9).
 
+## Large documents and the seek-based path
+
+By default every read materialises the source into one `byte[]`: that is the model the whole engine shares,
+and `PdfEngineOptions.MaxSourceBytes` (512 MiB) refuses a larger file before parsing starts. When the source
+is a real file or another seekable stream, opt into the seek-based lazy path with one option:
+
+```csharp
+var options = PdfEngineOptions.Default with { UseSeekBasedRead = true };
+var inspector = new PdfInspectorService(new PdfDocumentReader(options));
+var content = new PdfContentReaderService(new PdfPageContentReader(options));
+var merger = new PdfMergerService(new PdfDocumentReader(options), new PdfMergeEngine(options));
+var editor = new PdfDocumentEditorService(new PdfDocumentReader(options), new PdfEditEngine(options));
+```
+
+With the option on, a seekable stream is resolved through positioned reads behind a bounded 64 KiB page
+cache (4 MiB by default), so opening and inspecting a document does not allocate its size and is not refused
+solely because it is larger than `MaxSourceBytes`. The same path serves selected-page text and glyph
+extraction (including the one-shot extraction and layout reads), and selected-page merge and edit: the
+operation copies only the objects the selected pages reach, and the output is byte-for-byte the same as the
+full-read path. A non-seekable stream, and every reader with the option off, keeps the existing `byte[]`
+path unchanged.
+
+The seek path records and enforces its limits:
+
+- **Encrypted documents are refused** with `PdfUnsupportedFeatureException` whose feature name is
+  `seek-based read of encrypted documents`. Leave `UseSeekBasedRead` off for encrypted files; the default
+  path still opens them with a password exactly as described earlier in this chapter.
+- **A damaged or missing cross-reference table** cannot be repaired by the whole-file scan the seek path
+  deliberately avoids. The reader falls back to the full-read recovery path when the document fits
+  `MaxSourceBytes`, producing the same rebuilt-table warning as the default path; larger damaged files throw
+  `PdfSourceFormatException` naming `MaxSourceBytes`.
+- **Linearized files** are readable through the ordinary `/Prev` and `/XRefStm` chain; the hint tables are
+  not used, and the reader looks for `startxref` in the last 4 KiB (then the last 1 MiB) of a seekable
+  source.
+- **Operations that need contiguous bytes stay on the full-read path:** `ReadWithBytesAsync`, incremental
+  edits, PDF/A-profile edits, and `IPdfLayoutReader.OpenAsync` sessions (the application service disposes the
+  stream when `OpenAsync` returns, so the session keeps the bytes). One-shot layout reads use the lazy path.
+- Documents larger than the parser's `int` offset range (about 2 GiB) are refused with
+  `PdfUnsupportedFeatureException` (`seek-based read`).
+- A malformed stream with a missing or wrong `/Length` is still delimited by scanning for `endstream`; on
+  the seek path the scan reads through the bounded cache and counts against the configured budget and
+  deadline. A stream dictionary whose `stream` keyword sits more than 64 KiB behind whitespace/comments is
+  read as a plain dictionary on the seek path, so that a trailer in front of hundreds of megabytes of padding
+  does not scan the padding.
+
+Positioned reads honour `MaxSeekReadBytes` (default 1 GiB), `SeekReadTimeout` (default 10 minutes) and the
+caller's `CancellationToken`. Reaching the byte budget or the deadline throws `PdfReadLimitException`;
+cancelling throws `OperationCanceledException`. Chapter 10 lists the options and how to bind them from
+configuration.
+
 ## One-call diagnostics
 
 When the question is not one fact but the whole picture — what is this file, which fonts does it need,

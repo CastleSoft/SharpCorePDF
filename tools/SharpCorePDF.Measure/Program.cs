@@ -577,9 +577,15 @@ static async Task LazyDocuments()
     var scratch = Path.Combine(Path.GetTempPath(), "scpdf-assets");
     Directory.CreateDirectory(scratch);
 
+    const int Pages = 10;
+
+    // A generated text document carries real content streams and fonts, which SafeWebCore does not: its
+    // pages are scans, so a text row on it would measure nothing past the page tree.
+    var textSource = Path.Combine(scratch, $"large-{Megabytes}mb-text-src.pdf");
+    File.WriteAllBytes(textSource, ContentFixtures.Text(Pages));
     var path = Pad(
-        Path.Combine(assets, "SafeWebCore.pdf"),
-        Path.Combine(scratch, $"large-{Megabytes}mb.pdf"),
+        textSource,
+        Path.Combine(scratch, $"large-{Megabytes}mb-text.pdf"),
         Megabytes * 1024 * 1024);
     var size = new FileInfo(path).Length;
     var options = PdfEngineOptions.Default with { UseSeekBasedRead = true };
@@ -605,11 +611,11 @@ static async Task LazyDocuments()
     await LargeRow(
         "seek-based text of page 1",
         size,
-        async () => (await reader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(1, 1))).Count);
+        () => CountWords(new PdfFileSource(path), reader, PageRange.FromTo(1, 1)));
     await LargeRow(
         "seek-based text of last page",
         size,
-        async () => (await reader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(6, 6))).Count);
+        () => CountWords(new PdfFileSource(path), reader, PageRange.FromTo(Pages, Pages)));
 
     Console.WriteLine(
         $"{"",46}   live after GC {ManagedHeapBytes() / 1024.0 / 1024.0,5:N1} MB, "
@@ -811,39 +817,56 @@ static string RepositoryRoot()
 /// <returns>The path of the padded copy.</returns>
 static string Pad(string source, string destination, int size)
 {
-    var text = Encoding.Latin1.GetString(File.ReadAllBytes(source));
+    var bytes = File.ReadAllBytes(source);
 
-    if (text.Length < size)
+    if (bytes.Length >= size)
     {
-        var extra = size - text.Length;
-        var padding = new char[extra];
-        var written = 0;
-
-        // Comment lines are whitespace to a reader and cannot contain the trailer keyword; the tail is
-        // spaces, so that the keyword itself is never swallowed by a comment.
-        while (written + 81 <= extra)
-        {
-            padding[written++] = '%';
-
-            for (var index = 0; index < 79; index++)
-            {
-                padding[written++] = 'p';
-            }
-
-            padding[written++] = '\n';
-        }
-
-        while (written < extra)
-        {
-            padding[written++] = ' ';
-        }
-
-        var at = text.LastIndexOf("startxref", StringComparison.Ordinal);
-        text = string.Concat(text.AsSpan(0, at), new string(padding), text.AsSpan(at));
+        File.WriteAllBytes(destination, bytes);
+        return destination;
     }
 
-    File.WriteAllBytes(destination, Encoding.Latin1.GetBytes(text));
+    var at = bytes.AsSpan().LastIndexOf("startxref"u8);
 
+    if (at < 0)
+    {
+        at = bytes.Length;
+    }
+
+    var extra = size - bytes.Length;
+    var line = new byte[81];
+    line[0] = (byte)'%';
+    line.AsSpan(1, 79).Fill((byte)'p');
+    line[80] = (byte)'\n';
+    var spaces = new byte[128];
+    spaces.AsSpan().Fill((byte)' ');
+    var directory = Path.GetDirectoryName(destination);
+
+    if (!string.IsNullOrEmpty(directory))
+    {
+        Directory.CreateDirectory(directory);
+    }
+
+    using var output = File.Create(destination);
+    output.Write(bytes.AsSpan(0, at));
+
+    // Comment lines are whitespace to a reader and cannot contain the trailer keyword; the tail is
+    // spaces, so that the keyword itself is never swallowed by a comment.
+    var remaining = extra;
+
+    while (remaining >= line.Length)
+    {
+        output.Write(line);
+        remaining -= line.Length;
+    }
+
+    while (remaining > 0)
+    {
+        var take = Math.Min(remaining, spaces.Length);
+        output.Write(spaces.AsSpan(0, take));
+        remaining -= take;
+    }
+
+    output.Write(bytes.AsSpan(at));
     return destination;
 }
 

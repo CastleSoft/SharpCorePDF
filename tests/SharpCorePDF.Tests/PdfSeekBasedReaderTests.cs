@@ -45,9 +45,9 @@ public sealed class PdfSeekBasedReaderTests
         GC.WaitForPendingFinalizers();
         GC.Collect();
 
-        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var before = GC.GetAllocatedBytesForCurrentThread();
         var info = await reader.ReadAsync("large.pdf", stream, null, Token);
-        var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var baseline = await new PdfDocumentReader().ReadAsync("large.pdf", new MemoryStream(bytes), null, Token);
 
@@ -59,7 +59,7 @@ public sealed class PdfSeekBasedReaderTests
         Assert.Equal(baseline.Warnings, info.Warnings);
         Assert.Equal(stream.Length, info.SourceLengthBytes);
         Assert.True(stream.BytesRead < 4 * 1024 * 1024, $"Read {stream.BytesRead} bytes to inspect a padded document.");
-        Assert.True(allocated < 8 * 1024 * 1024, $"Allocated {allocated} bytes to inspect a 600 MiB document.");
+        Assert.True(allocated < 4 * 1024 * 1024, $"Allocated {allocated} bytes to inspect a 600 MiB document.");
     }
 
     /// <summary>
@@ -69,16 +69,17 @@ public sealed class PdfSeekBasedReaderTests
     [Fact]
     public async Task First_and_last_page_text_glyphs_and_warnings_match_the_full_read_baseline()
     {
-        var bytes = await File.ReadAllBytesAsync(TestAssets.SafeWebCore, Token);
+        var bytes = PdfContentFixtures.TextPages();
         var fullReader = new PdfPageContentReader();
         var lazyReader = new PdfPageContentReader(LazyOptions);
 
-        foreach (var range in new[] { PageRange.Single(1), PageRange.Single(6) })
+        foreach (var (range, expected) in new[] { (PageRange.Single(1), "Page one"), (PageRange.Single(2), "Page two") })
         {
             var baselineText = await fullReader.ReadTextAsync("large.pdf", new MemoryStream(bytes), range, null, Token);
             await using var padded = new PaddedPdfStream(bytes, 600 * 1024 * 1024);
             var lazyText = await lazyReader.ReadTextAsync("large.pdf", padded, range, null, Token);
 
+            Assert.Equal(expected, Assert.Single(baselineText.Items).Text);
             Assert.Equal(baselineText.Warnings, lazyText.Warnings);
             Assert.Equal(baselineText.Items.Select(block => block.Text), lazyText.Items.Select(block => block.Text));
             Assert.Equal(baselineText.Items.Select(block => block.BoundingBox), lazyText.Items.Select(block => block.BoundingBox));
@@ -87,6 +88,7 @@ public sealed class PdfSeekBasedReaderTests
             await using var paddedGlyphs = new PaddedPdfStream(bytes, 600 * 1024 * 1024);
             var lazyGlyphs = await lazyReader.ReadGlyphsAsync("large.pdf", paddedGlyphs, range, null, Token);
 
+            Assert.NotEmpty(baselineGlyphs.Items);
             Assert.Equal(baselineGlyphs.Warnings, lazyGlyphs.Warnings);
             Assert.Equal(baselineGlyphs.Items, lazyGlyphs.Items);
         }

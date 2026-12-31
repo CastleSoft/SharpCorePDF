@@ -1,7 +1,10 @@
 # ADR-004: The buffer model for reading a large document
 
 - **Status**: **Accepted** (2026-11-07) — option **B1c** implemented; `System.IO.Pipelines` and
-  `ReadOnlySequence<byte>` rejected for 1.x
+  `ReadOnlySequence<byte>` rejected for 1.x. **Partially superseded by [ADR-007](0007-seek-based-lazy-reader.md)
+  (2026-12-31)**: the single `byte[]` model stays the default, but the opt-in seek-based path reads a
+  seekable source through positioned reads behind a bounded cache and is no longer refused by
+  `MaxSourceBytes`.
 - **Date**: 2026-11-06 (proposed), 2026-11-07 (accepted)
 - **Related**: [`docs/roadmap-gap-analysis.md`](../roadmap-gap-analysis.md),
   [`specs/005-roadmap-intake/plan.md`](../../specs/005-roadmap-intake/plan.md) (P3),

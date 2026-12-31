@@ -106,8 +106,12 @@ The result is a new PDF, not an incremental update of a source. In particular:
 
 Two facts determine the memory profile, and both are worth knowing before processing large files:
 
-1. **Each source is read completely into memory.** `PdfByteReader` reads a stream into a pooled buffer,
-   and parsing resolves objects from those bytes on demand. `MaxSourceBytes` is the guard.
+1. **By default each source is read completely into memory.** `PdfByteReader` reads a stream into a pooled
+   buffer, and parsing resolves objects from those bytes on demand. `MaxSourceBytes` is the guard. The
+   opt-in seek-based path ([ADR-007](../../docs/adr/0007-seek-based-lazy-reader.md)) reads a seekable source
+   through positioned reads behind a bounded page cache instead, with deferred stream bodies and
+   budget/deadline/cancellation limits; encrypted documents and recovery-damaged tables over the limit
+   are refused there, and a damaged table within the limit falls back to the full-read recovery path.
 2. **Every source is held until the merge finishes.** The application inspects each source once, then
    the engine reads it again, and the engine keeps a reader per source while it copies objects from all
    of them. Peak memory is therefore roughly the sum of all source sizes, plus the destination's own
