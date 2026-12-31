@@ -3,9 +3,6 @@ using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
-/// <summary>One ordered item of a planned report page.</summary>
-internal interface IPdfReportPageItem;
-
 /// <summary>One drawing operation of a planned report page, in the surface's top-left coordinates.</summary>
 internal interface IPdfReportPageOperation : IPdfReportPageItem;
 

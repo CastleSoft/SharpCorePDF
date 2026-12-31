@@ -31,6 +31,7 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 16 | The links, destinations, nested outline and XMP of a streamed report are read back as written | pikepdf (qpdf), pypdf in strict mode and MuPDF | `validate-report-navigation.py` | `validation.yml` |
 | 17 | The rich flow report's inline runs, lists, blocks, columns, footnotes, TOC page numbers, links and outline agree in the in-memory and streaming documents, and MuPDF and PDFium paint the same pages | qpdf (pikepdf), pypdf in strict mode, pdfminer.six, MuPDF and PDFium | `validate-flow-report.py` | `validation.yml` |
 | 18 | A styled 5-column visual table with fills, borders, spans, a repeated image and a repeating footer paints the same fills, image, border and merged rectangles in both engines | PDFium and MuPDF, plus qpdf, pypdf and pikepdf | `validate-report-tables.py` | `validation.yml` |
+| 19 | The templated composition report's bands, section page labels, background/watermark painters, figure, callout and closing block agree in the in-memory and streaming documents and render identically | qpdf (pikepdf), pypdf in strict mode, pdfminer.six, MuPDF, PDFium and fontTools/OTS | `validate-text.py`, `render-compare.py` | `validation.yml` |
 
 The report layout corpus documents `report-layout.pdf` and `report-streaming.pdf` are checked by qpdf
 through `validate-pdf.py` and by the text extractors through `validate-text.py`. They each carry 69 expected lines
@@ -39,7 +40,14 @@ across three pages, including the repeated table header and the `Page n of 3` fo
 across three pages, including the repeated table header and the `Page n of 3` footer. On 2026-12-31 pypdf
 7.4.2 and pdfminer.six 20260107 read every expected line from both documents, and qpdf reported no problems;
 `report-streaming.pdf` is written by `PdfReportLayout.RenderAsync` through the streaming writer and is
-byte-identical to `report-layout.pdf` (6,834 bytes each). A streamed 1,000-page statement was also checked
+byte-identical to `report-layout.pdf` (6,834 bytes each). `report-composition.pdf` and
+`report-composition-streaming.pdf` carry 15 expected lines across three pages each (first-page header,
+odd/even running headers, heading, figure caption, callout, closing totals block and `Page n of 3` footers)
+and are byte-identical (9,950 bytes each, SHA-256
+`3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`); qpdf/pikepdf 10.19.0, pypdf 7.4.2
+(`strict=True`), pdfminer.six 20260107 and MuPDF 1.28.2 read them cleanly, fontTools 4.69.1/OTS 9.2.0 accept
+the embedded TrueType subset and PDFium/pypdfium2 5.16.0 versus MuPDF agree on every page (0 solid differing
+pixels). A streamed 1,000-page statement was also checked
 locally with qpdf (1,000 pages, 1,003 streams decoded, 0 failed) and read back with pypdf, pdfminer.six and
 PDFium/pypdfium2 (pages 1, 500 and 1,000). MuPDF (`pymupdf`) was not installed in that local validation venv
 and the pinned wheel could not be installed offline, so PDFium stood in as the third independent reader for
@@ -76,6 +84,13 @@ object; pypdf 7.4.2, pdfminer.six 20260107 and MuPDF 1.28.2 read back every expe
 and darkness, and verified sampled RGB fills for the header, alternating rows, repeated footer, rowspan
 cell, colspan cell, logo and border line within the 14-level renderer tolerance.
 
+
+The composition corpus documents `report-composition.pdf` and `report-composition-streaming.pdf` carry 15
+expected lines across three pages each (first-page header, odd/even running headers, heading, figure
+caption, callout, closing totals block and `Page n of 3` footers) and are byte-identical (9,950 bytes
+each, SHA-256 `3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`); qpdf/pikepdf
+10.19.0, pypdf 7.4.2, pdfminer.six 20260107 and MuPDF 1.28.2 read them cleanly, fontTools 4.69.1/OTS
+9.2.0 accept the embedded TrueType subset and PDFium/pypdfium2 5.16.0 versus MuPDF agree on every page.
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
@@ -117,7 +132,7 @@ a file is well formed, not that it carries what was written into it; the manifes
 
 | Documents | What the manifest states |
 | --- | --- |
-| `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf`, `report-streaming.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, and a three-page flow-layout table with a repeating header row, page bands and page numbers written through the builder and through the streaming report renderer |
+| `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf`, `report-streaming.pdf`, `report-composition.pdf`, `report-composition-streaming.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, and a three-page flow-layout table with a repeating header row, page bands and page numbers written through the builder and through the streaming report renderer, and a three-page templated composition report with first/odd/even headers, background and watermark painters, a figure caption, a callout and a closing totals block through the builder and the streaming renderer |
 | `report-streaming-navigation.pdf` | the lines of both pages, every link's page and URL or target page and `/FitR` area, the nested outline with its open/closed state, and the XMP text, under the `navigation` manifest key |
 | `report-flow-builder.pdf`, `report-flow-streaming.pdf` | the expected text tokens, the nested outline titles and levels, the external URL, the minimum count of internal links, and the table-of-contents titles whose resolved page numbers must follow them on page 1, under the `flow` manifest key |
 | `report-visual-table.pdf`, `report-visual-table-streaming.pdf` | the lines of both pages: two header rows, alternating filled body rows, a rowspan/colspan pair, a repeated table footer, an image cell and `Page n of 2`, under the `manifest` text list |

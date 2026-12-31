@@ -13,10 +13,12 @@ internal sealed partial class PdfReportPlanner
 {
     private const double Tolerance = 1e-6;
     private readonly PdfReportLayoutOptions layoutOptions;
+    private readonly PdfReportTemplateSet templates;
     private readonly PdfReportRenderGuard? guard;
     private readonly long? maxWork;
     private readonly PdfReportPlanBudget budget;
     private readonly PdfReportParagraphWalker walker = new();
+    private readonly PdfReportParagraphWalker measureWalker = new();
     private readonly IReadOnlyDictionary<string, PdfReportAnchor>? knownAnchors;
     private readonly Dictionary<string, PdfReportAnchor> discoveredAnchors = new(StringComparer.Ordinal);
     private readonly int pageOffset;
@@ -24,7 +26,17 @@ internal sealed partial class PdfReportPlanner
     private readonly List<PageFootnote> pageFootnotes = [];
     private PdfReportPlanScan? scan;
     private IPdfReportPageTarget? target;
+    private PdfReportPageInfo? currentPage;
     private int pageCount;
+    private bool pageOpen;
+    private bool pageHasContent;
+    private bool pendingBreak;
+    private bool sectionDeclared;
+    private int sectionNumber = 1;
+    private string sectionTitle = string.Empty;
+    private PdfReportPageNumberStyle sectionStyle;
+    private bool sectionSuppress;
+    private int nextDisplayNumber;
     private long work;
     private long paragraphBudget;
     private long footnoteBudget;
@@ -100,19 +112,20 @@ internal sealed partial class PdfReportPlanner
                 "A report page needs a finite width and height greater than zero.");
         }
 
-        pageContentLeft = options.Margins.Left;
-        pageContentWidth = pageWidth - options.Margins.Left - options.Margins.Right;
-        ContentLeft = pageContentLeft;
-        ContentTop = options.Margins.Top + (options.Header?.Height ?? 0d);
-        ContentBottom = pageHeight - options.Margins.Bottom - (options.Footer?.Height ?? 0d);
-        ContentWidth = pageContentWidth;
-        ContentHeight = ContentBottom - ContentTop;
-
-        if (!double.IsFinite(ContentWidth) || !double.IsFinite(ContentHeight) || ContentWidth <= 0d || ContentHeight <= 0d)
+        if (!Enum.IsDefined(options.PageNumberStyle))
         {
-            throw new ArgumentException(
-                "The page size, margins and bands leave no positive content area for the report.",
-                nameof(options));
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.PageNumberStyle,
+                "The page-number style is not one the report layout defines.");
+        }
+
+        if (options.PageNumberStart <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.PageNumberStart,
+                "The first page number must be greater than zero.");
         }
 
         layoutOptions = options;
@@ -122,7 +135,14 @@ internal sealed partial class PdfReportPlanner
         this.pageOffset = pageOffset;
         this.measurementOnly = measurementOnly;
         budget = new PdfReportPlanBudget(maxPlanBytes);
-        CursorY = ContentTop;
+        templates = PdfReportTemplateSet.Create(options);
+
+        foreach (var template in templates.All)
+        {
+            ValidateGeometry(options, template);
+        }
+
+        ApplyGeometry(templates.Default);
     }
 
     /// <summary>Gets the anchors discovered during this planning pass.</summary>
@@ -138,16 +158,16 @@ internal sealed partial class PdfReportPlanner
     private double ContentLeft { get; set; }
 
     /// <summary>Gets the y coordinate of the top of the content area.</summary>
-    private double ContentTop { get; }
+    private double ContentTop { get; set; }
 
     /// <summary>Gets the y coordinate of the bottom of the content area.</summary>
-    private double ContentBottom { get; }
+    private double ContentBottom { get; set; }
 
     /// <summary>Gets the width of the content area.</summary>
     private double ContentWidth { get; set; }
 
     /// <summary>Gets the height of the content area.</summary>
-    private double ContentHeight { get; }
+    private double ContentHeight { get; set; }
 
     /// <summary>Gets the vertical position the next flow element starts at.</summary>
     private double CursorY { get; set; }
@@ -213,9 +233,6 @@ internal sealed partial class PdfReportPlanner
         work = 0;
         paragraphBudget = 0;
         footnoteBudget = 0;
-        CursorY = ContentTop;
-        ContentLeft = pageContentLeft;
-        ContentWidth = pageContentWidth;
         inColumns = false;
         columnCount = 1;
         currentColumnIndex = 0;
@@ -224,16 +241,27 @@ internal sealed partial class PdfReportPlanner
         discoveredAnchors.Clear();
         autoHeadingOrdinal = 0;
         lastOutlineLevel = -1;
+        pageOpen = false;
+        pageHasContent = false;
+        pendingBreak = false;
+        currentPage = null;
+        sectionDeclared = false;
+        sectionNumber = 1;
+        sectionTitle = string.Empty;
+        sectionStyle = layoutOptions.PageNumberStyle;
+        sectionSuppress = layoutOptions.SuppressPageNumbers;
+        nextDisplayNumber = layoutOptions.PageNumberStart;
+        ApplyGeometry(templates.Default);
+        lastOutlineLevel = -1;
         guard?.ThrowIfStopped();
-        pageCount = 1;
-        target.BeginPage(pageCount);
+        var sequence = BuildSequence(elements);
 
         try
         {
-            await PlanElementsAsync(elements).ConfigureAwait(false);
+            await PlanElementsAsync(sequence).ConfigureAwait(false);
             LastFlowHeight = CursorY - ContentTop;
             await FlushFootnotesAsync().ConfigureAwait(false);
-            await target.EndPageAsync().ConfigureAwait(false);
+            await FinalizePagesAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -243,6 +271,27 @@ internal sealed partial class PdfReportPlanner
         }
     }
 
+    /// <summary>Builds the planning sequence, appending the closing block's blocks after the report elements.</summary>
+    /// <param name="elements">The report elements.</param>
+    /// <returns>The sequence to plan.</returns>
+    private IReadOnlyList<IPdfReportElement> BuildSequence(IReadOnlyList<IPdfReportElement> elements)
+    {
+        if (layoutOptions.ClosingBlock is not { } closing)
+        {
+            return elements;
+        }
+
+        var sequence = new List<IPdfReportElement>(elements.Count + closing.Blocks.Count);
+        sequence.AddRange(elements);
+
+        foreach (var block in closing.Blocks)
+        {
+            sequence.Add(new PdfReportBlockElement(block));
+        }
+
+        return sequence;
+    }
+
     /// <summary>Plans a list of elements in order, giving headings their next element for keep-with-next.</summary>
     /// <param name="elements">The elements to flow.</param>
     /// <returns>A task that completes when every element was placed.</returns>
@@ -250,8 +299,15 @@ internal sealed partial class PdfReportPlanner
     {
         for (var index = 0; index < elements.Count; index++)
         {
+            var element = elements[index];
             var next = index + 1 < elements.Count ? elements[index + 1] : null;
-            await PlanElementAsync(elements[index], next).ConfigureAwait(false);
+
+            if (element is not (PdfReportSectionElement or PdfReportPageBreakElement))
+            {
+                await PrepareFlowElementAsync().ConfigureAwait(false);
+            }
+
+            await PlanElementAsync(element, next, elements, index).ConfigureAwait(false);
 
             if (inColumns)
             {
@@ -263,8 +319,14 @@ internal sealed partial class PdfReportPlanner
     /// <summary>Plans one flow element.</summary>
     /// <param name="element">The element to plan.</param>
     /// <param name="next">The next sibling element, or <see langword="null"/> at the end.</param>
+    /// <param name="sequence">The complete planning sequence for lookahead.</param>
+    /// <param name="index">The element's index in the sequence.</param>
     /// <returns>A task that completes when the element was placed.</returns>
-    private async ValueTask PlanElementAsync(IPdfReportElement element, IPdfReportElement? next)
+    private async ValueTask PlanElementAsync(
+        IPdfReportElement element,
+        IPdfReportElement? next,
+        IReadOnlyList<IPdfReportElement> sequence,
+        int index)
     {
         switch (element)
         {
@@ -320,6 +382,18 @@ internal sealed partial class PdfReportPlanner
                 await PlanTableOfContentsAsync(toc).ConfigureAwait(false);
                 break;
 
+            case PdfReportBlockElement block:
+                await PlanBlockAsync(block.Block, sequence, index).ConfigureAwait(false);
+                break;
+
+            case PdfReportSectionElement section:
+                PlanSection(section.Section);
+                break;
+
+            case PdfReportPageBreakElement:
+                PlanPageBreak();
+                break;
+
             default:
                 throw new InvalidOperationException(
                     $"The report element type '{element.GetType().Name}' is not one the planner knows.");
@@ -345,10 +419,8 @@ internal sealed partial class PdfReportPlanner
 
         guard?.ThrowIfStopped();
         await FlushFootnotesAsync().ConfigureAwait(false);
-        await target!.EndPageAsync().ConfigureAwait(false);
-        pageCount++;
-        target.BeginPage(pageCount);
-        CursorY = ContentTop;
+        await EndCurrentPageAsync().ConfigureAwait(false);
+        StartPage();
         footnoteAreaHeight = 0d;
         pageFootnotes.Clear();
         ReleaseFootnoteBudget();
@@ -405,6 +477,7 @@ internal sealed partial class PdfReportPlanner
     private void RecordWork()
     {
         work++;
+        pageHasContent = true;
 
         if (maxWork is { } limit && work > limit)
         {

@@ -43,4 +43,34 @@ public sealed record PdfReportLayoutOptions
 
     /// <summary>Gets the largest number of columns one section may have; the default is 16.</summary>
     public int MaxColumns { get; init; } = 16;
+
+    /// <summary>Gets the report title used by the <c>{title}</c> placeholder, or <see langword="null"/> for an empty title.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>Gets the page-number style of the first section; decimal when omitted.</summary>
+    public PdfReportPageNumberStyle PageNumberStyle { get; init; } = PdfReportPageNumberStyle.Decimal;
+
+    /// <summary>Gets the displayed number of the first report page; one when omitted.</summary>
+    public int PageNumberStart { get; init; } = 1;
+
+    /// <summary>Gets a value indicating whether the first section suppresses page numbers.</summary>
+    public bool SuppressPageNumbers { get; init; }
+
+    /// <summary>Gets the default page template, or <see langword="null"/> to use the layout's own margins, header and footer.</summary>
+    public PdfReportPageTemplate? DefaultPageTemplate { get; init; }
+
+    /// <summary>Gets the first-page template, or <see langword="null"/> to fall back to the odd/default template.</summary>
+    public PdfReportPageTemplate? FirstPageTemplate { get; init; }
+
+    /// <summary>Gets the odd-page template, or <see langword="null"/> to fall back to the default template.</summary>
+    public PdfReportPageTemplate? OddPageTemplate { get; init; }
+
+    /// <summary>Gets the even-page template, or <see langword="null"/> to fall back to the default template.</summary>
+    public PdfReportPageTemplate? EvenPageTemplate { get; init; }
+
+    /// <summary>Gets the closing block drawn once after the report's final content, or <see langword="null"/> for none.</summary>
+    public PdfReportClosingBlock? ClosingBlock { get; init; }
+
+    /// <summary>Gets the optional callback that receives a placed heading's outline/bookmark hint.</summary>
+    public Action<PdfReportOutlineHint>? OutlineHintHandler { get; init; }
 }

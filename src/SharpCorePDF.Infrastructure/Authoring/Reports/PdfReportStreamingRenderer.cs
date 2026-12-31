@@ -96,7 +96,7 @@ internal static class PdfReportStreamingRenderer
         if (effective.Mode == PdfReportStreamingMode.SinglePass && RequiresPageCount(layoutOptions))
         {
             throw new InvalidOperationException(
-                "Single-pass report streaming cannot render a report whose header or footer band depends on the total page count (a {pages} placeholder or a custom band callback). Use PdfReportStreamingMode.TwoPass or PdfReportStreamingMode.Auto, or remove the total-dependent band.");
+                "Single-pass report streaming cannot render a report whose header or footer band or page template depends on the total page count (a {pages} placeholder, a custom band callback or a page template painter). Use PdfReportStreamingMode.TwoPass or PdfReportStreamingMode.Auto, or remove the total-dependent band or painter.");
         }
 
         if (effective.Mode == PdfReportStreamingMode.SinglePass && scan.RequiresAnchorResolution)
@@ -109,7 +109,7 @@ internal static class PdfReportStreamingRenderer
     }
 
     private static bool RequiresPageCount(PdfReportLayoutOptions options) =>
-        (options.Header?.RequiresPageCount ?? false) || (options.Footer?.RequiresPageCount ?? false);
+        PdfReportTemplateSet.Create(options).RequiresPageCount;
 
     private static async Task RenderPagesAsync(
         PdfStreamingDocumentWriter writer,
@@ -150,7 +150,7 @@ internal static class PdfReportStreamingRenderer
                 options.MaxPlanBytes,
                 knownAnchors: countingPlanner.Anchors,
                 pageOffset: pageOffset);
-            await EmitAsync(writer, elements, effectiveLayout, options, emissionPlanner, scan, expectedPageCount, guard)
+            await EmitAsync(writer, elements, options, emissionPlanner, scan, expectedPageCount, guard)
                 .ConfigureAwait(false);
             return;
         }
@@ -167,14 +167,13 @@ internal static class PdfReportStreamingRenderer
             options.MaxPlanBytes,
             knownAnchors: null,
             pageOffset: pageOffset);
-        await EmitAsync(writer, elements, effectiveLayout, options, planner, scan, expectedPageCount: null, guard)
+        await EmitAsync(writer, elements, options, planner, scan, expectedPageCount: null, guard)
             .ConfigureAwait(false);
     }
 
     private static async Task EmitAsync(
         PdfStreamingDocumentWriter writer,
         IReadOnlyList<IPdfReportElement> elements,
-        PdfReportLayoutOptions layoutOptions,
         PdfReportStreamingOptions options,
         PdfReportPlanner planner,
         PdfReportPlanScan scan,
@@ -196,7 +195,7 @@ internal static class PdfReportStreamingRenderer
 
         try
         {
-            var target = new PdfReportStreamingTarget(writer, layoutOptions, expectedPageCount, guard);
+            var target = new PdfReportStreamingTarget(writer, expectedPageCount, guard);
             await planner.PlanToAsync(elements, target, scan).ConfigureAwait(false);
 
             if (expectedPageCount is { } expected && target.EmittedPages != expected)

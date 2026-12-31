@@ -1,4 +1,25 @@
 #nullable enable
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.DisplayPageNumber.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.DocumentTitle.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.IsPageNumberSuppressed.get -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.PageCountLabel.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.PageKind.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.PageLabel.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.PageNumberStyle.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.SectionNumber.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext.SectionTitle.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlock
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlock.Options.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.BreakAfter.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.BreakBefore.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? other) -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.KeepWithNext.get -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.KeepWithPrevious.get -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.PdfReportBlockOptions(double spaceBefore = 0, double spaceAfter = 0, bool keepWithNext = false, bool keepWithPrevious = false, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy breakBefore = SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy.Auto, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy breakAfter = SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy.Auto) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.SpaceAfter.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.SpaceBefore.get -> double
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.AccentBar.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderSide
@@ -48,6 +69,15 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderStyle.Dashed = 2 ->
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderStyle.Dotted = 3 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderStyle
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderStyle.None = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderStyle
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderStyle.Solid = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy.Auto = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy.Avoid = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy.Force = 2 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBreakPolicy
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCallout
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCallout.PdfReportCallout(string! text, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle! textStyle, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle! style, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCallout.Style.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCallout.Text.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCallout.TextStyle.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent.PdfReportCellContent() -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent.PdfReportCellContent(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent! original) -> void
@@ -61,6 +91,9 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellPaintContext.ColumnSp
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellPaintContext.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellPaintContext? other) -> bool
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellPaintContext.RowIndex.get -> int
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellPaintContext.RowSpan.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportClosingBlock
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportClosingBlock.Blocks.get -> System.Collections.Generic.IReadOnlyList<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlock!>!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportClosingBlock.PdfReportClosingBlock(params SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlock![]! blocks) -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportColumnFill
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportColumnFill.Balanced = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportColumnFill
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportColumnFill.Sequential = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportColumnFill
@@ -104,6 +137,16 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCustomContent.Equals(Shar
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCustomContent.Paint.get -> System.Action<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellPaintContext!, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!>!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCustomContent.PdfReportCustomContent(System.Action<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellPaintContext!, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!>! paint, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize? size = null) -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCustomContent.Size.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.Caption.get -> string?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.CaptionAlignment.get -> SharpCorePDF.Domain.ValueObjects.PdfTextAlignment
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.CaptionSpacing.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.CaptionStyle.get -> SharpCorePDF.Infrastructure.Authoring.PdfTextStyle?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.Height.get -> double?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.Image.get -> SharpCorePDF.Infrastructure.Authoring.PdfImage!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.PdfReportFigure(SharpCorePDF.Infrastructure.Authoring.PdfImage! image, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle? style = null, double? width = null, double? height = null, string? caption = null, SharpCorePDF.Infrastructure.Authoring.PdfTextStyle? captionStyle = null, SharpCorePDF.Domain.ValueObjects.PdfTextAlignment captionAlignment = SharpCorePDF.Domain.ValueObjects.PdfTextAlignment.Center, double captionSpacing = 2, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.Style.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigure.Width.get -> double?
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigureOptions
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigureOptions.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigureOptions!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigureOptions.AltText.get -> string?
@@ -131,10 +174,20 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFill.Equals(SharpCorePDF.
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFill.IsNone.get -> bool
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFill.Opacity.get -> double
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFill.ToPaint() -> SharpCorePDF.Domain.ValueObjects.PdfPaint?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHeading
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHeading.Level.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHeading.OutlineTitle.get -> string?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHeading.PdfReportHeading(string! text, int level, SharpCorePDF.Infrastructure.Authoring.PdfTextStyle! style, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null, string? outlineTitle = null) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHeading.Style.get -> SharpCorePDF.Infrastructure.Authoring.PdfTextStyle!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHeading.Text.get -> string!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment.Center = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment.Left = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment.Right = 2 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalAlignment
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalRule
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalRule.Line.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderSide
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalRule.PdfReportHorizontalRule(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderSide? line = null, double widthFraction = 1, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportHorizontalRule.WidthFraction.get -> double
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageContent
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageContent.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageContent? other) -> bool
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageContent.Image.get -> SharpCorePDF.Infrastructure.Authoring.PdfImage!
@@ -187,22 +240,39 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInlineKind.Image = 2 -> S
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInlineKind.LineBreak = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInlineKind
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInlineKind.Text = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInlineKind
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddAnchor(string! name) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddBlock(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlock! block) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddBlockQuote(string! text, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle! style, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle? blockStyle = null, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddCallout(string! text, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle! textStyle, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStyle! style, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddCallout(string? title, string! body, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle! bodyStyle, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle? style = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddColumns(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportColumns! columns) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddFigure(SharpCorePDF.Infrastructure.Authoring.PdfImage! image, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle? style = null, double? width = null, double? height = null, string? caption = null, SharpCorePDF.Infrastructure.Authoring.PdfTextStyle? captionStyle = null, SharpCorePDF.Domain.ValueObjects.PdfTextAlignment captionAlignment = SharpCorePDF.Domain.ValueObjects.PdfTextAlignment.Center, double captionSpacing = 2, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddFigure(System.ReadOnlyMemory<byte> image, string? caption = null, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle? captionStyle = null, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportFigureOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddHeading(string! text, SharpCorePDF.Infrastructure.Authoring.PdfTextStyle! style, int level = 1, string? anchor = null, bool bookmark = true, bool includeInTableOfContents = true, bool keepWithNext = true, bool isOpen = true, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddHeading(string! text, int level, SharpCorePDF.Infrastructure.Authoring.PdfTextStyle! style, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null, string? outlineTitle = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddHorizontalRule(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddHorizontalRule(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBorderSide? line, double widthFraction = 1, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddHorizontalRule(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddList(System.Collections.Generic.IEnumerable<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListItem!>! items, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddPageBreak() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddRichBlockQuote(System.Collections.Generic.IEnumerable<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInline!>! body, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle? blockStyle = null, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddRichCallout(string? title, System.Collections.Generic.IEnumerable<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInline!>! body, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle? style = null, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddRichHeading(System.Collections.Generic.IEnumerable<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInline!>! inlines, int level = 1, string? anchor = null, bool bookmark = true, bool includeInTableOfContents = true, bool keepWithNext = true, bool isOpen = true, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddRichParagraph(System.Collections.Generic.IEnumerable<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportInline!>! inlines, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddSection(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection! section) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddSpacer(double height, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddSummaryPanel(string? title, System.Collections.Generic.IEnumerable<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSummaryField!>! fields, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle! labelStyle, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle! valueStyle, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle? style = null) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddTableOfContents(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableOfContentsOptions! options) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.AddTableOfContents(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle! style) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.RenderAsync(System.IO.Stream! destination, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout.RenderToWriterAsync(SharpCorePDF.Infrastructure.PdfStreamingDocumentWriter! writer, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.ClosingBlock.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportClosingBlock?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.ClosingBlock.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.DefaultPageTemplate.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.DefaultPageTemplate.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.EvenPageTemplate.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.EvenPageTemplate.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.FirstPageTemplate.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.FirstPageTemplate.init -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.MaxColumns.get -> int
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.MaxColumns.init -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.MaxFootnotes.get -> int
@@ -215,6 +285,18 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.MaxNestingD
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.MaxNestingDepth.init -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.MaxTocEntries.get -> int
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.MaxTocEntries.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.OddPageTemplate.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.OddPageTemplate.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.OutlineHintHandler.get -> System.Action<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint>?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.OutlineHintHandler.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.PageNumberStart.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.PageNumberStart.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.PageNumberStyle.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.PageNumberStyle.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.SuppressPageNumbers.get -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.SuppressPageNumbers.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.Title.get -> string?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayoutOptions.Title.init -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListItem
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListItem.ChildOptions.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions?
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListItem.Children.get -> System.Collections.Generic.IReadOnlyList<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListItem!>!
@@ -241,6 +323,50 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.MarkerGap.get
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.MarkerStyle.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle?
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.PdfReportListOptions(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListKind kind = SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListKind.Bullet, string? bulletGlyph = null, double indentPerLevel = 18, double markerGap = 4, bool loose = false, double looseItemSpacing = 4, double spaceAfter = 0, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphBreakPolicy breakPolicy = SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphBreakPolicy.AvoidWidowsAndOrphans, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextStyle? markerStyle = null) -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.SpaceAfter.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Deconstruct(out string! Title, out int Level, out int PageNumber, out double X, out double Y) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint other) -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Level.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Level.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.PageNumber.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.PageNumber.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.PdfReportOutlineHint() -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.PdfReportOutlineHint(string! Title, int Level, int PageNumber, double X, double Y) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Title.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Title.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.X.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.X.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Y.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Y.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.ContentHeight.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.ContentLeft.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.ContentTop.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.ContentWidth.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.DisplayPageNumber.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.DocumentTitle.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.IsPageNumberSuppressed.get -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.Margins.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportMargins
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.PageCount.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.PageCountLabel.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.PageKind.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.PageLabel.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.PageNumber.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.PageNumberStyle.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.PageSize.get -> SharpCorePDF.Domain.ValueObjects.PdfPageSize
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.SectionNumber.get -> int
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext.SectionTitle.get -> string!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind.Default = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind.Even = 3 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind.First = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind.Odd = 2 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle.Decimal = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle.LowerAlphabetic = 3 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle.LowerRoman = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle.UpperAlphabetic = 4 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle.UpperRoman = 2 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.AddLink(SharpCorePDF.Domain.ValueObjects.PdfRectangle! bounds, SharpCorePDF.Domain.ReadModels.PdfDestination! destination) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.AddLink(SharpCorePDF.Domain.ValueObjects.PdfRectangle! bounds, string! uri) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!
@@ -248,6 +374,20 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.DrawText(stri
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.Height.get -> double
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.PdfReportPageSurface() -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.Width.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.BackgroundPainter.get -> System.Action<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext!>?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.BackgroundPainter.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate? other) -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Footer.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBand?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Footer.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Header.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBand?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Header.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Margins.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportMargins?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Margins.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.PdfReportPageTemplate() -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.WatermarkPainter.get -> System.Action<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageContext!>?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.WatermarkPainter.init -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions? other) -> bool
@@ -258,12 +398,24 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.SpaceAfter.ge
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.SpaceAfter.init -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.SpaceBefore.get -> double
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.SpaceBefore.init -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.<Clone>$() -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection? other) -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.PageNumberStyle.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.PdfReportSection(string! title, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageNumberStyle? pageNumberStyle = null, int? startPageNumber = null, bool? suppressPageNumbers = null, bool startOnNewPage = true) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.StartOnNewPage.get -> bool
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.StartPageNumber.get -> int?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.SuppressPageNumbers.get -> bool?
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.Title.get -> string!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize other) -> bool
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.Height.get -> double
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.PdfReportSize() -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.PdfReportSize(double width, double height) -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.Width.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSpacer
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSpacer.Height.get -> double
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSpacer.PdfReportSpacer(double height, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> void
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode.Auto = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode.SinglePass = 2 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingMode
@@ -388,6 +540,11 @@ SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableRowKind
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableRowKind.Body = 0 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableRowKind
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableRowKind.Footer = 2 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableRowKind
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableRowKind.Header = 1 -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableRowKind
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextBlock
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextBlock.ParagraphOptions.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextBlock.PdfReportTextBlock(string! text, SharpCorePDF.Infrastructure.Authoring.PdfTextStyle! style, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportParagraphOptions? paragraphOptions = null, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? options = null) -> void
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextBlock.Style.get -> SharpCorePDF.Infrastructure.Authoring.PdfTextStyle!
+SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextBlock.Text.get -> string!
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextContent
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextContent.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextContent? other) -> bool
 SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextContent.PdfReportTextContent(string! text) -> void
@@ -481,6 +638,9 @@ abstract SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.SetS
 abstract SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.SetTransform(SharpCorePDF.Domain.ValueObjects.PdfMatrix matrix) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!
 abstract SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.Size.get -> SharpCorePDF.Domain.ValueObjects.PdfPageSize
 abstract SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface.StrokePath(SharpCorePDF.Domain.ValueObjects.PdfPath! path) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.Equals(object? obj) -> bool
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.GetHashCode() -> int
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.ToString() -> string!
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.Equals(object? obj) -> bool
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.GetHashCode() -> int
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.ToString() -> string!
@@ -514,9 +674,16 @@ override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageStyle.ToStr
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.Equals(object? obj) -> bool
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.GetHashCode() -> int
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.ToString() -> string!
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.GetHashCode() -> int
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.Equals(object? obj) -> bool
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.GetHashCode() -> int
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.ToString() -> string!
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.Equals(object? obj) -> bool
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.GetHashCode() -> int
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.ToString() -> string!
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.Equals(object? obj) -> bool
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.GetHashCode() -> int
+override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.ToString() -> string!
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.GetHashCode() -> int
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Equals(object? obj) -> bool
 override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.GetHashCode() -> int
@@ -557,6 +724,10 @@ override sealed SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCustomCon
 override sealed SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImageContent.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent? other) -> bool
 override sealed SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTextContent.Equals(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent? other) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBand.CustomSurface(double height, System.Action<SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageSurface!, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBandContext!>! draw) -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBand!
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBand.None.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBand!
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.Default.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions!
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockOptions? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.Callout.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle!
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.Default.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle!
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle.Quote.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportBlockStyle!
@@ -610,9 +781,15 @@ static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListItem.Text(stri
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.Default.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions!
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportListOptions? right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate? right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportPageTemplate? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.Default.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions!
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportRuleOptions? right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection? right) -> bool
+static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSection? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions.Default.get -> SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions!
@@ -664,6 +841,8 @@ virtual SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent.Print
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCornerRadius.ToString() -> string
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImagePlacement.Equals(object obj) -> bool
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportImagePlacement.ToString() -> string
+~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.Equals(object obj) -> bool
+~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportOutlineHint.ToString() -> string
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.Equals(object obj) -> bool
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.ToString() -> string
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness.Equals(object obj) -> bool

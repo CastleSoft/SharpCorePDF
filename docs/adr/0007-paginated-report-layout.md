@@ -78,3 +78,12 @@ style primitives from issue #60 and the shared surface from issue #61. The origi
 options without visual settings still take the unchanged text-only planning path, so `Render` output stays
 byte-identical when no new table feature is used; see ADR-0011 for the visual model, sizing algorithm,
 rowspan/atomic split policy and streaming memory evidence.
+
+## Amendment (2026-12-31, issue #64)
+
+ADR-0012 adds page templates (first, odd, even and default), per-template margins and bands, shared-surface
+background and watermark painters, report-local sections with page-number formats/restarts/suppression,
+a closing/summary block and heading, rule, spacer, text, figure and callout composition blocks with break
+and keep constraints. The existing `Header`, `Footer`, `Margins`, paragraph, table and band behavior stays
+unchanged and is byte-identical when the new features are not used; see ADR-0012 for the selection,
+numbering, painting-order and streaming contracts.

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Buffers.Binary;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -123,6 +124,32 @@ internal static class CorpusWriter
         return [[.. first], [.. second]];
     }
 
+    /// <summary>The lines of the templated composition report: three pages with templates, blocks and a closing panel.</summary>
+    private static readonly string[][] CompositionText =
+    [
+        [
+            "ACME INVOICE - Summary",
+            "Invoice INV-100",
+            "Service fee 10.00",
+            "Thank you for your business.",
+            "Page 1 of 3",
+        ],
+        [
+            "ACME running - Invoice INV-100",
+            "Details",
+            "Figure 1 - logo",
+            "Page 2 of 3",
+        ],
+        [
+            "ACME running - Notes",
+            "Notes",
+            "Delivered on time.",
+            "Totals",
+            "Total due: 12.00",
+            "Page 3 of 3",
+        ],
+    ];
+
     private static string[][] BuildReportText()
     {
         var pages = new List<string[]>();
@@ -162,6 +189,10 @@ internal static class CorpusWriter
         var flow = await FlowReportCorpus.BuildAsync().ConfigureAwait(false);
         await SaveAsync(directory, "report-flow-builder.pdf", flow.Builder).ConfigureAwait(false);
         await SaveAsync(directory, "report-flow-streaming.pdf", flow.Streaming).ConfigureAwait(false);
+        var compositionFace = PdfTypeface.FromTrueType(await File.ReadAllBytesAsync(
+            Path.Combine(AppContext.BaseDirectory, "Assets", "DejaVuSans-subset.ttf")).ConfigureAwait(false));
+        var composition = CompositionDocument(compositionFace);
+        var compositionStreaming = await CompositionStreamingDocumentAsync(compositionFace).ConfigureAwait(false);
         await SaveAsync(directory, "text-standard.pdf", standard).ConfigureAwait(false);
         await SaveAsync(directory, "text-embedded.pdf", embedded).ConfigureAwait(false);
         await SaveAsync(directory, "text-compressed.pdf", compressed).ConfigureAwait(false);
@@ -172,6 +203,8 @@ internal static class CorpusWriter
         var styledStreaming = await StyledReportStreamingDocumentAsync().ConfigureAwait(false);
         await SaveAsync(directory, "report-visual-table.pdf", StyledReportDocument()).ConfigureAwait(false);
         await SaveAsync(directory, "report-visual-table-streaming.pdf", styledStreaming).ConfigureAwait(false);
+        await SaveAsync(directory, "report-composition.pdf", composition).ConfigureAwait(false);
+        await SaveAsync(directory, "report-composition-streaming.pdf", compositionStreaming).ConfigureAwait(false);
         // The merge copies pages it did not write, so the text has to survive the copier as well as the writer.
         var merged = await services.GetRequiredService<IPdfMerger>().MergeToBytesAsync(
             MergePlan.Create()
@@ -193,7 +226,8 @@ internal static class CorpusWriter
             new { file = "report-streaming.pdf", pages = ReportText },
             new { file = "report-streaming-navigation.pdf", pages = StreamingNavigationText },
             new { file = "report-visual-table.pdf", pages = StyledReportText },
-            new { file = "report-visual-table-streaming.pdf", pages = StyledReportText },
+            new { file = "report-composition.pdf", pages = CompositionText },
+            new { file = "report-composition-streaming.pdf", pages = CompositionText },
         };
 
         manifest["fonts"] = new[]
@@ -554,6 +588,137 @@ internal static class CorpusWriter
         });
         layout.AddTable(table, options);
         return layout;
+    }
+
+    private static byte[] CompositionDocument(PdfTypeface face)
+    {
+        var layout = CompositionLayout(face);
+        return layout
+            .Render(PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId }))
+            .ToArray();
+    }
+
+    private static async Task<byte[]> CompositionStreamingDocumentAsync(PdfTypeface face)
+    {
+        var layout = CompositionLayout(face);
+        using var destination = new MemoryStream();
+        await layout.RenderAsync(
+            destination,
+            new PdfReportStreamingOptions
+            {
+                WriterOptions = new PdfStreamingWriterOptions
+                {
+                    Authoring = PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId },
+                    LeaveOpen = true,
+                },
+            },
+            CancellationToken.None).ConfigureAwait(false);
+        return destination.ToArray();
+    }
+
+    private static PdfReportLayout CompositionLayout(PdfTypeface face)
+    {
+        var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
+        var headerStyle = new PdfTextStyle(helvetica, 9, leading: 13);
+        var headingStyle = new PdfTextStyle(helvetica, 14, leading: 18);
+        var sectionStyle = new PdfTextStyle(helvetica, 11, leading: 14);
+        var bodyStyle = new PdfTextStyle(face, 9, leading: 12);
+        var panel = new PdfReportStyle(
+            PdfReportFill.Solid(PdfColor.FromRgb(0xEE, 0xF3, 0xF8)),
+            PdfReportBorder.Uniform(0.75, PdfColor.FromRgb(0x1F, 0x3A, 0x5F)),
+            PdfReportThickness.Uniform(5));
+        var template = new PdfReportPageTemplate
+        {
+            BackgroundPainter = (surface, context) => surface.DrawRectangle(
+                new PdfRectangle(0, 0, context.PageSize.WidthPoints, context.PageSize.HeightPoints),
+                new PdfPaint(PdfColor.FromRgb(0xF7, 0xF9, 0xFC)),
+                stroke: null),
+            WatermarkPainter = (surface, context) => surface.DrawEllipse(
+                new PdfRectangle(
+                    context.ContentLeft + context.ContentWidth - 70,
+                    context.ContentTop + 10,
+                    context.ContentLeft + context.ContentWidth - 10,
+                    context.ContentTop + 40),
+                new PdfPaint(PdfColor.FromRgb(0xDD, 0xE8, 0xF5), 0.5),
+                stroke: null),
+        };
+        var layout = new PdfReportLayout(new PdfReportLayoutOptions
+        {
+            PageSize = PdfPageSize.FromPoints(400, 300),
+            Margins = PdfReportMargins.Uniform(20),
+            Title = "Invoice INV-100",
+            Footer = PdfReportBand.Text("Page {page} of {pages}", headerStyle, PdfReportBandAlignment.Right),
+            DefaultPageTemplate = template,
+            FirstPageTemplate = new PdfReportPageTemplate
+            {
+                Header = PdfReportBand.Text("ACME INVOICE - {section}", headerStyle, PdfReportBandAlignment.Center),
+            },
+            OddPageTemplate = new PdfReportPageTemplate
+            {
+                Header = PdfReportBand.Text("ACME running - {section}", headerStyle),
+            },
+            EvenPageTemplate = new PdfReportPageTemplate
+            {
+                Header = PdfReportBand.Text("ACME running - {title}", headerStyle),
+            },
+            ClosingBlock = new PdfReportClosingBlock(
+                new PdfReportHeading("Totals", 2, sectionStyle, new PdfReportBlockOptions(spaceBefore: 6, keepWithNext: true)),
+                new PdfReportCallout("Total due: 12.00", new PdfReportTextStyle(bodyStyle), panel)),
+        });
+
+        layout
+            .AddSection(new PdfReportSection("Summary"))
+            .AddHeading("Invoice INV-100", 1, headingStyle, new PdfReportBlockOptions(spaceAfter: 4))
+            .AddBlock(new PdfReportTextBlock("Service fee 10.00", bodyStyle))
+            .AddCallout("Thank you for your business.", new PdfReportTextStyle(bodyStyle), panel)
+            .AddPageBreak()
+            .AddSection(new PdfReportSection("Details"))
+            .AddHeading("Details", 2, sectionStyle, new PdfReportBlockOptions(spaceAfter: 4))
+            .AddFigure(
+                PdfImage.Open(BuildLogoBmp()),
+                new PdfReportImageStyle(PdfReportImageFit.Contain, PdfReportHorizontalAlignment.Left),
+                width: 40,
+                caption: "Figure 1 - logo",
+                captionStyle: bodyStyle)
+            .AddPageBreak()
+            .AddSection(new PdfReportSection("Notes"))
+            .AddHeading("Notes", 2, sectionStyle, new PdfReportBlockOptions(spaceAfter: 4))
+            .AddBlock(new PdfReportTextBlock("Delivered on time.", bodyStyle));
+        return layout;
+    }
+
+    private static byte[] BuildLogoBmp()
+    {
+        const int width = 8;
+        const int height = 4;
+        const int header = 54;
+        var stride = ((width * 3) + 3) & ~3;
+        var bytes = new byte[header + (stride * height)];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(2), bytes.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(10), header);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(14), 40);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(18), width);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(22), height);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(26), 1);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(28), 24);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(34), stride * height);
+
+        for (var y = 0; y < height; y++)
+        {
+            var row = header + (y * stride);
+
+            for (var x = 0; x < width; x++)
+            {
+                var offset = row + (x * 3);
+                bytes[offset] = (byte)(40 + (x * 20));
+                bytes[offset + 1] = (byte)(80 + (y * 30));
+                bytes[offset + 2] = (byte)(180);
+            }
+        }
+
+        return bytes;
     }
 
     /// <summary>Writes one document per algorithm and permission set, plus one that only has an owner password.</summary>

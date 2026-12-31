@@ -869,6 +869,9 @@ internal sealed partial class PdfReportPlanner
         await BreakPageAsync().ConfigureAwait(false);
         columnTop = ContentTop;
         columnPageMaxBottom = ContentTop;
+        outerColumnLeft = ContentLeft;
+        outerColumnWidth = ContentWidth;
+        columnWidth = (ContentWidth - (columnGap * (columnCount - 1))) / columnCount;
         currentColumnIndex = 0;
 
         if (balancedTargets is not null)

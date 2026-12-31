@@ -75,7 +75,7 @@ Add an additive visual table model in `SharpCorePDF.Infrastructure.Authoring.Rep
 - The profile stays narrow: no nested tables, no HTML/CSS, no tagged-PDF structure (alt text is retained),
   no images outside table cells and no arbitrary floats. Invalid geometry and impossible widths fail with
   explicit diagnostics rather than clipping.
-- The 100-page styled table measurement (`docs/measurements.md` §17) allocates 45,953 KB transiently in the
+- The 100-page styled table measurement (`docs/measurements.md` §19) allocates 45,953 KB transiently in the
   handler (~450 KB per page of row layouts/paint operations) and leaves 2.52 MB live after GC; the 200-page
   control allocates 91,168 KB and leaves 4.73 MB live. The test asserts a 64 MiB handler-allocation ceiling
   for the 100-page shape and the harness records live retained memory; allocation scales with processed rows

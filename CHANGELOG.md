@@ -48,6 +48,25 @@ What changed, from the point of view of someone who has to decide whether to ins
   model/rendering/streaming/golden regression tests, a 100/200-page measurement scenario (`--report-tables`,
   `docs/measurements.md` §19), ADR-0011, the rewritten manual Chapter 28 and validation corpus
   `report-visual-table.pdf`/`report-visual-table-streaming.pdf` with PDFium/MuPDF visual checks.
+- **Report page templates, sections, closing blocks and composition blocks.** `PdfReportLayout` gains
+  additive page composition that renders identically through `PdfDocumentBuilder` and the bounded-memory
+  streaming writer: `PdfReportPageTemplate` with per-template margins, header/footer bands and
+  shared-surface background/watermark painters; first, odd, even and default template selection by
+  report-local physical page number with `PdfReportBand.None` suppression and a `{section}`/`{title}`
+  placeholder extension to `PdfReportBand.Text`; `PdfReportSection` with `PdfReportPageNumberStyle`
+  (`Decimal`, `LowerRoman`, `UpperRoman`, `LowerAlphabetic`, `UpperAlphabetic`), page start, restart and
+  suppression; `PdfReportClosingBlock` that flows after the final content (including empty and
+  page-boundary reports); and `PdfReportHeading`, `PdfReportHorizontalRule`, `PdfReportSpacer`,
+  `PdfReportTextBlock`, `PdfReportFigure` and `PdfReportCallout` composition blocks with before/after
+  spacing, keep-with-next/previous, `Auto`/`Avoid`/`Force` breaks, figure fit/aspect/caption/clipping,
+  callout background/border/padding/corner radius and an `OutlineHintHandler` hook for the later
+  links/TOC/outlines work. `PdfReportLayoutOptions` adds `Title`, numbering defaults, the four templates,
+  `ClosingBlock` and `OutlineHintHandler`; `PdfReportBandContext` and the new `PdfReportPageContext` expose
+  display labels, template kind, section and title while keeping 1.13.0 band semantics and byte-identical
+  output when the features are unused. The 1,000-page templated statement streams at 1,267 KB handler
+  allocation with Flate (`docs/measurements.md` section 20, ADR-0012); the validation corpus adds
+  byte-identical `report-composition.pdf`/`report-composition-streaming.pdf` read by qpdf, pypdf,
+  pdfminer.six, MuPDF, fontTools/OTS and PDFium/MuPDF render comparison.
 - **Bounded-memory streaming report rendering with deterministic page numbers.** `PdfReportLayout` gains
   `RenderAsync(Stream, PdfReportStreamingOptions?, CancellationToken)` and
   `RenderToWriterAsync(PdfStreamingDocumentWriter, PdfReportStreamingOptions?, CancellationToken)`, both

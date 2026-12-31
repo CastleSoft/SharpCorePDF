@@ -143,6 +143,11 @@ internal static class PdfReportFlowAnalysis
                         ScanTableOfContents(toc.Options);
                         break;
 
+                    case PdfReportBlockElement:
+                    case PdfReportSectionElement:
+                    case PdfReportPageBreakElement:
+                        break;
+
                     default:
                         throw new InvalidOperationException(
                             $"The report element type '{element.GetType().Name}' is not one the flow analyzer knows.");

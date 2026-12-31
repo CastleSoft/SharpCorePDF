@@ -639,6 +639,7 @@ internal sealed partial class PdfReportPlanner
             PdfReportRuleElement rule => rule.Options.SpaceBefore + rule.Options.SpaceAfter + Math.Max(0.5d, rule.Options.Line.Width),
             PdfReportColumnsElement columns => columns.Columns.Elements.Count > 0 ? MinimumFirstChunkHeight(columns.Columns.Elements[0]) : 0d,
             PdfReportTableOfContentsElement toc => LineHeight(toc.Options.Style.ResolveTextStyle()),
+            PdfReportBlockElement block => MeasureBlockHeight(block.Block),
             _ => 0d,
         };
     }

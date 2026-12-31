@@ -1149,6 +1149,36 @@ The 100-page regression test asserts a 64 MiB handler-allocation ceiling and det
 output; the counting pass allocates no paint operations, never invokes custom cell painters, and rejects
 `MaxPages`/`MaxWork` before touching the destination.
 
+## 20. Page templates and composition blocks (2026-12-31)
+
+[`adr/0012-report-page-templates-and-composition-blocks.md`](adr/0012-report-page-templates-and-composition-blocks.md)
+adds first/odd/even/default page templates, background and watermark painters, report-local sections with
+page-number formats/restarts/suppression, a closing block and heading/rule/spacer/text/figure/callout
+blocks on both report backends, without changing 1.13.0 output when unused.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-composition
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), with one
+warm-up and the median of three measured rounds. The statement is the 42-lines-per-page shape of sections 14
+and 16 rendered with `FirstPageTemplate`, `OddPageTemplate` and `EvenPageTemplate` (distinct running
+headers), a `Page {page} of {pages}` footer, a closing callout block, `ContentCompression.Flate`, fixed
+`CreationDate` (`2026-01-01T00:00:00Z`) and fixed `DocumentId` (`00112233445566778899AABBCCDDEEFF`). The
+embedded face and statement text are prepared before the measured window and the destination is a counting
+stream, so caller buffering is excluded.
+
+| Workload (two-pass streaming, Flate) | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 pages + closing page, 42,000 lines, templates + `{page}`/`{pages}` | **1,267 KB** | 196.74 ms | 753,981 B | 3.27 MB |
+
+The row is below the 2 MB handler-allocation target with the same bounded behaviour as section 16: the extra
+memory over the plain statement is per-page template metadata and labels, not retained page operations. The
+deterministic stream with fixed identity has SHA-256
+`E7D19EC6FEE7205AAF4951BCB5D7AA9D9E1DF4286364D8609C553AC9275EDB0D`; repeated renders are byte-identical.
+`PdfReportCompositionTests.Thousand_page_templated_statement_streams_with_bounded_allocation` reproduces the
+bounded allocation and reads the first, second, third, 1,000th and closing pages back.
+
 ### Independent checks
 
 * **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
@@ -1171,3 +1201,17 @@ output; the counting pass allocates no paint operations, never invokes custom ce
 * **fontTools/OTS** (`docs/tools/validate-fonts.py`): the visual-table corpus documents use standard
   Helvetica and embed no font program, so they report no font failures; the embedded-font report tests
   continue to reuse the DejaVu subset font.
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the validation corpus
+  `report-composition.pdf` and `report-composition-streaming.pdf` (3 pages, 17 objects, 7 streams decoded,
+  0 failed each). The two files are byte-identical (9,950 bytes, SHA-256
+  `3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`) with fixed identity, proving
+  builder/streaming parity for the template/painter/block/closing sample.
+* **pypdf 7.4.2 (`strict=True`)**, **pdfminer.six 20260107** and **MuPDF 1.28.2** open both files and read
+  15 expected lines across the three pages (the first-page header, even/odd running headers, heading,
+  figure caption, callout and closing totals block plus `Page n of 3` footers).
+* **fontTools 4.69.1 and OTS 9.2.0** (`docs/tools/validate-fonts.py`): the embedded `/ZUJKBL+DejaVuSans`
+  TrueType program (4,716 bytes) reads cleanly in both files; OTS accepts it.
+* **PDFium via pypdfium2 5.16.0 and MuPDF 1.28.2** (`docs/tools/render-compare.py`): both engines paint
+  every page with 0 solid differing pixels on pages 1–3 (darkness differences 7.8%, 9.7% and 8.4%, inside
+  the documented anti-aliasing/transparency tolerance), covering the background fill, watermark ellipse,
+  figure image, callout panel and text.

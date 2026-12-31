@@ -1,14 +1,14 @@
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
-/// <summary>Receives report pages and placed text lines as a deterministic planner produces them.</summary>
+/// <summary>Receives report pages and placed content as a deterministic planner produces them.</summary>
 internal interface IPdfReportPageTarget
 {
-    /// <summary>Gets a value indicating whether the target needs the placed line objects.</summary>
+    /// <summary>Gets a value indicating whether the target needs placed line and operation objects.</summary>
     bool RequiresLineContent { get; }
 
-    /// <summary>Starts a page with its one-based page number.</summary>
-    /// <param name="pageNumber">The one-based page number.</param>
-    void BeginPage(int pageNumber);
+    /// <summary>Starts a page with its metadata and resolved template.</summary>
+    /// <param name="page">The page metadata.</param>
+    void BeginPage(PdfReportPageInfo page);
 
     /// <summary>Receives one placed text line of the active page.</summary>
     /// <param name="operation">The placed text line.</param>
@@ -21,6 +21,10 @@ internal interface IPdfReportPageTarget
     /// <summary>Receives one visual drawing operation of the active page.</summary>
     /// <param name="operation">The visual operation.</param>
     void AddVisual(IPdfReportVisualOperation operation);
+
+    /// <summary>Receives one composition drawing operation of the active page.</summary>
+    /// <param name="operation">The drawing operation.</param>
+    void AddDrawing(PdfReportPageOperation operation);
 
     /// <summary>Finishes the active page.</summary>
     ValueTask EndPageAsync();
@@ -45,7 +49,7 @@ internal interface IPdfReportDirectTextTarget : IPdfReportPageTarget
     void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline);
 }
 
-/// <summary>Collects planned pages and their placed lines in memory for the builder render path.</summary>
+/// <summary>Collects planned pages and their placed content in memory for the builder render path.</summary>
 internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfReportNavigationTarget
 {
     private readonly List<PdfReportPlannedPage> pages = [];
@@ -60,10 +64,10 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
 
     public bool RequiresLineContent => true;
 
-    public void BeginPage(int pageNumber)
+    public void BeginPage(PdfReportPageInfo page)
     {
-        _ = pageNumber;
-        current = new PdfReportPlannedPage();
+        ArgumentNullException.ThrowIfNull(page);
+        current = new PdfReportPlannedPage { Info = page };
         pages.Add(current);
     }
 
@@ -97,6 +101,16 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
         current.AddOperation(operation);
     }
 
+    public void AddDrawing(PdfReportPageOperation operation)
+    {
+        if (current is null)
+        {
+            throw new InvalidOperationException("No page is active.");
+        }
+
+        current.AddDrawing(operation);
+    }
+
     public void AddOutline(PdfReportOutlineEntry entry) => outline.Add(entry);
 
     public ValueTask EndPageAsync()
@@ -113,9 +127,9 @@ internal sealed class PdfReportCountingTarget : IPdfReportDirectTextTarget
 
     public bool RequiresLineContent => false;
 
-    public void BeginPage(int pageNumber)
+    public void BeginPage(PdfReportPageInfo page)
     {
-        _ = pageNumber;
+        _ = page;
         PageCount++;
     }
 
@@ -124,6 +138,8 @@ internal sealed class PdfReportCountingTarget : IPdfReportDirectTextTarget
     public void AddOperation(IPdfReportPageOperation operation) => _ = operation;
 
     public void AddVisual(IPdfReportVisualOperation operation) => _ = operation;
+
+    public void AddDrawing(PdfReportPageOperation operation) => _ = operation;
 
     public void AddSpanLine(PdfTextStyle style, ReadOnlySpan<char> text, double x, double baseline)
     {
