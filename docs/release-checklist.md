@@ -11,15 +11,16 @@ Story and epic numbers below come from the project's internal plan, which is not
 one of them is described where it is cited — "the story that narrows the shipped leg", "the changelog and
 symbols story" — so the gate reads without it, and nothing here depends on a document a reader cannot open.
 
-## Where the repository stands, 2026-12-25
+## Where the repository stands, 2026-12-31
 
 The table below is the `1.0.0` baseline, kept as it was written. **`1.12.0` is the newest version on
-nuget.org, pushed on 2026-12-25** (run `51839493224`, tag `v1.12.0` on `9cf7576`); `1.11.0` was pushed on
-2026-12-15 (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
+nuget.org, pushed on 2026-12-25** (run `51839493224`, tag `v1.12.0` on `9cf7576`); **`1.13.0` is cut in the
+tree on 2026-12-31 and not yet published** — the tag and the publish are the owner's step. `1.11.0` was
+pushed on 2026-12-15 (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
 or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
 below record how each version reached the feed rather than what the tree holds now; the
-[`G1–G9 at 1.12.0`](#g1g9-at-1120-cut-and-published-2026-12-25) section is the current one.
+[`G1–G9 at 1.13.0`](#g1g9-at-1130-cut-2026-12-31) section is the current one.
 
 | Fact | State |
 | --- | --- |
@@ -723,6 +724,47 @@ What is deliberately not in this version, and is tracked rather than implied:
   `specs/006-jpx-decode/tasks.md` T014–T016. A codestream that needs them is refused with
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
+
+## G1–G9 at `1.13.0` (cut, 2026-12-31)
+
+This version adds four additive features: optional Flate content-stream compression for authored pages
+(issue #57), a forward-only bounded-memory streaming writer for fixed-position pages (issue #55), an
+optional paginated report flow layout for paragraphs and simple tables (issue #58, ADR-0007) and an
+opt-in seek-based lazy read path over positioned reads and a bounded page cache (issue #56, ADR-0008).
+The public additions move from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` in this commit —
+Application 1 member, Domain 4 and Infrastructure 174 — so every `PublicAPI.Unshipped.txt` is back to
+`#nullable enable`. `PackageValidationBaselineVersion` moves to `1.12.0`, the package the feed now
+serves. The manual is the `1.13.0` edition: `docs/SharpCorePDF-Manual-1.13.0.pdf`, 29 chapters, 136 pages,
+255 bookmarks, built by `tools/SharpCorePDF.Manual` (`check: ok`); the `1.12.0` edition was removed from the
+tree as earlier editions were and stays in the repository history at the commit that shipped it.
+
+| Gate | State at `1.13.0` (in the working tree) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.13.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes** | the 179 additive entries of issues #55–#58 moved from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` in this commit (Application 1, Domain 4, Infrastructure 174), so every `PublicAPI.Unshipped.txt` is back to `#nullable enable`; `RS0016`/`RS0017` are build errors and the Release build is 0 warnings, 0 errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | every layer carries `lib/net10.0` and `lib/net11.0`; `dotnet build .\SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` is clean on both |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.13.0] - 2026-12-31`, written in the same commit as the bump, and `PackageReleaseNotes` in `src/Directory.Build.props` carries the summary onto all five package pages |
+| G4 — symbols and reproducible binaries | **Yes** | five `.nupkg`, four `.snupkg`; `docs/tools/verify-reproducible.ps1` packs the commit twice and compares every entry; code signing is still not done |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.13.0` needs no new subject |
+| G6 — a dry run on the commit to be tagged | **Not run** | the owner's step; the tag push and the Sonar-gate job are the release path |
+| G7 — the tag equals `<Version>` | **In the tree — no tag yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.13.0` / `1.13.0.0`; the annotated tag is the owner's step |
+| G8 — the packages reach the feed | **Not yet** | `publish.yml` runs on the tag push; the feed still reads `1.12.0` |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,807 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; `docs/measurements.md` §14 and §15 record the new measurements and local validators; veraPDF 1.30.4 passed all archival example outputs, source conversions, compressed PDF/A profiles and signed archive; fontTools 4.69.1 and OTS 9.2.0 passed the example output and corpus fonts; the manual is rebuilt as the `1.13.0` edition — 29 chapters, 136 pages, 255 bookmarks — and its own verifier reports `check: ok` |
+
+**Cut 2026-12-31, not yet published.** Chapter 12 covers content-stream compression and the forward-only
+streaming writer, Chapter 28 the report layout profile, Chapters 8, 10 and 11 the seek-based lazy read
+path, and the preface records `1.13.0` and what it adds.
+
+What is deliberately not in this version, and is tracked rather than implied:
+
+- **Report layout does not target the streaming writer.** `PdfReportLayout` emits through
+  `PdfDocumentBuilder`, so its output is still held in memory before `ToArray` or `SaveAsync` returns;
+  very large fixed-position reports should draw through `PdfStreamingPage`.
+- **Seek-based reads are opt-in and refuse encrypted documents.** The `byte[]` path remains the default
+  and fallback; recovery-damaged tables fall back only when they fit `MaxSourceBytes`, and documents
+  above the parser's `int` offset range are refused on the seek path.
+- **The PDF/A preflight limits recorded at `1.12.0` and the image-reader limits recorded at `1.11.0`**
+  are unchanged.
 
 ## G1–G9 at `1.12.0` (cut and published, 2026-12-25)
 

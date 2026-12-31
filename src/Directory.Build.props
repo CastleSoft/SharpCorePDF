@@ -51,11 +51,11 @@
       a change to it a build error. This is the other half: pack compares the package it just produced with
       the one nuget.org served - the assemblies, their target frameworks, the dependency groups and the
       contents - so a break that is not a line in the API text (a leg that silently disappears, a dependency
-      that moves, an assembly that leaves a package) fails the pack instead of reaching a feed. 1.11.0 is the
+      that moves, an assembly that leaves a package) fails the pack instead of reaching a feed. 1.12.0 is the
       baseline because it is what the feed holds; raise it in the change that publishes.
     -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>1.11.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>1.12.0</PackageValidationBaselineVersion>
 
     <!--
       Trimming and Native AOT.
@@ -70,9 +70,9 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
 
-    <Version>1.12.0</Version>
-    <AssemblyVersion>1.12.0.0</AssemblyVersion>
-    <FileVersion>1.12.0.0</FileVersion>
+    <Version>1.13.0</Version>
+    <AssemblyVersion>1.13.0.0</AssemblyVersion>
+    <FileVersion>1.13.0.0</FileVersion>
     <Authors>MPCoreDeveloper</Authors>
     <Company>SharpCorePDF</Company>
     <Product>SharpCorePDF</Product>
@@ -88,7 +88,7 @@
       consumer reads before downloading. It stays a pointer rather than a copy: the changelog is the
       detail, and two copies of the same notes drift the moment one of them is edited.
     -->
-    <PackageReleaseNotes>1.12.0 - The PDF/A preflight agrees with the reference validator on its whole corpus. Measured with veraPDF 1.30.4 over the pinned corpus (2,074 files, five profiles) on 2026-12-25: false successes 148 -> 0 and over-refusals 32 -> 15, with no fault, crash or timeout. The analysis now reads the clauses it never tested - the embedding requirement as the text-showing operators state it, named resources, the output intent's profile and the /N of an ICCBased stream, part 4's copy of the intent's or blending profile, rendering intents, overprint mode 1, device colour in Type 3 glyph procedures, the /CharSet and /CIDSet of a subset, glyph names through the Adobe Glyph List (PdfGlyphList, BSD-3-Clause, notice in NOTICE), the JPEG 2000 header boxes, ToUnicode values of zero or a byte order mark, the syntax inside content streams, the clauses of part 4 itself (PresSteps, HTO, the keys of an additional-actions dictionary, LZWDecode, an embedded file's own conformance) - and refuses fewer conforming files: the whitelist each part states takes the place of a blacklist, part 1's own implementation limits apply, and a zero-size annotation rectangle, a Link and a Popup need no appearance. A new PdfSignatureProblemKind.TimestampTrustUnsupported tells a caller who asks for a timestamp to be checked that it was not, and the two options that had no effect - PdfTrustOptions.CheckTimestampTrust and PdfLayoutOptions.IncludeImages - now default to false, which is the state the engine is in. Pack now validates against the package nuget.org last served, the whole solution builds with warnings as errors, and the independent validators move to their current releases. One enum member, PdfSignatureProblemKind.TimestampTrustUnsupported, moves from unshipped to shipped; nothing else on the surface changes shape. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>1.13.0 - Adds content-stream compression, a forward-only streaming writer, an optional paginated report flow layout and an opt-in seek-based lazy read path. PdfAuthoringOptions.ContentCompression selects None (the default, byte-identical output) or Flate for drawn page content, with XMP and imported pages unchanged and every PDF/A profile supported. PdfStreamingDocumentWriter and PdfStreamingPage write completed fixed-position pages once with bounded buffers, async backpressure, cancellation and explicit limits. PdfReportLayout in SharpCorePDF.Infrastructure.Authoring.Reports flows paragraphs and simple fixed-column tables across pages through PdfDocumentBuilder, with repeating table headers, header/footer bands and {page}/{pages} numbering. PdfEngineOptions.UseSeekBasedRead reads seekable sources through positioned reads behind a bounded page cache with byte-budget, deadline and cancellation limits; encrypted documents are refused on that path, the byte[] path remains the default and fallback, and merge/edit/text outputs match the full-read path. Verified with veraPDF 1.30.4, fontTools 4.69.1 and OTS 9.2.0 over the new outputs. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <!--

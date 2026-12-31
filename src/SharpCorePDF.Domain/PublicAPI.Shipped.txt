@@ -2769,3 +2769,7 @@ SharpCorePDF.Domain.ValueObjects.PdfWarningKind.PdfAFeatureRepaired = 68 -> Shar
 SharpCorePDF.Domain.ValueObjects.PdfWarningKind.FormPaintLimitExceeded = 69 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
 SharpCorePDF.Domain.ValueObjects.PdfWarningKind.ImageFilterVariantUnsupported = 70 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
 SharpCorePDF.Domain.ValueObjects.PdfSignatureProblemKind.TimestampTrustUnsupported = 14 -> SharpCorePDF.Domain.ValueObjects.PdfSignatureProblemKind
+SharpCorePDF.Domain.Exceptions.PdfReadLimitException
+SharpCorePDF.Domain.Exceptions.PdfReadLimitException.Detail.get -> string!
+SharpCorePDF.Domain.Exceptions.PdfReadLimitException.PdfReadLimitException(string! sourceName, string! detail) -> void
+SharpCorePDF.Domain.Exceptions.PdfReadLimitException.SourceName.get -> string!

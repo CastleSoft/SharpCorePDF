@@ -64,7 +64,7 @@ illustrative cloud-cost model are on [`docs/cloud-savings.md`](docs/cloud-saving
 The product boundary is recorded in [ADR-001](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0001-pdf-platform-boundary.md).
 The capability target is PDFsharp 6.5 for creation and processing and PdfPig 0.1.x for reading and layout
 analysis; rendering, conversion, OCR, conformance validation, services and CLIs stay outside the product.
-`1.12.0` ships that target for creation, editing and reading — authoring, page editing, over/under layers
+`1.13.0` ships that target for creation, editing and reading — authoring, page editing, over/under layers
 and stationery, reading with layout analysis, signatures and PDF/A — with the exceptions [`docs/parity.md`](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/parity.md)
 still records; that file names the release of every row and the test and external command behind it.
 Current capability is described below, not the target.
@@ -131,6 +131,12 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   file, unselected pages that something still points at are folded onto a page that exists, and
   anything the merge had to change is reported in `MergeResult.Warnings` as a `PdfWarning` whose
   `Kind` names the condition — the part a caller may match on, while its message is only text.
+* **Large documents can opt into seek-based lazy reads.** `PdfEngineOptions.UseSeekBasedRead` resolves a
+  seekable source through positioned reads behind a bounded page cache instead of materialising it into
+  one `byte[]`, with `SeekCacheBytes`, `MaxSeekReadBytes` and `SeekReadTimeout` limits. The default stays
+  the `byte[]` path; encrypted documents are refused on the seek path, recovery-damaged tables fall back
+  when they fit `MaxSourceBytes`, and inspection, selected-page text/glyph extraction, merge and edit
+  outputs match the full-read path. Chapter 8 states the limits.
 * **The fonts a document depends on can be read without opening them.** `IPdfFontInspector.ReadFontsAsync`
   answers which fonts a file uses and whether each program travels with it — one entry per font with its
   kind, where the program lives (`/FontFile`, `/FontFile2`, `/FontFile3`), the encoding the document
@@ -340,11 +346,12 @@ walks through each one.
 
 The [manual](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/README.md) is the long-form
 guide to the API: twenty-nine chapters, from the first merge to encryption, inspection, dependency
-injection, the architecture, authoring a page, a cookbook of complete recipes, editing an existing document
-(including over/under layers and the stationery plan), extraction, layout analysis, the object graph, digital
-signatures, archival output, the fonts a document uses, paginated report layout, and how the manual itself is built. Read it as
-[a PDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/SharpCorePDF-Manual-1.12.0.pdf)
-(the 1.12.0 edition) or chapter by chapter as Markdown, starting with
+injection, the architecture, authoring a page with content-stream compression and the forward-only streaming
+writer, a cookbook of complete recipes, editing an existing document (including over/under layers and the
+stationery plan), extraction, layout analysis, the object graph, digital signatures, archival output, the
+fonts a document uses, the seek-based lazy read path, paginated report layout, and how the manual itself is built. Read it as
+[a PDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/SharpCorePDF-Manual-1.13.0.pdf)
+(the 1.13.0 edition) or chapter by chapter as Markdown, starting with
 [Installation and First Merge](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/manual/src/03-installation.md).
 The [documentation index](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/README.md)
 links every chapter and the supporting measurement, release and governance documents. The

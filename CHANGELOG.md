@@ -4,6 +4,8 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-31
+
 ### Added
 
 - **Compress authored page content streams.** `PdfAuthoringOptions.ContentCompression` selects

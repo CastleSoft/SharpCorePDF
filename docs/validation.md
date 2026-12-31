@@ -95,6 +95,10 @@ python docs/tools/validate-signatures.py --manifest $env:TEMP\corpus\manifest.js
 python docs/tools/validate-fonts.py $env:TEMP\SharpCorePDF.Examples\output
 python docs/tools/render-compare.py --exclude protected.pdf $env:TEMP\SharpCorePDF.Examples\output
 
+# PDF/A conformance with veraPDF 1.30.4 and a Java 17 runtime (see compliance.yml)
+python docs/tools/validate-pdfa.py --require-version 1.30.4 --profile 2b `
+  $env:TEMP\SharpCorePDF.Examples\output\archive-2b.pdf
+
 npm install --prefix $env:TEMP\pdfjs pdfjs-dist@6.4.299
 node docs/tools/validate-encryption-pdfjs.mjs $env:TEMP\corpus $env:TEMP\pdfjs\node_modules\pdfjs-dist\legacy\build\pdf.mjs
 
@@ -119,6 +123,12 @@ dotnet run --project .\tools\SharpCorePDF.Validation -c Release -- probe <file.p
 python docs/tools/corpus-robustness.py --synthesize $env:TEMP\hostile
 python docs/tools/corpus-robustness.py --probe .\tools\SharpCorePDF.Validation\bin\Release\net11.0\SharpCorePDF.Validation.dll <dir>
 ```
+
+On 2026-12-31 the example archival documents (`archive-1b.pdf` through `archive-4.pdf`), their
+`archive-source-*` conversions of `SafeWebCore.pdf`, the six compressed-content PDF/A conversions of the
+authored page and the signed archival examples all passed veraPDF 1.30.4 for the profiles they declare;
+fontTools 4.69.1 and OTS 9.2.0 also read every embedded program in the example output and validation
+corpus cleanly. `docs/measurements.md` records the exact rule counts and checked documents.
 
 `docker-compose.validation.yml` exists because the JPEG 2000 reading is the one check whose tool a Windows
 workstation does not usually have: the container installs `opj_decompress` and `jbig2dec`, mounts the tree

@@ -126,8 +126,9 @@ There is no HTML or CSS import, no inline runs of mixed style inside one paragra
 columns, no text wrapped around images, no footnotes, no images inside the flowing content, no table
 borders or spans, and no shaped or bidirectional text. Paragraphs and tables are a flow of text; use
 `PdfDocumentBuilder` for fixed-position drawings and images, or a reporting library when a general layout
-engine is required. The layout emits pages through `PdfDocumentBuilder`; integration with the streaming
-writer is left to the streaming-writer work and is not part of this profile.
+engine is required. The layout emits pages through `PdfDocumentBuilder` and does not target the
+forward-only `PdfStreamingDocumentWriter` (Chapter 12), so the whole report is still held in memory by
+the builder before `ToArray` or `SaveAsync` returns.
 
 The regression suite is `PdfReportLayoutTests` in `tests/SharpCorePDF.Tests`; `docs/measurements.md`
 records the 1,000-page statement benchmark, and the validation corpus includes a three-page table report

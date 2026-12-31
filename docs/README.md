@@ -18,21 +18,22 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.12.0.pdf)** — 136 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.13.0.pdf)** — 136 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
-  file-name order is the chapter order. This edition describes `1.12.0`. Chapters 16 to 19 were written
+  file-name order is the chapter order. This edition describes `1.13.0`. Chapters 16 to 19 were written
   while `1.1.0` was the package on the feed, and their heads used to say which part of their surface it
   already carried — the annotation writer and the form model shipped there, while the form writer, the
   text layouter and the JPEG, BMP and GIF readers are what `1.2.0` added. They now describe the surface as
-  it stands. Earlier editions (`1.11.0` back to `1.0.0`) were removed from the tree to keep it small — they
+  it stands. Earlier editions (`1.12.0` back to `1.0.0`) were removed from the tree to keep it small — they
   were about 48 MB of binaries that change nothing — and remain in the repository history at the commit that
   shipped each one. Only the current edition ships in `docs/`, and the chapter numbers are kept so a
   cross-reference survives across editions. The PDF and the Markdown are in step: this edition includes the
-  diagnostics report in Chapter 8 — where `JPXDecode` and `JBIG2Decode` decode to pixels — the stationery
-  section in Chapter 14, the PDF/A preflight followed to the end of the reference validator's corpus in
-  Chapter 24, Chapter 26 (fonts), Chapter 27 (the image decoders and the bounds for untrusted input) and
-  Chapter 28 (the paginated report flow layout), and it is rebuilt before a release with
+  diagnostics report and the seek-based lazy read path in Chapter 8 — where `JPXDecode` and `JBIG2Decode`
+  decode to pixels — the stationery section in Chapter 14, the PDF/A preflight followed to the end of the
+  reference validator's corpus in Chapter 24, Chapter 26 (fonts), Chapter 27 (the image decoders and the
+  bounds for untrusted input), content-stream compression and the forward-only streaming writer in
+  Chapter 12, and Chapter 28 (the paginated report flow layout); it is rebuilt before a release with
   (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 
 | Chapter | What it covers |
@@ -45,11 +46,11 @@ bill, with the tariff left as a value to replace.
 | [5. Page Selection](manual/src/05-page-selection.md) | The one-based selection notation, building selections in code, and preflighting a range. |
 | [6. Output Options](manual/src/06-output-options.md) | Target version, primary source, metadata policies and overrides, outlines, page labels and reproducible output. |
 | [7. Encryption and Permissions](manual/src/07-encryption-permissions.md) | Algorithms, passwords, permission bits, encrypted sources, and what encryption does to reproducibility. |
-| [8. Inspection](manual/src/08-inspection.md) | The document model, what inspection reports, the content reader (images, text, annotations, form, bookmarks, attachments, XMP and the inline budget), encrypted and damaged documents, preflight and the one-call diagnostics report. |
+| [8. Inspection](manual/src/08-inspection.md) | The document model, what inspection reports, the content reader (images, text, annotations, form, bookmarks, attachments, XMP and the inline budget), encrypted and damaged documents, the opt-in seek-based lazy read path, preflight and the one-call diagnostics report. |
 | [9. Errors, Exceptions and Warnings](manual/src/09-error-handling.md) | The exception family, what throws when, writing files safely, and warnings versus errors. |
-| [10. Dependency Injection](manual/src/10-dependency-injection.md) | `AddSharpCorePDF`, engine options, configuration binding, logging and testing with the container. |
-| [11. Architecture](manual/src/11-architecture.md) | The layers, the life of a merge, immutability, the memory model, extension points and concurrency. |
-| [12. Authoring a Page](manual/src/12-authoring.md) | Writing a page from nothing: coordinates, standard and embedded fonts, PNG, JPEG, BMP and GIF images, determinism, and the boundary of the feature. |
+| [10. Dependency Injection](manual/src/10-dependency-injection.md) | `AddSharpCorePDF`, engine options including the seek-based read limits, configuration binding, logging and testing with the container. |
+| [11. Architecture](manual/src/11-architecture.md) | The layers, the life of a merge, immutability, the memory model and the seek-based read path, extension points and concurrency. |
+| [12. Authoring a Page](manual/src/12-authoring.md) | Writing a page from nothing: coordinates, standard and embedded fonts, PNG, JPEG, BMP and GIF images, content-stream compression, the forward-only streaming writer, determinism, and the boundary of the feature. |
 | [13. Cookbook](manual/src/13-cookbook.md) | Complete recipes for folder merges, password prompts, extraction, encryption, uploads, logging, batching, preflight gates and cover pages. |
 | [14. Editing an Existing Document](manual/src/14-editing.md) | Rotating, deleting, moving and duplicating pages, over/under layers and the stationery plan, ordering rules, metadata overrides, warnings, reproducible output and what an edit cannot change. |
 | [15. Drawing](manual/src/15-drawing.md) | Coordinates and the rectangle names, lines, rectangles, ellipses, paths and fill rules, paint and stroke style in a device or a named colour space, dashes, clipping, transforms, the saved graphics state, and what the surface deliberately does not do. |
