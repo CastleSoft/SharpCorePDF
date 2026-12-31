@@ -858,12 +858,21 @@ The uncompressed default still leaves the existing reproducibility tests byte-id
   validation corpus now also contains `text-compressed.pdf` and `text-streaming.pdf`; `validate-text.py`
   reads their lines back with pypdf, pdfminer.six and MuPDF, and `validate-pdf.py` reports no problems for
   them.
-* **veraPDF was not installed** on this workstation (`validate-pdfa.py` exits 2 with "veraPDF was not
-  found"); independent PDF/A conformance validation was therefore not re-run here. The in-suite
-  `Flate_content_converts_to_every_pdf_a_profile` theory converts a Flate-content authored document to all
-  six profiles through `PdfAWriter` and asserts `IsWritten` and empty `UnsatisfiedRequirements`.
-* **fontTools was not installed** for `validate-fonts.py`, so that checker skipped the embedded-font
-  documents; qpdf decoded their font programs without error and pypdf/pdfminer/MuPDF extracted their text.
+* **veraPDF 1.30.4** (with portable Zulu JDK 17.0.21.1.1, `docs/tools/validate-pdfa.py --require-version
+  1.30.4`): every archival example output (`archive-1b.pdf`, `archive-2b.pdf`, `archive-2u.pdf`,
+  `archive-3b.pdf`, `archive-3u.pdf`, `archive-4.pdf`), every `archive-source-*` conversion of
+  `SafeWebCore.pdf`, and the six compressed-content PDF/A conversions of the authored page PASS. The
+  profiles 1b, 2b, 2u, 3b, 3u and 4 pass 129, 144, 146, 146, 148 and 109 rules respectively with 0 failed.
+  The signed archival examples `signed-archive-source.pdf` and `signed-archive.pdf` also PASS as PDF/A-3b.
+  The in-suite `Flate_content_converts_to_every_pdf_a_profile` theory remains the regression test for the
+  compressed conversions.
+* **fontTools 4.69.1 and OTS 9.2.0** (`docs/tools/validate-fonts.py`, also with `--strict-ots`): every
+  embedded TrueType program in the example output, `text-embedded.pdf`, `text-merged.pdf`,
+  `text-compressed.pdf`, `text-streaming.pdf` and the compressed PDF/A conversions reads cleanly with
+  matching CID widths, and OTS accepts every program without a warning; `report-layout.pdf` embeds no font
+  program because it sets Helvetica and reports no font failures. qpdf decoded the font programs without
+  error and pypdf/pdfminer/MuPDF extracted their text.
+
 ## 15. Seek-based lazy reads (2026-12-31)
 
 [`adr/0008-seek-based-lazy-reader.md`](adr/0008-seek-based-lazy-reader.md) adds the opt-in seek-based read
