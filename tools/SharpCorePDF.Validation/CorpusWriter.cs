@@ -65,6 +65,56 @@ internal static class CorpusWriter
     /// <summary>The lines of the report-flow document: three pages of a table with a repeating header and page numbers.</summary>
     private static readonly string[][] ReportText = BuildReportText();
 
+    /// <summary>The lines of the styled visual table document: two pages with fills, borders, spans and images.</summary>
+    private static readonly string[][] StyledReportText = BuildStyledReportText();
+
+    private const string StyledLogoPngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAASElEQVR4nJXCQRFAAAAAwYsggggiiCCCCJ73FEEEEUQQQQQRRJDhdhYwHmwZbZlsmW1ZbFlt2WzZbTlsOW25bLlteWx5bflMfwjC8AFiUcCcAAAAAElFTkSuQmCC";
+
+    private static string[][] BuildStyledReportText()
+    {
+        var first = new List<string>
+        {
+            "Styled report validation", "Code", "Description", "Qty", "Amount", "Logo",
+        };
+
+        for (var row = 1; row <= 9; row++)
+        {
+            first.Add($"R{row:D2}");
+            first.Add($"Statement item {row:D2}");
+            first.Add(row.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            first.Add($"{row}.00");
+        }
+
+        first.Add("Total");
+        first.Add("Grand total footer");
+        first.Add("328.00");
+        first.Add("Page 1 of 2");
+        var second = new List<string>
+        {
+            "Styled report validation", "Code", "Description", "Qty", "Amount", "Logo",
+        };
+
+        for (var row = 10; row <= 12; row++)
+        {
+            second.Add($"R{row:D2}");
+            second.Add($"Statement item {row:D2}");
+            second.Add(row.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            second.Add($"{row}.00");
+        }
+
+        second.Add("SPAN");
+        second.Add("Merged note across three columns");
+        second.Add("Alpha");
+        second.Add("Bravo");
+        second.Add("Charlie");
+        second.Add("Total");
+        second.Add("Grand total footer");
+        second.Add("328.00");
+        second.Add("Page 2 of 2");
+        return [[.. first], [.. second]];
+    }
+
     private static string[][] BuildReportText()
     {
         var pages = new List<string[]>();
@@ -107,6 +157,9 @@ internal static class CorpusWriter
         await SaveAsync(directory, "text-streaming.pdf", streaming).ConfigureAwait(false);
         await SaveAsync(directory, "report-layout.pdf", ReportDocument()).ConfigureAwait(false);
         await SaveAsync(directory, "report-streaming.pdf", reportStreaming).ConfigureAwait(false);
+        var styledStreaming = await StyledReportStreamingDocumentAsync().ConfigureAwait(false);
+        await SaveAsync(directory, "report-visual-table.pdf", StyledReportDocument()).ConfigureAwait(false);
+        await SaveAsync(directory, "report-visual-table-streaming.pdf", styledStreaming).ConfigureAwait(false);
 
         // The merge copies pages it did not write, so the text has to survive the copier as well as the writer.
         var merged = await services.GetRequiredService<IPdfMerger>().MergeToBytesAsync(
@@ -127,6 +180,8 @@ internal static class CorpusWriter
             new { file = "text-merged.pdf", pages = StandardText.Concat(EmbeddedText).ToArray() },
             new { file = "report-layout.pdf", pages = ReportText },
             new { file = "report-streaming.pdf", pages = ReportText },
+            new { file = "report-visual-table.pdf", pages = StyledReportText },
+            new { file = "report-visual-table-streaming.pdf", pages = StyledReportText },
         };
 
         manifest["fonts"] = new[]
@@ -261,6 +316,126 @@ internal static class CorpusWriter
             Footer = PdfReportBand.Text("Page {page} of {pages}", headerStyle, PdfReportBandAlignment.Right),
         });
         layout.AddTable(table, new PdfReportTableOptions(headerStyle, cellStyle, cellPadding: 2));
+        return layout;
+    }
+
+    private static byte[] StyledReportDocument() =>
+        StyledReportLayout()
+            .Render(PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId }))
+            .ToArray();
+
+    private static async Task<byte[]> StyledReportStreamingDocumentAsync()
+    {
+        var layout = StyledReportLayout();
+        using var destination = new MemoryStream();
+        await layout.RenderAsync(
+            destination,
+            new PdfReportStreamingOptions
+            {
+                WriterOptions = new PdfStreamingWriterOptions
+                {
+                    Authoring = PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId },
+                    LeaveOpen = true,
+                },
+            },
+            CancellationToken.None).ConfigureAwait(false);
+        return destination.ToArray();
+    }
+
+    private static PdfReportLayout StyledReportLayout()
+    {
+        var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
+        var headerStyle = new PdfTextStyle(helvetica, 9, PdfColor.White, 12);
+        var cellStyle = new PdfTextStyle(helvetica, 9, PdfColor.Black, 10);
+        var footerStyle = new PdfTextStyle(helvetica, 9, PdfColor.Black, 10);
+        var image = PdfImage.Open(Convert.FromBase64String(StyledLogoPngBase64));
+        var imageStyle = new PdfReportImageStyle(
+            fit: PdfReportImageFit.Contain,
+            horizontalAlignment: PdfReportHorizontalAlignment.Center,
+            verticalAlignment: PdfReportVerticalAlignment.Center,
+            maxWidth: 8d,
+            maxHeight: 8d);
+        var dark = PdfReportFill.Solid(PdfColor.FromRgb(30, 60, 110));
+        var stripe = PdfReportFill.Solid(PdfColor.FromRgb(242, 244, 248));
+        var green = PdfReportFill.Solid(PdfColor.FromRgb(225, 245, 225));
+        var columns = new[]
+        {
+            new PdfReportTableColumn("Code", 1) { WidthMode = PdfReportColumnWidthMode.Fixed, FixedWidth = 50d, VerticalAlignment = PdfReportVerticalAlignment.Center },
+            new PdfReportTableColumn("Description", 2) { MinWidth = 70d, VerticalAlignment = PdfReportVerticalAlignment.Center },
+            new PdfReportTableColumn("Qty", 1, PdfTextAlignment.Right) { WidthMode = PdfReportColumnWidthMode.Fixed, FixedWidth = 40d, VerticalAlignment = PdfReportVerticalAlignment.Center },
+            new PdfReportTableColumn("Amount", 1, PdfTextAlignment.Right) { WidthMode = PdfReportColumnWidthMode.Fixed, FixedWidth = 55d, VerticalAlignment = PdfReportVerticalAlignment.Center },
+            new PdfReportTableColumn("Logo", 1) { WidthMode = PdfReportColumnWidthMode.Fixed, FixedWidth = 40d, VerticalAlignment = PdfReportVerticalAlignment.Center },
+        };
+        var rows = new List<PdfReportTableRow>
+        {
+            PdfReportTableRow.Header(
+                [
+                    PdfReportTableCell.Text("Code"),
+                    PdfReportTableCell.Text("Description"),
+                    PdfReportTableCell.Text("Qty"),
+                    PdfReportTableCell.Text("Amount"),
+                    PdfReportTableCell.Text("Logo"),
+                ],
+                style: new PdfReportStyleOverride(background: dark, border: PdfReportBorder.Uniform(1, PdfColor.Black))),
+        };
+
+        for (var row = 1; row <= 12; row++)
+        {
+            rows.Add(PdfReportTableRow.Body(
+                [
+                    PdfReportTableCell.Text($"R{row:D2}"),
+                    PdfReportTableCell.Text($"Statement item {row:D2}"),
+                    PdfReportTableCell.Text(row.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    PdfReportTableCell.Text($"{row}.00"),
+                    PdfReportTableCell.Image(image, "Company logo", imageStyle),
+                ],
+                style: row % 2 == 0 ? new PdfReportStyleOverride(background: stripe) : null));
+        }
+
+        var spanFill = PdfReportFill.Solid(PdfColor.FromRgb(220, 230, 255));
+        var mergeFill = PdfReportFill.Solid(PdfColor.FromRgb(255, 245, 200));
+        rows.Add(PdfReportTableRow.Body(
+            [
+                PdfReportTableCell.Text("SPAN", rowSpan: 2, style: new PdfReportStyleOverride(background: spanFill)),
+                PdfReportTableCell.Text("Merged note across three columns", columnSpan: 3, style: new PdfReportStyleOverride(background: mergeFill)),
+                PdfReportTableCell.Image(image, "Company logo", imageStyle),
+            ]));
+        rows.Add(PdfReportTableRow.Body(
+            [
+                PdfReportTableCell.Text("Alpha"),
+                PdfReportTableCell.Text("Bravo"),
+                PdfReportTableCell.Text("Charlie"),
+                PdfReportTableCell.Image(image, "Company logo", imageStyle),
+            ]));
+        rows.Add(PdfReportTableRow.Footer(
+            [
+                PdfReportTableCell.Text("Total"),
+                PdfReportTableCell.Text("Grand total footer", columnSpan: 3),
+                PdfReportTableCell.Text("328.00", horizontalAlignment: PdfTextAlignment.Right),
+            ],
+            style: new PdfReportStyleOverride(background: green, border: PdfReportBorder.Uniform(1, PdfColor.Black))));
+        var table = PdfReportTable.FromRows(columns, rows);
+        var options = new PdfReportTableOptions(headerStyle, cellStyle, cellPadding: 2)
+        {
+            FooterStyle = footerStyle,
+            RepeatFooter = true,
+            TableStyle = new PdfReportStyleOverride(
+                background: PdfReportFill.Solid(PdfColor.White),
+                border: PdfReportBorder.Uniform(0.75, PdfColor.Black),
+                padding: new PdfReportThickness(2, 3, 2, 3),
+                cornerRadius: PdfReportCornerRadius.Uniform(2)),
+        };
+        var layout = new PdfReportLayout(new PdfReportLayoutOptions
+        {
+            PageSize = PdfPageSize.FromPoints(360, 220),
+            Margins = PdfReportMargins.Uniform(16),
+            Header = PdfReportBand.Text("Styled report validation", new PdfTextStyle(helvetica, 9, leading: 12)),
+            Footer = PdfReportBand.Text(
+                "Page {page} of {pages}",
+                new PdfTextStyle(helvetica, 9, leading: 12),
+                PdfReportBandAlignment.Right),
+        });
+        layout.AddTable(table, options);
         return layout;
     }
 

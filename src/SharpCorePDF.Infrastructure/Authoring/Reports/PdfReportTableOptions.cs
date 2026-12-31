@@ -3,6 +3,10 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <summary>The styles, column padding and breaking policy of a flow table.</summary>
 public sealed record PdfReportTableOptions
 {
+    private PdfReportBorderCollapse borderCollapse = PdfReportBorderCollapse.Collapse;
+    private double borderSpacing;
+    private double minRowHeight;
+
     /// <summary>Initializes a new instance of the <see cref="PdfReportTableOptions"/> record.</summary>
     /// <param name="headerStyle">The style of the header row.</param>
     /// <param name="cellStyle">The style of the body cells.</param>
@@ -65,4 +69,58 @@ public sealed record PdfReportTableOptions
 
     /// <summary>Gets the extra vertical space after the table, in points.</summary>
     public double SpaceAfter { get; }
+
+    /// <summary>Gets the table-level style override applied to every cell, or <see langword="null"/> to inherit only the header and cell styles.</summary>
+    public PdfReportStyleOverride? TableStyle { get; init; }
+
+    /// <summary>Gets the style of footer rows, or <see langword="null"/> to use <see cref="CellStyle"/>.</summary>
+    public PdfTextStyle? FooterStyle { get; init; }
+
+    /// <summary>Gets how shared borders are resolved: collapsed into one edge or painted per cell.</summary>
+    public PdfReportBorderCollapse BorderCollapse
+    {
+        get => borderCollapse;
+        init
+        {
+            if (!Enum.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The border collapse mode is not one the report layout defines.");
+            }
+
+            borderCollapse = value;
+        }
+    }
+
+    /// <summary>Gets the gap between cells in <see cref="PdfReportBorderCollapse.Separate"/> mode, in points.</summary>
+    public double BorderSpacing
+    {
+        get => borderSpacing;
+        init
+        {
+            if (!double.IsFinite(value) || value < 0d)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Border spacing must be finite and non-negative.");
+            }
+
+            borderSpacing = value;
+        }
+    }
+
+    /// <summary>Gets a value indicating whether footer rows repeat at the bottom of every table page.</summary>
+    public bool RepeatFooter { get; init; }
+
+    /// <summary>Gets the minimum height of every row in points; zero for no table-level minimum.</summary>
+    public double MinRowHeight
+    {
+        get => minRowHeight;
+        init
+        {
+            if (!double.IsFinite(value) || value < 0d)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "A table minimum row height must be finite and non-negative.");
+            }
+
+            minRowHeight = value;
+        }
+    }
 }

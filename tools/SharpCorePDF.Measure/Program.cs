@@ -70,6 +70,16 @@ if (args.Contains("--report-streaming"))
     return;
 }
 
+// The styled report table rows answer what a 100-page visual table (borders, fills, repeated header and
+// image cells) costs through the bounded-memory streaming path and a 200-page control:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-tables
+if (args.Contains("--report-tables"))
+{
+    await ReportTableScenarios.RunAsync();
+    return;
+}
+
 // The creator and editor rows are the Release 1.1 acceptance shapes. They are recorded before the
 // implementation so that the first passing phase already has a baseline to be judged against:
 //

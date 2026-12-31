@@ -11,6 +11,44 @@ internal readonly record struct PdfReportTextOperation(PdfTextStyle Style, PdfTe
 /// <summary>One page of content the planner has placed, before it is emitted through the builder.</summary>
 internal sealed class PdfReportPlannedPage
 {
-    /// <summary>Gets the text lines of the page in drawing order.</summary>
+    /// <summary>Gets the text lines of a legacy page in drawing order.</summary>
     public List<PdfReportTextOperation> Text { get; } = [];
+
+    /// <summary>Gets the ordered visual drawing operations, or <see langword="null"/> for a legacy text-only page.</summary>
+    public List<IPdfReportVisualOperation>? Visual { get; private set; }
+
+    /// <summary>Gets a value indicating whether the page draws visual operations as well as text.</summary>
+    public bool HasVisual => Visual is not null;
+
+    /// <summary>Adds a placed text line, preserving order with visual operations once the page has any.</summary>
+    /// <param name="operation">The placed text line.</param>
+    public void AddText(PdfReportTextOperation operation)
+    {
+        if (Visual is null)
+        {
+            Text.Add(operation);
+            return;
+        }
+
+        Visual.Add(new PdfReportVisualTextOperation(operation));
+    }
+
+    /// <summary>Adds a visual drawing operation, moving existing text lines into the ordered list first.</summary>
+    /// <param name="operation">The visual operation.</param>
+    public void AddVisual(IPdfReportVisualOperation operation)
+    {
+        if (Visual is null)
+        {
+            Visual = new List<IPdfReportVisualOperation>(Text.Count + 1);
+
+            foreach (var text in Text)
+            {
+                Visual.Add(new PdfReportVisualTextOperation(text));
+            }
+
+            Text.Clear();
+        }
+
+        Visual.Add(operation);
+    }
 }

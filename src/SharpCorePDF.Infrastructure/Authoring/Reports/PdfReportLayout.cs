@@ -97,7 +97,7 @@ public sealed class PdfReportLayout
                 PdfReportPainter.PaintPage(
                     options,
                     new PdfReportBuilderPageSurface(canvas),
-                    page.Text,
+                    page,
                     pageNumber,
                     pageCount));
         }
