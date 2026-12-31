@@ -184,8 +184,10 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   For a report that flows across pages, the optional `PdfReportLayout` layer in
   `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple tables, repeats table
   header rows, draws header and footer bands with `{page}`/`{pages}` numbering and emits pages through the
-  same builder; it is a deliberately narrow report profile, not an HTML/CSS layout engine, and Chapter 28
-  documents its policy for widows, orphans and unbreakable rows. The `author-page` and `draw-shapes`
+  same builder or, with `RenderAsync`/`RenderToWriterAsync`, through the bounded-memory streaming writer
+  with two-pass page numbers; it is a deliberately narrow report profile, not an HTML/CSS layout engine,
+  and Chapter 28 documents its policy for widows, orphans and unbreakable rows plus streaming quotas. The
+  `author-page` and `draw-shapes`
   scenarios in `examples/` show the fixed-position builder: one writes a cover and merges it in front of a
   document, the other draws a clipped, dashed, rotated page from nothing.
 * **An existing document can be edited into a new one.** `IPdfDocumentEditor` applies an immutable

@@ -232,10 +232,14 @@ against 94,094 KB and 60,360 KB for the in-memory builder; see `docs/measurement
 
 `LeaveOpen` defaults to `false`, so disposing the writer disposes the destination unless the caller sets
 it to `true`. The streaming writer writes fixed-position drawn pages and document information only: use
-`PdfDocumentBuilder` when a document needs imported pages, an XMP packet or bookmarks. `PdfReportLayout`
-(Chapter 28) emits through `PdfDocumentBuilder`, not this writer, so a report that must stay bounded in
-memory should draw its pages through `PdfStreamingPage`. With a fixed `CreationDate` and `DocumentId`, a
-streamed document is reproducible byte for byte.
+`PdfDocumentBuilder` when a document needs imported pages, an XMP packet or bookmarks. The paginated report
+layer (Chapter 28) can render to this writer directly: `PdfReportLayout.RenderAsync(destination, options)`
+creates the writer, applies metadata and completes the document, while `RenderToWriterAsync(writer, options)`
+appends report pages and leaves `CompleteAsync` to the caller. `PdfReportStreamingOptions` wraps
+`PdfStreamingWriterOptions` and adds pass mode (`Auto`, `TwoPass`, `SinglePass`), `Metadata`, `MaxPlanBytes`,
+`MaxWork`, `MaxResources` and `Deadline`; reports using `{pages}` or custom bands use two-pass counting and
+emission by default, and single-pass refuses them before touching the destination. With a fixed
+`CreationDate` and `DocumentId`, a streamed document is reproducible byte for byte.
 
 ## An XMP packet, bookmarks and imported pages
 
@@ -306,7 +310,8 @@ The authored page is written as PDF 1.7 with a classic cross-reference table, co
 uncompressed by default or Flate-compressed when `ContentCompression` selects it, and Flate-compressed
 image and font streams. The authoring surface does not itself claim PDF/A or PDF/UA conformance; use
 `PdfAWriter` for an archival conversion. The streaming writer is limited to fixed-position drawn pages
-and document information: it does not write XMP, bookmarks or imported pages.
+and document information: it does not write XMP, bookmarks or imported pages. `PdfReportLayout` (Chapter
+28) streams its paragraphs, tables and bands through this writer with `RenderAsync`/`RenderToWriterAsync`.
 
 ## The surface at a glance
 
@@ -316,7 +321,8 @@ and document information: it does not write XMP, bookmarks or imported pages.
 | `PdfStreamingDocumentWriter.Create(destination, options?)` | Starts a forward-only bounded-memory document over a caller-owned stream; `BeginPage` / `CompletePageAsync` write each page once, `CompleteAsync` finishes and validates the file. |
 | `PdfStreamingPage` | The fixed-position drawing surface of one streamed page, with the same calls as `PdfPageCanvas` and a `ReadOnlySpan<char>` `DrawText` overload. |
 | `PdfStreamingWriterOptions` | Sets `Authoring`, `LeaveOpen`, `BufferSize`, `MaxPages` and `MaxPageContentBytes`. |
-| `PdfReportLayout` (Chapter 28) | Flows paragraphs and simple fixed-column tables across pages through `PdfDocumentBuilder`, with repeating headers and page bands. |
+| `PdfReportLayout` (Chapter 28) | Flows paragraphs and simple fixed-column tables across pages through `PdfDocumentBuilder` (`Render`) or bounded-memory streaming (`RenderAsync` / `RenderToWriterAsync`), with repeating headers and page bands. |
+| `PdfReportStreamingOptions` | Wraps `PdfStreamingWriterOptions` and adds report pass mode, metadata, plan/work/resource quotas and a deadline. |
 | `WithMetadata(metadata)` | Sets title, author, subject, keywords, creator, dates and custom entries. |
 | `WithXmp(packet)` / `WithXmp(xmpMetadata)` | Writes an XMP packet into the catalog exactly as given. |
 | `WithOutline(bookmarks)` | Writes the bookmark tree, with nesting, open state and page or URL destinations. |

@@ -29,9 +29,14 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 14 | Every committed JBIG2 fixture still decodes to the bitmap committed beside it | `jbig2dec` | `validate-jbig2.py` | `validation.yml` |
 | 15 | The three XLSX exports written with the SharpCorePDF font adapter (ClosedXML) and with the `DocumentFormat.OpenXml` prototype keep their contract | openpyxl | `validate-xlsx.py` | `validation.yml` |
 
-The report-flow corpus document is checked by qpdf through `validate-pdf.py` and by all three extractors
+The report-flow corpus documents are checked by qpdf through `validate-pdf.py` and by all three extractors
 through `validate-text.py`: pypdf 7.4.2, pdfminer.six 20260107 and MuPDF 1.28.2 read back all 69 expected
-lines across its three pages on 2026-12-31, including the repeated table header and the `Page n of 3` footer.
+lines across their three pages on 2026-12-31, including the repeated table header and the `Page n of 3` footer.
+`report-streaming.pdf` is written by `PdfReportLayout.RenderAsync` through the streaming writer and is
+byte-identical to `report-layout.pdf` (6,834 bytes each). A streamed 1,000-page statement was also checked
+locally with qpdf (1,000 pages, 1,003 streams decoded, 0 failed) and read back with pypdf, pdfminer.six and
+PDFium/pypdfium2; MuPDF was not installed in that local validation venv, so PDFium stood in as the third
+reader for that check.
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
 against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
@@ -73,7 +78,7 @@ a file is well formed, not that it carries what was written into it; the manifes
 
 | Documents | What the manifest states |
 | --- | --- |
-| `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, and a three-page flow-layout table with a repeating header row, page bands and page numbers |
+| `text-standard.pdf`, `text-embedded.pdf`, `text-compressed.pdf`, `text-streaming.pdf`, `text-merged.pdf`, `report-layout.pdf`, `report-streaming.pdf` | the lines of every page: WinAnsi punctuation and accents through the standard fonts, a TrueType subset, the same subset with Flate-compressed content, the same subset written by the streaming writer, both after a merge, and a three-page flow-layout table with a repeating header row, page bands and page numbers written through the builder and through the streaming report renderer |
 | `encrypted-<algorithm>-<permissions>.pdf` (eight) and `encrypted-aes-256-owner-only.pdf` | the algorithm, `V`, `R` and key length, both passwords, the permissions, and the text |
 | `incremental.pdf` over `incremental-source.pdf` | three revisions, the rotations each one gives the pages, and the source's identifier |
 | `signed.pdf`, `signed-twice.pdf`, `signed-then-edited.pdf`, `signer.pem` | each signature field and the coverage pyHanko must report for it |

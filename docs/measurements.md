@@ -927,3 +927,57 @@ Live heap after the run: **0.3 MB**; process peak working set: **37.2 MB** (runt
 The first and last page of the padded fixture match the full-read baseline text, glyphs and warnings in
 `PdfSeekBasedReaderTests`, including the refusal cases (encrypted, recovery-damaged over the limit,
 truncated stream) and the cancellation/deadline/budget tests.
+
+## 16. Streaming report rendering (2026-12-31)
+
+[`adr/0009-streaming-report-rendering.md`](adr/0009-streaming-report-rendering.md) adds the bounded-memory
+streaming backend for `PdfReportLayout`: `RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the
+existing paragraph/table/band report model through `PdfStreamingDocumentWriter`, using two-pass counting and
+emission for `{pages}` and custom bands (and an opt-in single-pass mode when no band needs the total).
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-streaming
+```
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), with one
+warm-up and the median of three measured rounds. The statement is the same 42-lines-per-page shape as
+section 14: 1,000 pages (42,000 body lines) or 2,000 pages (84,000 lines), one `AddParagraph`, a header band
+and a `Page {page} of {pages}` footer, rendered with `ContentCompression.Flate`, fixed `CreationDate`
+(`2026-01-01T00:00:00Z`) and fixed `DocumentId` (`00112233445566778899AABBCCDDEEFF`). The embedded face and
+the statement text are prepared before the measured window, and the destination is a `CountingStream` that
+counts bytes and retains none, so caller destination buffering is excluded. The repository has no ABeeZee
+fixture to redistribute; as section 14 records for its own statement rows, this is the reproducible
+`DejaVuSans-subset.ttf` fixture (17,572 bytes), not the issue's external ABeeZee subset.
+
+| Workload (two-pass streaming, Flate) | Allocated in handler (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 pages, 42,000 lines, `{page}`/`{pages}` | **775 KB** | 230.39 ms | 741,626 B | 4.46 MB |
+| 2,000 pages, 84,000 lines, control | **1,439 KB** | 469.42 ms | 1,482,644 B | 8.64 MB |
+
+Both rows are below the 2 MB handler-allocation target for the 1,000-page statement (candidate target from
+issue #62) and the 2,000-page control; the allocation scales with the number of pages (about 750 bytes per
+page for the writer's page bookkeeping, object offsets, page list and async completion state), not with the
+number of lines or with retained page canvases/drawing operations. The in-memory builder row for the same
+42,000-line statement in section 8 allocated 117,241 KB. The live-after-GC column includes the caller's
+prebuilt statement text (about 2.4 MB for 1,000 pages and 4.8 MB for 2,000 pages), not handler state.
+
+The deterministic Flate stream of the 1,000-page statement with fixed identity has SHA-256
+`FCFF10BADB10D5FA0B196317DA0B7AA6728743F3E95D93AAA14AA67980B1E5B0`; repeated renders are
+byte-identical. Uncompressed, the same test shape measured 544 KB for 1,000 pages and 983 KB for 2,000 pages
+in `PdfReportStreamingTests.Thousand_and_two_thousand_page_statements_stream_with_bounded_allocation`.
+
+### Independent checks
+
+* **qpdf via pikepdf 10.19.0** (`docs/tools/validate-pdf.py`): no problems on the streamed 1,000-page
+  statement (1,000 pages, 1,003 streams decoded, 0 failed) and on the validation corpus
+  `report-streaming.pdf` (3 pages, 3 streams decoded).
+* **pypdf 7.4.2 (`strict=True`)**, **pdfminer.six 20260107** and **PDFium via pypdfium2 5.16.0** open the
+  streamed 1,000-page statement with 1,000 pages and read back the header, first/middle/last body lines and
+  `Page n of 1000` footers on pages 1, 500 and 1,000. pypdf and pdfminer.six read every expected line of the
+  validation corpus `report-streaming.pdf` (69 lines across three pages), matching `report-layout.pdf`; the
+  two corpus files are byte-identical (6,834 bytes each). MuPDF was not installed in the local validation
+  virtual environment (`pymupdf` absent; the pinned wheel could not be installed offline), so the 1,000-page
+  and corpus text readings above used PDFium as the third independent reader instead of MuPDF.
+* **SharpCorePDF** reads the 1,000-page stream back through `PdfInspectorService` and the content reader in
+  `PdfReportStreamingTests.Thousand_page_streamed_statement_reads_back_with_page_numbers`, including pages
+  1, 500 and 1,000 and their page numbers.

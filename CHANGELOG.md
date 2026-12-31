@@ -6,6 +6,23 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ### Added
 
+- **Bounded-memory streaming report rendering with deterministic page numbers.** `PdfReportLayout` gains
+  `RenderAsync(Stream, PdfReportStreamingOptions?, CancellationToken)` and
+  `RenderToWriterAsync(PdfStreamingDocumentWriter, PdfReportStreamingOptions?, CancellationToken)`, both
+  additive and backed by `PdfStreamingDocumentWriter` without falling back to `PdfDocumentBuilder`.
+  `PdfReportStreamingOptions` wraps `PdfStreamingWriterOptions` (identity, compression, `LeaveOpen`, buffer,
+  page and page-content limits) and adds metadata, `Mode` (`Auto`/`TwoPass`/`SinglePass`), `MaxPlanBytes`,
+  `MaxWork`, `MaxResources` and a wall-clock `Deadline`; `PdfReportStreamingMode` is the pass-mode enum.
+  `Auto` runs a pure counting/validation pass before emission when `{pages}` or a custom band needs the
+  final page count, and single-pass otherwise; single-pass refuses total-dependent bands before touching the
+  destination. The planner walks paragraphs lazily with reusable buffers and paints plain lines through a
+  span fast path, reuses fonts/images across pages, honours backpressure, cancellation and deadlines, and
+  leaves destination ownership to `LeaveOpen`. For the existing text report profile streaming output is
+  byte-identical to `PdfDocumentBuilder` (uncompressed and Flate) and repeatable with fixed identity; the
+  1,000-page statement allocates 775 KB in the handler with Flate (544 KB uncompressed, 117,241 KB in the
+  builder) and the 2,000-page control stays bounded in `docs/measurements.md` section 16 (ADR-0009). The
+  validation corpus adds `report-streaming.pdf`, byte-identical to `report-layout.pdf`, read back by qpdf,
+  pypdf, pdfminer.six and PDFium.
 - **Report visual style primitives and theme tokens.** `SharpCorePDF.Infrastructure.Authoring.Reports`
   gains immutable, validated style values reusable by every report backend: solid fills (`PdfReportFill`),
   per-edge borders with deterministic collapse and paint order (`PdfReportBorder`, `PdfReportBorderSide`,

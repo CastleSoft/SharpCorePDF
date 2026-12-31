@@ -99,12 +99,14 @@ internal static class CorpusWriter
         var embedded = await EmbeddedDocumentAsync().ConfigureAwait(false);
         var compressed = await EmbeddedDocumentAsync(PdfContentCompression.Flate).ConfigureAwait(false);
         var streaming = await StreamingDocumentAsync().ConfigureAwait(false);
+        var reportStreaming = await ReportStreamingDocumentAsync().ConfigureAwait(false);
 
         await SaveAsync(directory, "text-standard.pdf", standard).ConfigureAwait(false);
         await SaveAsync(directory, "text-embedded.pdf", embedded).ConfigureAwait(false);
         await SaveAsync(directory, "text-compressed.pdf", compressed).ConfigureAwait(false);
         await SaveAsync(directory, "text-streaming.pdf", streaming).ConfigureAwait(false);
         await SaveAsync(directory, "report-layout.pdf", ReportDocument()).ConfigureAwait(false);
+        await SaveAsync(directory, "report-streaming.pdf", reportStreaming).ConfigureAwait(false);
 
         // The merge copies pages it did not write, so the text has to survive the copier as well as the writer.
         var merged = await services.GetRequiredService<IPdfMerger>().MergeToBytesAsync(
@@ -124,6 +126,7 @@ internal static class CorpusWriter
             new { file = "text-streaming.pdf", pages = EmbeddedText },
             new { file = "text-merged.pdf", pages = StandardText.Concat(EmbeddedText).ToArray() },
             new { file = "report-layout.pdf", pages = ReportText },
+            new { file = "report-streaming.pdf", pages = ReportText },
         };
 
         manifest["fonts"] = new[]
@@ -214,6 +217,32 @@ internal static class CorpusWriter
     /// </summary>
     private static byte[] ReportDocument()
     {
+        var layout = ReportLayout();
+        return layout
+            .Render(PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId }))
+            .ToArray();
+    }
+
+    private static async Task<byte[]> ReportStreamingDocumentAsync()
+    {
+        var layout = ReportLayout();
+        using var destination = new MemoryStream();
+        await layout.RenderAsync(
+            destination,
+            new PdfReportStreamingOptions
+            {
+                WriterOptions = new PdfStreamingWriterOptions
+                {
+                    Authoring = PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId },
+                    LeaveOpen = true,
+                },
+            },
+            CancellationToken.None).ConfigureAwait(false);
+        return destination.ToArray();
+    }
+
+    private static PdfReportLayout ReportLayout()
+    {
         var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
         var headerStyle = new PdfTextStyle(helvetica, 8, leading: 12);
         var cellStyle = new PdfTextStyle(helvetica, 8, leading: 10);
@@ -232,10 +261,7 @@ internal static class CorpusWriter
             Footer = PdfReportBand.Text("Page {page} of {pages}", headerStyle, PdfReportBandAlignment.Right),
         });
         layout.AddTable(table, new PdfReportTableOptions(headerStyle, cellStyle, cellPadding: 2));
-
-        return layout
-            .Render(PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { CreationDate = Moment, DocumentId = SourceId }))
-            .ToArray();
+        return layout;
     }
 
     /// <summary>Writes one document per algorithm and permission set, plus one that only has an owner password.</summary>

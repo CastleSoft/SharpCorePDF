@@ -60,6 +60,16 @@ if (args.Contains("--author"))
     return;
 }
 
+// The streaming report rows answer what the bounded-memory report renderer costs on the 1,000-page
+// statement and the 2,000-page control:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-streaming
+if (args.Contains("--report-streaming"))
+{
+    await ReportStreamingScenarios.RunAsync();
+    return;
+}
+
 // The creator and editor rows are the Release 1.1 acceptance shapes. They are recorded before the
 // implementation so that the first passing phase already has a baseline to be judged against:
 //

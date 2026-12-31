@@ -3,8 +3,10 @@
 `PdfDocumentBuilder` places everything at a coordinate. When a statement, invoice or tabular report has to
 flow across pages, the optional report layer in `SharpCorePDF.Infrastructure.Authoring.Reports` adds
 paragraphs and simple tables in reading order, breaks pages, repeats a table header and draws a header
-and footer band with page numbers. It emits its pages through `PdfDocumentBuilder`, so fixed-position
-content, metadata, XMP, outlines and imported pages still live on the builder.
+and footer band with page numbers. `Render(PdfDocumentBuilder)` emits its pages through the in-memory
+builder, so fixed-position content, metadata, XMP, outlines and imported pages still live on the builder.
+`RenderAsync(Stream, ...)` and `RenderToWriterAsync(...)` paint the same report model through the
+bounded-memory forward-only `PdfStreamingDocumentWriter` (Chapter 12 and the streaming section below).
 
 The profile is deliberately narrow. It is not an HTML/CSS renderer and not a general layout engine; the
 decisions are recorded in
@@ -145,7 +147,10 @@ inheritance cycles when it is constructed, and it has no mutable global state.
 
 `MaxPages` is checked as the report is planned. Planning finishes before the builder receives any page, so
 a report that needs more than `MaxPages` pages throws `InvalidOperationException` and leaves the builder
-unchanged. `MaxPages` must be positive when it is set; `null` means no limit.
+unchanged. `MaxPages` must be positive when it is set; `null` means no limit. In streaming mode the
+effective page limit is the smaller of `PdfReportLayoutOptions.MaxPages` and the remaining pages allowed by
+`PdfStreamingWriterOptions.MaxPages`; in two-pass mode it is checked in the counting pass before the
+destination is touched.
 
 The layout refuses, by throwing, a page size, margin or band combination that leaves no positive content
 area; a paragraph line taller than the content area; a table column too narrow for its padding; a table
@@ -153,16 +158,112 @@ header taller than the content area; a row taller than the table body area under
 row line that cannot fit at all under `AllowSplit`; and band text wider than the content area. `null`
 arguments and undefined enum values are refused at the call that supplies them.
 
+## Streaming a report
+
+`RenderAsync(Stream destination, PdfReportStreamingOptions? options = null, CancellationToken cancellationToken = default)`
+renders directly to a caller-owned stream through a new `PdfStreamingDocumentWriter`, applies optional
+metadata, completes the document and leaves the destination open only when
+`PdfStreamingWriterOptions.LeaveOpen` is true. `RenderToWriterAsync(PdfStreamingDocumentWriter writer, ...)`
+appends the report's pages to an existing writer and leaves `CompleteAsync` to the caller; the writer owns
+the destination and any metadata the report options do not override.
+
+```csharp
+var options = new PdfReportStreamingOptions
+{
+    WriterOptions = new PdfStreamingWriterOptions
+    {
+        Authoring = PdfAuthoringOptions.Default with
+        {
+            CreationDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            DocumentId = "00112233445566778899AABBCCDDEEFF",
+            ContentCompression = PdfContentCompression.Flate,
+        },
+        LeaveOpen = true,
+        BufferSize = 64 * 1024,
+        MaxPages = 20_000,
+        MaxPageContentBytes = 4 * 1024 * 1024,
+    },
+    Metadata = new PdfMetadata { Title = "Monthly statement" },
+    Mode = PdfReportStreamingMode.Auto,
+    MaxPlanBytes = 16 * 1024 * 1024,
+    MaxWork = 10_000_000,
+    MaxResources = 1_024,
+    Deadline = TimeSpan.FromMinutes(5),
+};
+
+await using var destination = File.Create(@"C:\reports\statement.pdf");
+await report.RenderAsync(destination, options, cancellationToken);
+```
+
+`PdfReportStreamingOptions` carries the writer settings (`WriterOptions`), optional `Metadata`, the pass
+`Mode`, the `MaxPlanBytes`, `MaxWork`, `MaxResources` and `Deadline` quotas, and validates them before the
+destination is touched. The writer options keep `Authoring` (including compression and fixed identity),
+`LeaveOpen`, `BufferSize`, `MaxPages` and `MaxPageContentBytes` as described in Chapter 12.
+
+### Pass modes and replayability
+
+- **`Auto` (default)** — uses two-pass counting and emission when the report depends on its total page
+  count, namely a `{pages}` placeholder in a header/footer text band or any custom band callback (its
+  `PdfReportBandContext` carries the final `PageCount`). A report with only `{page}` numbering or no bands
+  emits single-pass.
+- **`TwoPass`** — always runs the pure, deterministic planner against a counting target that retains only
+  page and line counters and writes nothing, then runs the planner again and paints each page immediately
+  through `PdfStreamingPage`/`CompletePageAsync`, discarding its content buffer before the next page. The
+  counting pass never invokes band callbacks; the emission pass invokes them once per page. Page counts from
+  the two passes must agree or the render fails with an `InvalidOperationException`.
+- **`SinglePass`** — emits each completed page as soon as the planner closes it. Asking for single-pass mode
+  with a `{pages}` band or a custom band fails immediately with `InvalidOperationException` before the
+  destination is touched; use `TwoPass` or `Auto`, or replace the total-dependent band.
+
+`PdfReportLayout` materialises paragraphs as strings and table rows at `AddParagraph`/`AddTable`; the
+planner only reads that immutable model, so both passes see the same elements and rows. One-shot external
+enumerables are not part of this profile; a future element type that consumes one must require single-pass
+or materialise it explicitly. Custom band callbacks run only during emission, once per page.
+
+### Streamed quotas and failure contract
+
+| Setting | Limit |
+| --- | --- |
+| `MaxPages` (layout and/or writer options) | Total report/document pages; the smaller remaining limit applies. |
+| `MaxWork` | Placed lines in one planning pass (default ten million; `null` disables). |
+| `MaxPlanBytes` | Concurrent planner state: the reusable paragraph line buffer and current table row/header estimates (default 16 MiB; `null` disables). |
+| `MaxResources` | Distinct fonts and images registered for the document (default 1,024; `null` disables). Fonts/images are registered once and reused across pages; duplicates do not count twice. |
+| `MaxPageContentBytes` | Uncompressed content stream bytes of one page, enforced by the writer while the page is drawn. |
+| `Deadline` | Wall-clock limit of the whole render (default none); an elapsed deadline throws `TimeoutException`. |
+
+`CancellationToken` cancellation throws `OperationCanceledException`, including while a slow destination
+is blocking; the writer observes a linked token so backpressure and cancellation propagate. Quota failures
+throw `InvalidOperationException` naming the quota. The counting pass leaves the destination untouched. Once
+emission starts, the output is not a valid PDF until completion (`RenderAsync` completes the writer,
+`RenderToWriterAsync` leaves `CompleteAsync` to the caller); partial bytes after a failure, cancellation or
+interrupted write must be discarded. `RenderAsync` disposes the writer in all paths and respects `LeaveOpen`.
+The streaming path never falls back to `PdfDocumentBuilder`.
+
+### Determinism, parity and measured memory
+
+With a fixed `CreationDate` and `DocumentId`, repeated streams are byte-identical. For the existing text
+report profile (paragraphs, tables, bands, `{page}`/`{pages}`, page limits, widow/orphan and row-break
+policies) streaming output is byte-identical to `PdfDocumentBuilder` output, uncompressed and Flate
+compressed, including object order; no object-order difference exists for this profile. Streamed paragraph
+lines use a reusable span buffer and single-run lines paint directly through the writer's span text path,
+so the 1,000-page statement with `Page {page} of {pages}` allocates 775 KB in the handler with Flate
+(544 KB uncompressed in the test) against 117,241 KB for the in-memory builder; the 2,000-page control
+allocates 1,439 KB (983 KB uncompressed), scaling with the writer's per-page bookkeeping rather than with
+content height. `docs/measurements.md` section 16 records the harness rows and independent qpdf, pypdf,
+pdfminer.six and PDFium checks (`report-streaming.pdf` is byte-identical to `report-layout.pdf`).
+
 ## What it does not do
 
 There is no HTML or CSS import, no inline runs of mixed style inside one paragraph, no hyphenation, no
 columns, no text wrapped around images, no footnotes, no images inside the flowing content, no table
 borders or spans, and no shaped or bidirectional text. Paragraphs and tables are a flow of text; use
 `PdfDocumentBuilder` for fixed-position drawings and images, or a reporting library when a general layout
-engine is required. The layout emits pages through `PdfDocumentBuilder` and does not target the
-forward-only `PdfStreamingDocumentWriter` (Chapter 12), so the whole report is still held in memory by
-the builder before `ToArray` or `SaveAsync` returns.
+engine is required. Both backends exist: `Render(PdfDocumentBuilder)` holds the report in the builder until
+`ToArray` or `SaveAsync` returns, while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory pages
+through `PdfStreamingDocumentWriter` (Chapter 12). Custom bands that need their total page count require
+two-pass streaming; single-pass refuses them rather than passing an unknown total.
 
-The regression suite is `PdfReportLayoutTests` in `tests/SharpCorePDF.Tests`; `docs/measurements.md`
-records the 1,000-page statement benchmark, and the validation corpus includes a three-page table report
-whose text is read back by pypdf, pdfminer.six and MuPDF in `validate-text.py`.
+The regression suites are `PdfReportLayoutTests` and `PdfReportStreamingTests` in
+`tests/SharpCorePDF.Tests`; `docs/measurements.md` sections 8 and 16 record the builder and streaming
+1,000-page statement benchmarks, and the validation corpus includes `report-layout.pdf` and
+`report-streaming.pdf`, whose text is read back by pypdf, pdfminer.six and PDFium in `validate-text.py`.

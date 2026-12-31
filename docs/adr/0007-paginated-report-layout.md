@@ -60,3 +60,11 @@ issue: the layout can emit through a streaming target later without changing its
 - The flow profile is intentionally narrower than issue #58's external reference. Extending it with
   borders, cell backgrounds, columns or a streaming sink is additive work with its own tests, not a
   reason to turn this layer into an HTML layout engine.
+
+## Amendment (2026-12-31)
+
+ADR-0009 adds the bounded-memory streaming backend and the shared plan/page-surface split that ADR-0007
+left to later issues. `PdfReportLayout.Render(PdfDocumentBuilder)` and all 1.13.0 report output remain
+unchanged and byte-identical; `RenderAsync`/`RenderToWriterAsync` use the same deterministic planner and
+paint through `PdfStreamingDocumentWriter` with two-pass counting when the report depends on its total page
+count. See ADR-0009 for the replayability, quota, failure and determinism contracts.
