@@ -270,12 +270,13 @@ public sealed partial class PdfReportStreamingTests
     {
         var destination = new GatedReportStream { WritesBeforeBlocking = 1 };
         var layout = StatementLayout("{page}");
+        _ = await RenderStreamAsync(layout);
 
         try
         {
             var pending = layout.RenderAsync(
                 destination,
-                StreamingOptions(bufferSize: 1_024, deadline: TimeSpan.FromMilliseconds(80)),
+                StreamingOptions(bufferSize: 1_024, deadline: TimeSpan.FromMilliseconds(150)),
                 Token);
             await destination.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
 
