@@ -77,7 +77,7 @@ jobs:
           fi
           for id in SharpCorePDF SharpCorePDF.Domain SharpCorePDF.Application SharpCorePDF.Infrastructure SharpCorePDF.DependencyInjection; do
             lower=$(echo "$id" | tr '[:upper:]' '[:lower:]')
-            if curl -fsSL "https://api.nuget.org/v3-flatcontainer/$lower/index.json" \
+            if curl -fsS --proto '=https' --tlsv1.2 "https://api.nuget.org/v3-flatcontainer/$lower/index.json" \
               | jq -e --arg v "$VERSION" '.versions | index($v) != null' >/dev/null 2>&1; then
               echo "NuGet package $id already lists version $VERSION; refusing to publish again."
               echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -319,7 +319,7 @@ jobs:
             missing=()
             for id in SharpCorePDF SharpCorePDF.Domain SharpCorePDF.Application SharpCorePDF.Infrastructure SharpCorePDF.DependencyInjection; do
               lower=$(echo "$id" | tr '[:upper:]' '[:lower:]')
-              if ! curl -fsSL "https://api.nuget.org/v3-flatcontainer/$lower/index.json" \
+              if ! curl -fsS --proto '=https' --tlsv1.2 "https://api.nuget.org/v3-flatcontainer/$lower/index.json" \
                 | jq -e --arg v "$VERSION" '.versions | index($v) != null' >/dev/null 2>&1; then
                 missing+=("$id")
               fi
