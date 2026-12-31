@@ -13,14 +13,14 @@ symbols story" — so the gate reads without it, and nothing here depends on a d
 
 ## Where the repository stands, 2026-12-31
 
-The table below is the `1.0.0` baseline, kept as it was written. **`1.12.0` is the newest version on
-nuget.org, pushed on 2026-12-25** (run `51839493224`, tag `v1.12.0` on `9cf7576`); **`1.13.0` is cut in the
-tree on 2026-12-31 and not yet published** — the tag and the publish are the owner's step. `1.11.0` was
+The table below is the `1.0.0` baseline, kept as it was written. **`1.13.0` is the newest version on
+nuget.org, pushed on 2026-12-31** (run `52970674025`, tag `v1.13.0` on `0e06885`); `1.12.0` was pushed on
+2026-12-25 (run `51839493224`, tag `v1.12.0` on `9cf7576`), and `1.11.0` was
 pushed on 2026-12-15 (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
 or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
 below record how each version reached the feed rather than what the tree holds now; the
-[`G1–G9 at 1.13.0`](#g1g9-at-1130-cut-2026-12-31) section is the current one.
+[`G1–G9 at 1.13.0`](#g1g9-at-1130-cut-and-published-2026-12-31) section is the current one.
 
 | Fact | State |
 | --- | --- |
@@ -725,7 +725,7 @@ What is deliberately not in this version, and is tracked rather than implied:
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
 
-## G1–G9 at `1.13.0` (cut, 2026-12-31)
+## G1–G9 at `1.13.0` (cut and published, 2026-12-31)
 
 This version adds four additive features: optional Flate content-stream compression for authored pages
 (issue #57), a forward-only bounded-memory streaming writer for fixed-position pages (issue #55), an
@@ -746,14 +746,19 @@ tree as earlier editions were and stays in the repository history at the commit 
 | G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.13.0] - 2026-12-31`, written in the same commit as the bump, and `PackageReleaseNotes` in `src/Directory.Build.props` carries the summary onto all five package pages |
 | G4 — symbols and reproducible binaries | **Yes** | five `.nupkg`, four `.snupkg`; `docs/tools/verify-reproducible.ps1` packs the commit twice and compares every entry; code signing is still not done |
 | G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.13.0` needs no new subject |
-| G6 — a dry run on the commit to be tagged | **Not run** | the owner's step; the tag push and the Sonar-gate job are the release path |
-| G7 — the tag equals `<Version>` | **In the tree — no tag yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.13.0` / `1.13.0.0`; the annotated tag is the owner's step |
-| G8 — the packages reach the feed | **Not yet** | `publish.yml` runs on the tag push; the feed still reads `1.12.0` |
-| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,807 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; `docs/measurements.md` §14 and §15 record the new measurements and local validators; veraPDF 1.30.4 passed all archival example outputs, source conversions, compressed PDF/A profiles and signed archive; fontTools 4.69.1 and OTS 9.2.0 passed the example output and corpus fonts; the manual is rebuilt as the `1.13.0` edition — 29 chapters, 136 pages, 255 bookmarks — and its own verifier reports `check: ok` |
+| G6 — a dry run on the commit to be tagged | **Not run separately** | the tag push ran directly; publish run `52970674025` passed the Sonar gate, build, both test legs, pack and the package checks before the two nuget.org push steps succeeded |
+| G7 — the tag equals `<Version>` | **Yes — `v1.13.0` on `0e06885`, `<Version>` 1.13.0** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.13.0` / `1.13.0.0`; the annotated tag message is `SharpCorePDF 1.13.0`, it was pushed on 2026-12-31, and `publish.yml` re-checked the match against `<Version>` before packing |
+| G8 — the packages reach the feed | **Yes, 2026-12-31 — run `52970674025` pushed all five** | five `PUT …/api/v2/package` answered `201 Created` and "Your package was pushed", one per id at `1.13.0`, and four `PUT …/api/v2/symbolpackage` answered the same for the `.snupkg` set; the five `v3-flatcontainer` indexes then read `1.13.0` as the latest version for every id, and every `…/1.13.0/<id>.1.13.0.nupkg` URL answered `200` |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,807 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; CI run `52970665058` uploaded the SonarCloud analysis of `0e06885` and the gate is **OK** with `new_coverage` 85.8% (floor 80), `new_duplicated_lines_density` 0.6% (max 3), `new_security_hotspots_reviewed` 100%, and reliability/security/maintainability ratings all 1; independent validation run `52970665003`, PDF/A conformance run `52970665010` and CodeQL run `52970665171` all succeeded on the same commit; `docs/measurements.md` §14 and §15 record the new measurements and local validators; veraPDF 1.30.4 passed all archival example outputs, source conversions, compressed PDF/A profiles and signed archive; fontTools 4.69.1 and OTS 9.2.0 passed the example output and corpus fonts; the manual is rebuilt as the `1.13.0` edition — 29 chapters, 136 pages, 255 bookmarks — and its own verifier reports `check: ok` |
 
-**Cut 2026-12-31, not yet published.** Chapter 12 covers content-stream compression and the forward-only
-streaming writer, Chapter 28 the report layout profile, Chapters 8, 10 and 11 the seek-based lazy read
-path, and the preface records `1.13.0` and what it adds.
+**Published 2026-12-31.** Tag `v1.13.0` on `0e06885`; the first tag-triggered publish attempt
+(`52970674025`) stopped at the Sonar gate because the newest `main` analysis was still `618b70c`, and its
+rerun succeeded after CI run `52970665058` uploaded the analysis of `0e06885` (gate `OK` for
+`0e068853976fd3d9dba3b75d6cf22452067879af`). The rerun pushed all five `.nupkg` and four `.snupkg`,
+and the five `v3-flatcontainer` indexes read `1.13.0` for every id. The cut commit is `0e06885`; the
+tag names that commit. Chapter 12 covers content-stream compression and the forward-only streaming
+writer, Chapter 28 the report layout profile, Chapters 8, 10 and 11 the seek-based lazy read path, and
+the preface records `1.13.0` and what it adds.
 
 What is deliberately not in this version, and is tracked rather than implied:
 
