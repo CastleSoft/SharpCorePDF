@@ -13,31 +13,93 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// </remarks>
 internal sealed partial class PdfLexer
 {
-    private readonly byte[] data;
+    /// <summary>The largest whitespace gap a seek-based dictionary may have before <c>stream</c>.</summary>
+    internal const int StreamKeywordLookahead = 64 * 1024;
+
+    private readonly PdfDocumentBuffer source;
 
     /// <summary>Initializes a new instance of the <see cref="PdfLexer"/> class.</summary>
     /// <param name="data">The bytes of the document.</param>
     /// <param name="position">The offset to start reading at.</param>
     public PdfLexer(byte[] data, int position = 0)
+        : this(new PdfDocumentBuffer(data ?? throw new ArgumentNullException(nameof(data))), position)
     {
-        this.data = data ?? throw new ArgumentNullException(nameof(data));
-        Position = Math.Clamp(position, 0, data.Length);
     }
 
-    /// <summary>Gets the bytes being read.</summary>
-    public byte[] Data => data;
+    /// <summary>Initializes a new instance of the <see cref="PdfLexer"/> class over a document buffer.</summary>
+    /// <param name="source">The bytes of the document, contiguous or read through positioned reads.</param>
+    /// <param name="position">The offset to start reading at.</param>
+    private PdfLexer(PdfDocumentBuffer source, int position)
+    {
+        this.source = source;
+        Position = Math.Clamp(position, 0, source.Length);
+    }
+
+    /// <summary>Creates a lexer over a document buffer.</summary>
+    /// <param name="source">The bytes of the document, contiguous or read through positioned reads.</param>
+    /// <param name="position">The offset to start reading at.</param>
+    /// <returns>The lexer.</returns>
+    public static PdfLexer FromBuffer(PdfDocumentBuffer source, int position = 0) =>
+        new(source ?? throw new ArgumentNullException(nameof(source)), position);
+
+    /// <summary>Gets the bytes being read when they are one contiguous array.</summary>
+    /// <exception cref="NotSupportedException">The lexer reads a seek-based buffer.</exception>
+    public byte[] Data => source.OwnedArray
+        ?? throw new NotSupportedException("The seek-based buffer does not expose one contiguous array.");
 
     /// <summary>Gets the bytes being read as a memory, so a stream body can be a view of it.</summary>
-    public ReadOnlyMemory<byte> Memory => data;
+    /// <exception cref="NotSupportedException">The lexer reads a seek-based buffer.</exception>
+    public ReadOnlyMemory<byte> Memory => source.OwnedArray
+        ?? throw new NotSupportedException("The seek-based buffer does not expose one contiguous array.");
+
+    /// <summary>Gets the buffer being read.</summary>
+    internal PdfDocumentBuffer Source => source;
+
+    /// <summary>Reads one byte at an offset.</summary>
+    /// <param name="index">The zero-based offset.</param>
+    /// <returns>The byte at the offset.</returns>
+    internal byte GetByte(int index) => source.GetByte(index);
+
+    /// <summary>Gets a contiguous view of a range.</summary>
+    /// <param name="start">The zero-based start offset.</param>
+    /// <param name="count">The number of bytes.</param>
+    /// <returns>The bytes of the range.</returns>
+    internal ReadOnlySpan<byte> GetSpan(int start, int count) => source.GetSpan(start, count);
+
+    /// <summary>Gets a memory view of a range, materialising it in seek mode.</summary>
+    /// <param name="start">The zero-based start offset.</param>
+    /// <param name="count">The number of bytes.</param>
+    /// <returns>The bytes of the range.</returns>
+    internal ReadOnlyMemory<byte> GetMemory(int start, int count) => source.GetMemory(start, count);
+
+    /// <summary>Defers materialising a range until the callback is called.</summary>
+    /// <param name="start">The zero-based start offset.</param>
+    /// <param name="count">The number of bytes.</param>
+    /// <returns>A callback that reads the range.</returns>
+    internal Func<ReadOnlyMemory<byte>> DeferMemory(int start, int count) => source.DeferMemory(start, count);
+
+    /// <summary>Finds a byte pattern in a range.</summary>
+    /// <param name="pattern">The pattern to find.</param>
+    /// <param name="start">The zero-based start offset.</param>
+    /// <param name="count">The number of bytes to search.</param>
+    /// <returns>The offset of the first match, or -1.</returns>
+    internal int IndexOf(ReadOnlySpan<byte> pattern, int start, int count) => source.IndexOf(pattern, start, count);
+
+    /// <summary>Finds the last occurrence of a byte pattern in a range.</summary>
+    /// <param name="pattern">The pattern to find.</param>
+    /// <param name="start">The zero-based start offset.</param>
+    /// <param name="count">The number of bytes to search.</param>
+    /// <returns>The offset of the last match, or -1.</returns>
+    internal int LastIndexOf(ReadOnlySpan<byte> pattern, int start, int count) => source.LastIndexOf(pattern, start, count);
 
     /// <summary>Gets or sets the current offset.</summary>
     public int Position { get; set; }
 
     /// <summary>Gets the total length of the data.</summary>
-    public int Length => data.Length;
+    public int Length => source.Length;
 
     /// <summary>Gets a value indicating whether the end of the data has been reached.</summary>
-    public bool AtEnd => Position >= data.Length;
+    public bool AtEnd => Position >= source.Length;
 
     /// <summary>Determines whether a byte is PDF whitespace.</summary>
     /// <param name="value">The byte to test.</param>
@@ -60,9 +122,9 @@ internal sealed partial class PdfLexer
     /// <summary>Skips whitespace and comments.</summary>
     public void SkipWhitespaceAndComments()
     {
-        while (Position < data.Length)
+        while (Position < source.Length)
         {
-            var current = data[Position];
+            var current = source.GetByte(Position);
 
             if (IsWhitespace(current))
             {
@@ -74,7 +136,7 @@ internal sealed partial class PdfLexer
             {
                 Position++;
 
-                while (Position < data.Length && data[Position] is not ((byte)'\n' or (byte)'\r'))
+                while (Position < source.Length && source.GetByte(Position) is not ((byte)'\n' or (byte)'\r'))
                 {
                     Position++;
                 }
@@ -95,14 +157,14 @@ internal sealed partial class PdfLexer
 
         SkipWhitespaceAndComments();
 
-        if (Position + keyword.Length > data.Length)
+        if (Position + keyword.Length > source.Length)
         {
             return false;
         }
 
         for (var index = 0; index < keyword.Length; index++)
         {
-            if (data[Position + index] != (byte)keyword[index])
+            if (source.GetByte(Position + index) != (byte)keyword[index])
             {
                 return false;
             }
@@ -110,8 +172,86 @@ internal sealed partial class PdfLexer
 
         var end = Position + keyword.Length;
 
-        if (end < data.Length && !IsWhitespaceOrDelimiter(data[end]))
+        if (end < source.Length && !IsWhitespaceOrDelimiter(source.GetByte(end)))
         {
+            return false;
+        }
+
+        Position = end;
+        return true;
+    }
+
+    /// <summary>
+    /// Reads a keyword when it is next, giving up when whitespace or comments push the keyword further
+    /// away than <paramref name="maxLookahead"/> bytes.
+    /// </summary>
+    /// <param name="keyword">The keyword to match, without whitespace.</param>
+    /// <param name="maxLookahead">The largest number of bytes may be skipped before the keyword.</param>
+    /// <returns><see langword="true"/> when the keyword was read and consumed.</returns>
+    /// <remarks>
+    /// A trailer dictionary sits right in front of the padding of a large raw file, and an unbounded
+    /// whitespace scan there would read the whole padding just to learn that no <c>stream</c> follows the
+    /// dictionary. The seek-based path uses this bounded probe; the contiguous path keeps the exact scan
+    /// it has always done.
+    /// </remarks>
+    internal bool TryReadKeywordBounded(string keyword, int maxLookahead)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(keyword);
+
+        var start = Position;
+        var limit = (int)Math.Min((long)source.Length, (long)start + maxLookahead);
+
+        while (true)
+        {
+            if (Position >= limit)
+            {
+                Position = start;
+                return false;
+            }
+
+            var current = GetByte(Position);
+
+            if (IsWhitespace(current))
+            {
+                Position++;
+                continue;
+            }
+
+            if (current == (byte)'%')
+            {
+                Position++;
+
+                while (Position < limit && GetByte(Position) is not ((byte)'\n' or (byte)'\r'))
+                {
+                    Position++;
+                }
+
+                continue;
+            }
+
+            break;
+        }
+
+        if (Position + keyword.Length > source.Length)
+        {
+            Position = start;
+            return false;
+        }
+
+        for (var index = 0; index < keyword.Length; index++)
+        {
+            if (GetByte(Position + index) != (byte)keyword[index])
+            {
+                Position = start;
+                return false;
+            }
+        }
+
+        var end = Position + keyword.Length;
+
+        if (end < source.Length && !IsWhitespaceOrDelimiter(GetByte(end)))
+        {
+            Position = start;
             return false;
         }
 
@@ -157,12 +297,12 @@ internal sealed partial class PdfLexer
 
         var start = Position;
 
-        if (Position >= data.Length)
+        if (Position >= source.Length)
         {
             return new PdfToken { Type = PdfTokenType.None, Start = start, End = start };
         }
 
-        var current = data[Position];
+        var current = source.GetByte(Position);
 
         switch (current)
         {
@@ -181,7 +321,7 @@ internal sealed partial class PdfLexer
                 return ReadLiteralString(start);
 
             case (byte)'<':
-                if (Position + 1 < data.Length && data[Position + 1] == (byte)'<')
+                if (Position + 1 < source.Length && source.GetByte(Position + 1) == (byte)'<')
                 {
                     Position += 2;
                     return new PdfToken { Type = PdfTokenType.DictionaryOpen, Start = start, End = Position };
@@ -190,7 +330,7 @@ internal sealed partial class PdfLexer
                 return ReadHexString(start);
 
             case (byte)'>':
-                if (Position + 1 < data.Length && data[Position + 1] == (byte)'>')
+                if (Position + 1 < source.Length && source.GetByte(Position + 1) == (byte)'>')
                 {
                     Position += 2;
                     return new PdfToken { Type = PdfTokenType.DictionaryClose, Start = start, End = Position };
@@ -218,9 +358,9 @@ internal sealed partial class PdfLexer
         // A number is one run of digits with at most one point and at most one exponent, which is the shape
         // the specification gives it: a second point or a second exponent therefore ends this number and
         // starts the next token.
-        while (Position < data.Length)
+        while (Position < source.Length)
         {
-            var current = data[Position];
+            var current = source.GetByte(Position);
 
             if (current >= (byte)'0' && current <= (byte)'9')
             {
@@ -254,7 +394,7 @@ internal sealed partial class PdfLexer
     // when the byte that follows is not a sign.
     private void ConsumeSignIfPresent()
     {
-        if (Position < data.Length && data[Position] is (byte)'+' or (byte)'-')
+        if (Position < source.Length && source.GetByte(Position) is (byte)'+' or (byte)'-')
         {
             Position++;
         }
@@ -266,7 +406,7 @@ internal sealed partial class PdfLexer
     /// <returns>The number token.</returns>
     private PdfToken CreateNumberToken(int start, bool sawExponent)
     {
-        var span = data.AsSpan(start, Position - start);
+        var span = source.GetSpan(start, Position - start);
 
         // The digits are parsed in place: a document's cross-reference table, its dictionaries and its
         // content streams are mostly numbers, and copying each one into a string first is a garbage

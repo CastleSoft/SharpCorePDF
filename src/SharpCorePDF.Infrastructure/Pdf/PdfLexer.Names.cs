@@ -17,7 +17,7 @@ internal sealed partial class PdfLexer
         Position++;
         var nameStart = Position;
 
-        while (Position < data.Length && !IsWhitespaceOrDelimiter(data[Position]))
+        while (Position < source.Length && !IsWhitespaceOrDelimiter(source.GetByte(Position)))
         {
             Position++;
         }
@@ -38,17 +38,17 @@ internal sealed partial class PdfLexer
     /// <param name="end">The offset just behind the last byte of the name.</param>
     /// <returns>The decoded name.</returns>
     private string DecodeName(int start, int end) =>
-        PdfNameDecoder.Decode(data.AsSpan(start, end - start));
+        PdfNameDecoder.Decode(source.GetSpan(start, end - start));
 
     private PdfToken ReadKeyword(int start)
     {
-        if (IsDelimiter(data[Position]))
+        if (IsDelimiter(source.GetByte(Position)))
         {
             Position++;
         }
         else
         {
-            while (Position < data.Length && !IsWhitespaceOrDelimiter(data[Position]))
+            while (Position < source.Length && !IsWhitespaceOrDelimiter(source.GetByte(Position)))
             {
                 Position++;
             }
@@ -57,7 +57,7 @@ internal sealed partial class PdfLexer
         return new PdfToken
         {
             Type = PdfTokenType.Keyword,
-            Text = Encoding.Latin1.GetString(data, start, Position - start),
+            Text = Encoding.Latin1.GetString(source.GetSpan(start, Position - start)),
             Start = start,
             End = Position,
         };
@@ -71,17 +71,17 @@ internal sealed partial class PdfLexer
         // size: half the digits, rounded up, because an odd number of digits pads the last byte.
         var first = Position;
         var digits = 0;
-        var end = data.Length;
+        var end = source.Length;
 
-        for (var index = Position; index < data.Length; index++)
+        for (var index = Position; index < source.Length; index++)
         {
-            if (data[index] == (byte)'>')
+            if (source.GetByte(index) == (byte)'>')
             {
                 end = index + 1;
                 break;
             }
 
-            if (PdfNameDecoder.TryParseHexDigit(data[index], out _))
+            if (PdfNameDecoder.TryParseHexDigit(source.GetByte(index), out _))
             {
                 digits++;
             }
@@ -95,7 +95,7 @@ internal sealed partial class PdfLexer
 
         for (var index = first; index < end; index++)
         {
-            var current = data[index];
+            var current = source.GetByte(index);
 
             if (current == (byte)'>')
             {

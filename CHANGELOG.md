@@ -25,6 +25,12 @@ What changed, from the point of view of someone who has to decide whether to ins
   unbreakable-row policies (ADR-0007, manual Chapter 28). A 1,000-page statement with 42 lines per page is
   built by the layout API and measured in `docs/measurements.md`; the validation corpus adds a three-page
   table report read back by qpdf, pypdf, pdfminer.six and MuPDF.
+- **An opt-in seek-based lazy read path.** `PdfEngineOptions.UseSeekBasedRead` reads a seekable source
+  through positioned reads behind a bounded 64 KiB page cache instead of materialising one `byte[]`, with
+  `SeekCacheBytes`, `MaxSeekReadBytes` and `SeekReadTimeout` limits recorded in ADR-0008 and §15 of
+  `docs/measurements.md`. The `byte[]` path stays the default and fallback; encrypted documents are refused
+  on the seek path, recovery-damaged tables fall back when they fit `MaxSourceBytes`, and one-shot
+  inspection, text/glyph extraction, merge and edit outputs match the full-read path.
 
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the version numbers
 follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version gets an entry here

@@ -1,0 +1,87 @@
+using SharpCorePDF.Domain.Exceptions;
+
+namespace SharpCorePDF.Infrastructure.Pdf;
+
+/// <summary>
+/// Opens a <see cref="PdfFileReader"/> through the seek-based path when the caller opted in and the
+/// stream can seek, and otherwise through the contiguous byte-array path.
+/// </summary>
+internal static class PdfDocumentOpener
+{
+    /// <summary>Opens a document from a stream.</summary>
+    /// <param name="sourceName">The name of the source, used in diagnostics.</param>
+    /// <param name="content">The stream positioned at the start of the document; it is not disposed.</param>
+    /// <param name="options">The engine options.</param>
+    /// <param name="password">The user or owner password, when the document is encrypted.</param>
+    /// <param name="cancellationToken">A token to cancel the read.</param>
+    /// <param name="allowSeekBasedRead">
+    /// Whether this operation may use the seek-based path; an incremental edit or a PDF/A analysis needs
+    /// the contiguous bytes and passes <see langword="false"/>.
+    /// </param>
+    /// <returns>The opened document.</returns>
+    public static async Task<PdfFileReader> OpenAsync(
+        string sourceName,
+        Stream content,
+        PdfEngineOptions options,
+        string? password,
+        CancellationToken cancellationToken,
+        bool allowSeekBasedRead = true)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (allowSeekBasedRead && options.UseSeekBasedRead && content.CanSeek && TryGetLength(content, out var origin, out var length))
+        {
+            try
+            {
+                var source = new PdfSeekSource(content, sourceName, options, cancellationToken);
+                var buffer = new PdfDocumentBuffer(source, options.SeekCacheBytes);
+                return new PdfFileReader(buffer, sourceName, options, password);
+            }
+            catch (PdfSourceFormatException exception)
+                when (exception.Detail.StartsWith(PdfCrossReferenceReader.SeekRecoveryRequiredDetail, StringComparison.Ordinal))
+            {
+                if (length > options.MaxSourceBytes)
+                {
+                    throw new PdfSourceFormatException(
+                        sourceName,
+                        $"{exception.Detail} The fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).",
+                        exception);
+                }
+
+                content.Position = origin;
+            }
+            catch (NotSupportedException)
+            {
+                content.Position = origin;
+            }
+        }
+
+        var bytes = await PdfByteReader
+            .ReadAllAsync(content, options.MaxSourceBytes, sourceName, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new PdfFileReader(bytes, sourceName, options, password);
+    }
+
+    private static bool TryGetLength(Stream content, out long origin, out long length)
+    {
+        origin = 0;
+        length = 0;
+
+        try
+        {
+            origin = content.Position;
+            length = content.Length - origin;
+            return length >= 0;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+}

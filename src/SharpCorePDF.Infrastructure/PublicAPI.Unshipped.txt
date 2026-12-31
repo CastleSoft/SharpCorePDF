@@ -164,3 +164,12 @@ static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableColumn.operat
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableColumn.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableColumn? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableColumn? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableOptions.operator !=(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableOptions? right) -> bool
 static SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableOptions.operator ==(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableOptions? left, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportTableOptions? right) -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxSeekReadBytes.get -> long
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxSeekReadBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekCacheBytes.get -> int
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekCacheBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekReadTimeout.get -> System.TimeSpan
+SharpCorePDF.Infrastructure.PdfEngineOptions.SeekReadTimeout.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseSeekBasedRead.get -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseSeekBasedRead.init -> void
+SharpCorePDF.Infrastructure.PdfDocumentReader.PrefersSeekBasedRead.get -> bool

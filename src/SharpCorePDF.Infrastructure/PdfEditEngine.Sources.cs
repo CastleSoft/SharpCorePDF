@@ -134,11 +134,9 @@ public sealed partial class PdfEditEngine
         var displayName = content.DisplayName;
 
         await using var stream = await content.OpenReadAsync(cancellationToken).ConfigureAwait(false);
-        var bytes = await PdfByteReader
-            .ReadAllAsync(stream, options.MaxSourceBytes, displayName, cancellationToken)
+        var reader = await PdfDocumentOpener
+            .OpenAsync(displayName, stream, options, password, cancellationToken)
             .ConfigureAwait(false);
-
-        var reader = new PdfFileReader(bytes, displayName, options, password);
 
         if (reader.IsEncrypted && reader.Security is null)
         {

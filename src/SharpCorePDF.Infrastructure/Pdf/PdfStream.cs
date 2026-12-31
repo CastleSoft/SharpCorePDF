@@ -17,20 +17,48 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// </remarks>
 internal sealed class PdfStream : PdfObject
 {
+    private ReadOnlyMemory<byte> raw;
+    private Func<ReadOnlyMemory<byte>>? pending;
+
     /// <summary>Initializes a new instance of the <see cref="PdfStream"/> class.</summary>
     /// <param name="dictionary">The stream dictionary.</param>
     /// <param name="raw">The raw, still encoded bytes; a view of the document when it comes from a parsed file.</param>
     public PdfStream(PdfDictionary dictionary, ReadOnlyMemory<byte> raw)
     {
         Dictionary = dictionary;
-        Raw = raw;
+        this.raw = raw;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PdfStream"/> class with a deferred body.</summary>
+    /// <param name="dictionary">The stream dictionary.</param>
+    /// <param name="rawSource">Reads the raw body the first time it is asked for.</param>
+    public PdfStream(PdfDictionary dictionary, Func<ReadOnlyMemory<byte>> rawSource)
+    {
+        Dictionary = dictionary;
+        pending = rawSource ?? throw new ArgumentNullException(nameof(rawSource));
     }
 
     /// <summary>Gets the stream dictionary.</summary>
     public PdfDictionary Dictionary { get; }
 
     /// <summary>Gets the raw, still encoded bytes of the stream.</summary>
-    public ReadOnlyMemory<byte> Raw { get; }
+    /// <remarks>
+    /// A stream read through the seek-based path keeps only its dictionary until these bytes are asked
+    /// for, so resolving an image object that a text read only inspects does not read its payload.
+    /// </remarks>
+    public ReadOnlyMemory<byte> Raw
+    {
+        get
+        {
+            if (pending is not null)
+            {
+                raw = pending();
+                pending = null;
+            }
+
+            return raw;
+        }
+    }
 
 
     /// <inheritdoc />

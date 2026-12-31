@@ -81,9 +81,20 @@ if (args.Contains("--editor"))
 // the bytes it was handed — and are the baseline `docs/adr/0004-buffer-model.md` is decided on:
 //
 //   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --large
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --lazy
 if (args.Contains("--large"))
 {
     await LargeDocuments();
+    return;
+}
+
+// The seek-based lazy rows answer the question that opened ADR-008: what does a document larger than the
+// default MaxSourceBytes cost when it is read through positioned reads instead of being materialised?
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --lazy
+if (args.Contains("--lazy"))
+{
+    await LazyDocuments();
     return;
 }
 
@@ -244,7 +255,7 @@ static string? JsonTarget(string[] arguments)
         return null;
     }
 
-    if (arguments.Any(argument => argument is "--content" or "--author" or "--creator" or "--editor" or "--large" or "--single"))
+    if (arguments.Any(argument => argument is "--content" or "--author" or "--creator" or "--editor" or "--large" or "--lazy" or "--single"))
     {
         throw new ArgumentException("--json summarizes the default merge table; run it without a mode flag.");
     }
@@ -522,21 +533,91 @@ static async Task LargeDocuments()
     var reader = new PdfContentReaderService(new PdfPageContentReader());
     var merger = new PdfMergerService(new PdfDocumentReader(), new PdfMergeEngine());
     var editor = new PdfDocumentEditorService(new PdfDocumentReader(), new PdfEditEngine());
+    var lazy = PdfEngineOptions.Default with { UseSeekBasedRead = true };
+    var lazyInspector = new PdfInspectorService(new PdfDocumentReader(lazy));
+    var lazyReader = new PdfContentReaderService(new PdfPageContentReader(lazy));
+    var lazyMerger = new PdfMergerService(new PdfDocumentReader(lazy), new PdfMergeEngine(lazy));
+    var lazyEditor = new PdfDocumentEditorService(new PdfDocumentReader(lazy), new PdfEditEngine(lazy));
 
     // One warm-up on the same document, so JIT and the first page tree are not part of the first row.
     await inspector.InspectAsync(new PdfFileSource(path));
+    await lazyInspector.InspectAsync(new PdfFileSource(path));
 
     await LargeRow("bytes read from disk, no parsing", size, () => ReadBytes(path));
     await LargeRow(
         "open + inspect",
         size,
         async () => (await inspector.InspectAsync(new PdfFileSource(path))).PageCount);
+    await LargeRow(
+        "seek-based open + inspect",
+        size,
+        async () => (await lazyInspector.InspectAsync(new PdfFileSource(path))).PageCount);
     await LargeRow("merge 10 of its pages", size, () => MergeTen(merger, path));
+    await LargeRow("seek-based merge 10 of its pages", size, () => MergeTen(lazyMerger, path));
     await LargeRow("edit one page of it", size, () => EditOne(editor, path));
+    await LargeRow("seek-based edit one page", size, () => EditOne(lazyEditor, path));
     await LargeRow(
         "text of page 1",
         size,
         async () => (await reader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(1, 1))).Count);
+    await LargeRow(
+        "seek-based text of page 1",
+        size,
+        async () => (await lazyReader.ReadTextAsync(new PdfFileSource(path), PageRange.FromTo(1, 1))).Count);
+
+    Console.WriteLine(
+        $"{"",46}   live after GC {ManagedHeapBytes() / 1024.0 / 1024.0,5:N1} MB, "
+        + $"process peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0,6:N1} MB");
+}
+
+/// <summary>Measures the seek-based path on a 600 MiB padded fixture, past the default MaxSourceBytes.</summary>
+/// <returns>A task that completes when the rows are printed.</returns>
+static async Task LazyDocuments()
+{
+    const int Megabytes = 600;
+    var assets = Path.Combine(RepositoryRoot(), "tests", "SharpCorePDF.Tests", "Assets");
+    var scratch = Path.Combine(Path.GetTempPath(), "scpdf-assets");
+    Directory.CreateDirectory(scratch);
+
+    const int Pages = 10;
+
+    // A generated text document carries real content streams and fonts, which SafeWebCore does not: its
+    // pages are scans, so a text row on it would measure nothing past the page tree.
+    var textSource = Path.Combine(scratch, $"large-{Megabytes}mb-text-src.pdf");
+    File.WriteAllBytes(textSource, ContentFixtures.Text(Pages));
+    var path = Pad(
+        textSource,
+        Path.Combine(scratch, $"large-{Megabytes}mb-text.pdf"),
+        Megabytes * 1024 * 1024);
+    var size = new FileInfo(path).Length;
+    var options = PdfEngineOptions.Default with { UseSeekBasedRead = true };
+    var inspector = new PdfInspectorService(new PdfDocumentReader(options));
+    var reader = new PdfContentReaderService(new PdfPageContentReader(options));
+
+    Console.WriteLine(
+        $"environment: {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSArchitecture}, "
+        + $"{Environment.ProcessorCount} logical cores, server GC {GCSettings.IsServerGC}");
+    Console.WriteLine(
+        $"large document: {size / 1024.0 / 1024.0:N1} MB of padded fixture ({Path.GetFileName(path)}), "
+        + $"{PdfEngineOptions.Default.MaxSourceBytes / 1024.0 / 1024.0:N0} MiB default MaxSourceBytes, "
+        + $"seek cache {options.SeekCacheBytes / 1024.0 / 1024.0:N0} MiB");
+    Console.WriteLine();
+
+    // One warm-up on the same document, so JIT and the first page tree are not part of the first row.
+    await inspector.InspectAsync(new PdfFileSource(path));
+
+    await LargeRow(
+        "seek-based open + inspect",
+        size,
+        async () => (await inspector.InspectAsync(new PdfFileSource(path))).PageCount);
+    await LargeRow(
+        "seek-based text of page 1",
+        size,
+        () => CountWords(new PdfFileSource(path), reader, PageRange.FromTo(1, 1)));
+    await LargeRow(
+        "seek-based text of last page",
+        size,
+        () => CountWords(new PdfFileSource(path), reader, PageRange.FromTo(Pages, Pages)));
 
     Console.WriteLine(
         $"{"",46}   live after GC {ManagedHeapBytes() / 1024.0 / 1024.0,5:N1} MB, "
@@ -738,39 +819,56 @@ static string RepositoryRoot()
 /// <returns>The path of the padded copy.</returns>
 static string Pad(string source, string destination, int size)
 {
-    var text = Encoding.Latin1.GetString(File.ReadAllBytes(source));
+    var bytes = File.ReadAllBytes(source);
 
-    if (text.Length < size)
+    if (bytes.Length >= size)
     {
-        var extra = size - text.Length;
-        var padding = new char[extra];
-        var written = 0;
-
-        // Comment lines are whitespace to a reader and cannot contain the trailer keyword; the tail is
-        // spaces, so that the keyword itself is never swallowed by a comment.
-        while (written + 81 <= extra)
-        {
-            padding[written++] = '%';
-
-            for (var index = 0; index < 79; index++)
-            {
-                padding[written++] = 'p';
-            }
-
-            padding[written++] = '\n';
-        }
-
-        while (written < extra)
-        {
-            padding[written++] = ' ';
-        }
-
-        var at = text.LastIndexOf("startxref", StringComparison.Ordinal);
-        text = string.Concat(text.AsSpan(0, at), new string(padding), text.AsSpan(at));
+        File.WriteAllBytes(destination, bytes);
+        return destination;
     }
 
-    File.WriteAllBytes(destination, Encoding.Latin1.GetBytes(text));
+    var at = bytes.AsSpan().LastIndexOf("startxref"u8);
 
+    if (at < 0)
+    {
+        at = bytes.Length;
+    }
+
+    var extra = size - bytes.Length;
+    var line = new byte[81];
+    line[0] = (byte)'%';
+    line.AsSpan(1, 79).Fill((byte)'p');
+    line[80] = (byte)'\n';
+    var spaces = new byte[128];
+    spaces.AsSpan().Fill((byte)' ');
+    var directory = Path.GetDirectoryName(destination);
+
+    if (!string.IsNullOrEmpty(directory))
+    {
+        Directory.CreateDirectory(directory);
+    }
+
+    using var output = File.Create(destination);
+    output.Write(bytes.AsSpan(0, at));
+
+    // Comment lines are whitespace to a reader and cannot contain the trailer keyword; the tail is
+    // spaces, so that the keyword itself is never swallowed by a comment.
+    var remaining = extra;
+
+    while (remaining >= line.Length)
+    {
+        output.Write(line);
+        remaining -= line.Length;
+    }
+
+    while (remaining > 0)
+    {
+        var take = Math.Min(remaining, spaces.Length);
+        output.Write(spaces.AsSpan(0, take));
+        remaining -= take;
+    }
+
+    output.Write(bytes.AsSpan(at));
     return destination;
 }
 

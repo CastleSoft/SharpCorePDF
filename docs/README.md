@@ -9,7 +9,7 @@ long-form reference for the API.
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 1,795 tests cover and why the repeated names are not duplicates.
+- **[Test inventory](test-inventory.md)** — what the 1,807 tests cover and why the repeated names are not duplicates.
 - **[Roadmap and feature history](history/roadmap.md)** — the eight workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 
@@ -18,7 +18,7 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.12.0.pdf)** — 135 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.12.0.pdf)** — 136 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
   file-name order is the chapter order. This edition describes `1.12.0`. Chapters 16 to 19 were written
@@ -108,13 +108,13 @@ page, running footer and bookmarks stay in step.
 | [`competitive-scoreboard.md`](competitive-scoreboard.md) | How to measure against pinned PdfPig and PDFsharp builds without shipping them: harness boundary, scenarios, label conventions, and the current local baseline. |
 | [`parity/README.md`](parity/README.md) | The fixture corpus: manifest, provenance, licence, regeneration command and the integrity test. |
 | [`api/1.1-api-review.md`](api/1.1-api-review.md) | The Phase 0 API review: placement, immutability, naming, dependency and platform rules for the 1.1 surface. |
-| [`measurements.md`](measurements.md) | The recorded cost of a merge, of a content read and of writing a page — allocations, wall time, throughput, retained heap and output bytes — and the performance and memory budgets they are read against, plus §10 on what a 100 MB document costs. |
+| [`measurements.md`](measurements.md) | The recorded cost of a merge, of a content read and of writing a page — allocations, wall time, throughput, retained heap and output bytes — and the performance and memory budgets they are read against, plus §10 on what a 100 MB document costs, §14 on content compression and the streaming writer, and §15 on the opt-in seek-based lazy read path. |
 | [`roadmap-gap-analysis.md`](roadmap-gap-analysis.md) | The roadmap feedback read against this tree: which of its nine items had already shipped, which were the same capability under another name, what was genuinely missing, and the command output behind every claim (build, both test legs, the AOT publish and its measured start-up, the external validators, the mutation readings). |
 | [`validation.md`](validation.md) | The fifteen independent validation checks: which readers that share no code with this library read its output (and which corpora and fuzzers its input), how each check was shown to fail before it was trusted, how to run them locally, and the defects they found that are not fixed yet. |
 | [`mutation-testing.md`](mutation-testing.md) | What the suite would notice changing: the Stryker configuration, how to read a report, the statuses that count toward the score, and the recorded runs — what each survivor says about the tests, what moved between two readings, and the one assertion that was withdrawn after `1.4.0` and what it cost. |
 | [`aot.md`](aot.md) | The Native AOT and trimming claim: what the packages declare, the one overload that is outside it, the smoke app that proves it on win-x64 and linux-x64, and what AOT changes. |
 | [`release-checklist.md`](release-checklist.md) | The gates a version has to clear before it reaches nuget.org: version, packages, tests, coverage, changelog, symbols and the dry run. |
-| [`adr/`](adr/) | Architecture decision records. ADR-001 records the creation, editing and reading product boundary and the PDFsharp/PdfPig parity target; ADR-002 records the new-code coverage figure `1.1.0` ships with and the `1.2` task that closes it; ADR-003 records why the per-letter read model stays a record graph until 2.0, with the measurement that decided it; ADR-004 records the buffer-model decision — one `byte[]`, no pipelines, and the second read in a merge that is left open for approval; ADR-007 records the additive paginated report layout profile and its narrow scope and policies. |
+| [`adr/`](adr/) | Architecture decision records. ADR-001 records the creation, editing and reading product boundary and the PDFsharp/PdfPig parity target; ADR-002 records the new-code coverage figure `1.1.0` ships with and the `1.2` task that closes it; ADR-003 records why the per-letter read model stays a record graph until 2.0, with the measurement that decided it; ADR-004 records the buffer-model decision — one `byte[]`, no pipelines, and the second read in a merge that is left open for approval; ADR-007 records the additive paginated report layout profile and its narrow scope and policies; ADR-008 records the opt-in seek-based lazy read path that supersedes part of ADR-004. |
 | [`foundation-readiness.md`](foundation-readiness.md) | Every .NET Foundation eligibility criterion mapped to a repository artifact, with the remaining gaps named. |
 | [`foundation-application.md`](foundation-application.md) | The eight conditions that decide when the Foundation application is filed, and the answers it will contain. |
 

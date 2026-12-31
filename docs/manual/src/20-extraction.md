@@ -225,7 +225,8 @@ Three rules about lifetime, because they are the ones a caller gets wrong:
 * **The session owns the parse, not your source.** `OpenAsync` reads the source into the session; the stream
   is released before the call returns, and disposing the session disposes neither the source nor the file it
   named. The document itself stays in memory for the life of the session, which is the cost the saved opens
-  are paid against.
+  are paid against. The opt-in seek-based read path (Chapter 10) serves the one-shot extraction calls; a
+  session always keeps the contiguous bytes because the stream is released before `OpenAsync` returns.
 * **A disposed session refuses every question** with `ObjectDisposedException`, so a caller that has finished
   with a document cannot keep reading it by accident. Disposing twice is harmless.
 * **A session is not thread-safe.** One caller owns it from open to dispose; open a second session for a

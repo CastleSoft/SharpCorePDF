@@ -864,3 +864,57 @@ The uncompressed default still leaves the existing reproducibility tests byte-id
   six profiles through `PdfAWriter` and asserts `IsWritten` and empty `UnsatisfiedRequirements`.
 * **fontTools was not installed** for `validate-fonts.py`, so that checker skipped the embedded-font
   documents; qpdf decoded their font programs without error and pypdf/pdfminer/MuPDF extracted their text.
+## 15. Seek-based lazy reads (2026-12-31)
+
+[`adr/0008-seek-based-lazy-reader.md`](adr/0008-seek-based-lazy-reader.md) adds the opt-in seek-based read
+path (`PdfEngineOptions.UseSeekBasedRead`) that resolves the trailer, cross-reference tables/streams and
+objects through positioned reads behind a bounded 64 KiB page cache instead of materialising the whole
+stream into one `byte[]`. The `byte[]` path stays the default and the fallback.
+
+Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), one
+process, median of three measured rounds after one warm-up. The machine differs from the x64 12-core rows
+above, so compare allocation ratios and before/after rows on this page rather than absolute times across
+machines.
+
+### 100 MiB padded fixture (`SafeWebCore.pdf`)
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --large
+```
+
+| Row | Allocated | x input | Median wall | Units |
+| --- | --- | --- | --- | --- |
+| bytes read from disk, no parsing | 100.0 MB | 1.00 | 18.7 ms | 104,857,600 B |
+| open + inspect (default `byte[]`) | 100.1 MB | 1.00 | 284.4 ms | 6 pages |
+| **seek-based open + inspect** | **0.9 MB** | **0.01** | **8.3 ms** | 6 pages |
+| merge 10 of its pages (default) | 104.2 MB | 1.04 | 569.0 ms | 931,370 B |
+| **seek-based merge 10 of its pages** | **7.0 MB** | **0.07** | **12.6 ms** | 931,370 B |
+| edit one page of it (default) | 104.2 MB | 1.04 | 493.0 ms | 931,225 B |
+| **seek-based edit one page** | **7.0 MB** | **0.07** | **3.5 ms** | 931,225 B |
+| text of page 1 (default) | 103.7 MB | 1.04 | 270.6 ms | 0 blocks |
+| **seek-based text of page 1** | **2.6 MB** | **0.03** | **7.9 ms** | 0 blocks |
+
+The padded `SafeWebCore` pages are scans, so the text row reports zero blocks on both paths; it measures the
+read path's own allocations rather than extracted words. Live heap after the run: 134.3 MB; process peak
+working set: 280.4 MB (the default rows hold a 100 MiB source and captured output in turn).
+
+### 600 MiB padded generated text fixture
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --lazy
+```
+
+The document is larger than the default 512 MiB `MaxSourceBytes` and is refused by the default path before
+parsing. It is a generated 10-page text document (a paragraph and fonts on every page) padded with 81-byte
+comment lines by streaming, so the harness's own padding is not part of the measured working set.
+
+| Row | Allocated | x input | Median wall | Units |
+| --- | --- | --- | --- | --- |
+| **seek-based open + inspect** | **0.2 MB** | **0.00** | **7.0 ms** | 10 pages |
+| **seek-based text of page 1** | **0.3 MB** | **0.00** | **8.1 ms** | 82 words |
+| **seek-based text of last page** | **0.3 MB** | **0.00** | **6.8 ms** | 82 words |
+
+Live heap after the run: **0.3 MB**; process peak working set: **37.2 MB** (runtime and harness included).
+The first and last page of the padded fixture match the full-read baseline text, glyphs and warnings in
+`PdfSeekBasedReaderTests`, including the refusal cases (encrypted, recovery-damaged over the limit,
+truncated stream) and the cancellation/deadline/budget tests.

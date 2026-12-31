@@ -150,10 +150,20 @@ defaults are deliberately permissive:
 | `ReconstructCrossReferenceOnFailure` | `true` | Rebuild a damaged or missing cross-reference table by scanning |
 | `VerifyOutput` | `false` | Re-read the written document and check its page count |
 | `WriteBinaryMarker` | `true` | Write the binary comment after the `%PDF` header |
+| `UseSeekBasedRead` | `false` | Read a seekable source through positioned reads behind a bounded cache instead of materialising a `byte[]` |
+| `SeekCacheBytes` | 4 MiB | Largest number of bytes the seek-based page cache keeps alive (64 KiB to 256 MiB) |
+| `MaxSeekReadBytes` | 1 GiB | Largest number of bytes one seek-based read may take through positioned reads |
+| `SeekReadTimeout` | 10 minutes | Wall-clock deadline of one seek-based read; past it `PdfReadLimitException` is thrown |
 
-The source limit is enforced by the reader, and exceeding it throws `PdfSourceFormatException` with a
-detail that names the limit. It is not a streaming cap: the whole source is held in memory while it is
-processed, so the practical ceiling is your process's memory budget, not the number on the option.
+The source limit is enforced by the reader on the default `byte[]` path, and exceeding it throws
+`PdfSourceFormatException` with a detail that names the limit. It is not a streaming cap: by default the
+whole source is held in memory while it is processed, so the practical ceiling is your process's memory
+budget, not the number on the option. With `UseSeekBasedRead` enabled and a seekable stream, the document
+is resolved through positioned reads behind the bounded page cache: it is not materialised and is not
+refused solely by `MaxSourceBytes`. That path has its own recorded limits (encrypted documents are
+refused, a damaged table falls back to the full-read path when the source fits `MaxSourceBytes`, and
+operations that need contiguous bytes stay on the full-read path); Chapter 8 explains them and Chapter 11
+describes the architecture.
 
 `MaxDecodedStreamBytes` bounds what a stream decodes to, which the source limit does not: Flate reaches about
 a thousand to one, so a one-megabyte document can ask for a gigabyte. A content stream, form or font program
@@ -199,7 +209,11 @@ With the configuration overload, the section names map directly to the property 
     "MaxPagesPerSource": 50000,
     "ReconstructCrossReferenceOnFailure": true,
     "VerifyOutput": false,
-    "WriteBinaryMarker": true
+    "WriteBinaryMarker": true,
+    "UseSeekBasedRead": false,
+    "SeekCacheBytes": 4194304,
+    "MaxSeekReadBytes": 1073741824,
+    "SeekReadTimeout": "00:10:00"
   }
 }
 ```

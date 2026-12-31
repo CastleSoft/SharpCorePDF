@@ -30,7 +30,12 @@ internal sealed partial class PdfObjectParser
             Position = (int)(dataStart + direct);
             TryReadKeyword("endstream");
 
-            return new PdfStream(dictionary, ReadStreamBody(lexer.Memory.Slice(dataStart, (int)direct)));
+            if (lexer.Source.IsSeekBased && security is null)
+            {
+                return new PdfStream(dictionary, lexer.DeferMemory(dataStart, (int)direct));
+            }
+
+            return new PdfStream(dictionary, ReadStreamBody(lexer.GetMemory(dataStart, (int)direct)));
         }
 
         return ReadStreamByScanning(dictionary, dataStart);
@@ -55,16 +60,16 @@ internal sealed partial class PdfObjectParser
     {
         var position = Position;
 
-        if (position < lexer.Length && lexer.Data[position] == (byte)'\r')
+        if (position < lexer.Length && lexer.GetByte(position) == (byte)'\r')
         {
             position++;
 
-            if (position < lexer.Length && lexer.Data[position] == (byte)'\n')
+            if (position < lexer.Length && lexer.GetByte(position) == (byte)'\n')
             {
                 position++;
             }
         }
-        else if (position < lexer.Length && lexer.Data[position] == (byte)'\n')
+        else if (position < lexer.Length && lexer.GetByte(position) == (byte)'\n')
         {
             position++;
         }
@@ -80,7 +85,7 @@ internal sealed partial class PdfObjectParser
             return false;
         }
 
-        var probe = new PdfLexer(lexer.Data, position);
+        var probe = PdfLexer.FromBuffer(lexer.Source, position);
         return probe.TryReadKeyword("endstream");
     }
 
@@ -100,7 +105,6 @@ internal sealed partial class PdfObjectParser
 
     private PdfStream ReadStreamByScanning(PdfDictionary dictionary, int dataStart)
     {
-        var data = lexer.Data;
         var isCompressed = PdfFilters.HasFlateCompression(dictionary);
         var searchFrom = dataStart;
         var inflated = 0;
@@ -109,18 +113,18 @@ internal sealed partial class PdfObjectParser
         ReadOnlyMemory<byte>? inflatingCandidate = null;
         var inflatingCandidateEnd = dataStart;
 
-        while (searchFrom < data.Length)
+        while (searchFrom < lexer.Length)
         {
-            var index = FindEndStream(data, searchFrom);
+            var index = FindEndStream(lexer, searchFrom);
 
             if (index < 0)
             {
                 break;
             }
 
-            var end = TrimTrailingEol(data, dataStart, index);
+            var end = TrimTrailingEol(lexer, dataStart, index);
 
-            var candidate = ReadStreamBody(lexer.Memory.Slice(dataStart, end - dataStart));
+            var candidate = ReadStreamBody(lexer.GetMemory(dataStart, end - dataStart));
 
             if (firstCandidate is null)
             {
@@ -171,17 +175,17 @@ internal sealed partial class PdfObjectParser
     }
 
     /// <summary>Removes the end of line that a writer puts between the data and the keyword.</summary>
-    /// <param name="data">The bytes of the document.</param>
+    /// <param name="lexer">The lexer over the document.</param>
     /// <param name="dataStart">The offset the stream data starts at.</param>
     /// <param name="end">The offset the keyword was found at.</param>
     /// <returns>The offset the stream data ends at.</returns>
-    private static int TrimTrailingEol(byte[] data, int dataStart, int end)
+    private static int TrimTrailingEol(PdfLexer lexer, int dataStart, int end)
     {
-        if (end > dataStart && data[end - 1] == (byte)'\n')
+        if (end > dataStart && lexer.GetByte(end - 1) == (byte)'\n')
         {
             end--;
 
-            if (end > dataStart && data[end - 1] == (byte)'\r')
+            if (end > dataStart && lexer.GetByte(end - 1) == (byte)'\r')
             {
                 end--;
             }
@@ -189,7 +193,7 @@ internal sealed partial class PdfObjectParser
             return end;
         }
 
-        if (end > dataStart && data[end - 1] == (byte)'\r')
+        if (end > dataStart && lexer.GetByte(end - 1) == (byte)'\r')
         {
             end--;
         }
@@ -197,33 +201,31 @@ internal sealed partial class PdfObjectParser
         return end;
     }
 
-    private static int FindEndStream(byte[] data, int from)
+    private static int FindEndStream(PdfLexer lexer, int from)
     {
-        var span = data.AsSpan();
         var index = Math.Max(from, 1);
 
-        while (index + 9 <= data.Length)
+        while (index + 9 <= lexer.Length)
         {
-            // A stream body is the bulk run a scan like this exists for: the search for the 'e' of
-            // "endstream" walks hundreds of kilobytes of image or font data at a vector a time, and only
-            // the few positions it lands on pay for the nine-byte comparison.
-            var found = SimdByteScan.IndexOf(span[index..], (byte)'e');
+            // A stream body is the bulk run a scan like this exists for: the search walks hundreds of
+            // kilobytes of image or font data at a vector a time, and only the few positions it lands on
+            // pay for the nine-byte comparison.
+            var found = lexer.IndexOf("endstream"u8, index, lexer.Length - index);
 
             if (found < 0)
             {
                 return -1;
             }
 
-            index += found;
+            index = found;
 
-            if (index + 9 > data.Length)
+            if (index + 9 > lexer.Length)
             {
                 return -1;
             }
 
-            if (span.Slice(index, 9).SequenceEqual("endstream"u8)
-                && PdfLexer.IsWhitespace(data[index - 1])
-                && (index + 9 >= data.Length || PdfLexer.IsWhitespaceOrDelimiter(data[index + 9])))
+            if (PdfLexer.IsWhitespace(lexer.GetByte(index - 1))
+                && (index + 9 >= lexer.Length || PdfLexer.IsWhitespaceOrDelimiter(lexer.GetByte(index + 9))))
             {
                 return index;
             }

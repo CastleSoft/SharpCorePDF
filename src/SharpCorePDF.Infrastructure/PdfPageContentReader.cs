@@ -38,21 +38,21 @@ public sealed partial class PdfPageContentReader : IPdfPageContentReader
     /// <param name="content">The stream to read; it is not disposed.</param>
     /// <param name="password">The password, when the document is encrypted.</param>
     /// <param name="cancellationToken">A token to cancel the read.</param>
+    /// <param name="allowSeekBasedRead">Whether the operation may use the seek-based path.</param>
     /// <returns>The opened document.</returns>
     internal async Task<PdfFileReader> OpenAsync(
         string sourceName,
         Stream content,
         string? password,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowSeekBasedRead = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         ArgumentNullException.ThrowIfNull(content);
 
-        var bytes = await PdfByteReader
-            .ReadAllAsync(content, options.MaxSourceBytes, sourceName, cancellationToken)
+        return await PdfDocumentOpener
+            .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead)
             .ConfigureAwait(false);
-
-        return new PdfFileReader(bytes, sourceName, options, password);
     }
 
     /// <summary>Selects the pages a range names, clamped to the pages the document has.</summary>

@@ -47,8 +47,11 @@ internal sealed partial class PdfObjectParser
         }
 
         var position = Position;
+        var hasStream = lexer.Source.IsSeekBased
+            ? lexer.TryReadKeywordBounded("stream", PdfLexer.StreamKeywordLookahead)
+            : lexer.TryReadKeyword("stream");
 
-        if (lexer.TryReadKeyword("stream"))
+        if (hasStream)
         {
             return ReadStream(dictionary);
         }

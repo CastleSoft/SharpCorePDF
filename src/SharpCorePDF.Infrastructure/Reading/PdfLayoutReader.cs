@@ -134,7 +134,12 @@ public sealed class PdfLayoutReader : IPdfPageLayoutReader
         string? password = null,
         CancellationToken cancellationToken = default)
     {
-        var document = await reader.OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        // The session outlives the stream the caller opened: the application service disposes it once
+        // OpenAsync returns, so the session keeps the full-read bytes rather than a live stream.
+        var document = await reader
+            .OpenAsync(sourceName, content, password, cancellationToken, allowSeekBasedRead: false)
+            .ConfigureAwait(false);
+
         return new PdfLayoutSession(document);
     }
 }

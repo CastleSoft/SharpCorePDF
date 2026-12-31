@@ -53,22 +53,22 @@ internal sealed partial class PdfCrossReferenceReader
 
         while (searchFrom < data.Length)
         {
-            var index = data.AsSpan(searchFrom).IndexOf("obj"u8);
+            var index = data.IndexOf("obj"u8, searchFrom, data.Length - searchFrom);
 
             if (index < 0)
             {
                 break;
             }
 
-            var position = searchFrom + index;
+            var position = index;
             searchFrom = position + 3;
 
-            if (position + 3 < data.Length && !PdfLexer.IsWhitespaceOrDelimiter(data[position + 3]))
+            if (position + 3 < data.Length && !PdfLexer.IsWhitespaceOrDelimiter(data.GetByte(position + 3)))
             {
                 continue;
             }
 
-            if (position < 1 || !PdfLexer.IsWhitespace(data[position - 1]))
+            if (position < 1 || !PdfLexer.IsWhitespace(data.GetByte(position - 1)))
             {
                 continue;
             }
@@ -101,21 +101,23 @@ internal sealed partial class PdfCrossReferenceReader
     {
         value = 0;
 
-        while (cursor > 0 && PdfLexer.IsWhitespace(data[cursor - 1]))
+        while (cursor > 0 && PdfLexer.IsWhitespace(data.GetByte(cursor - 1)))
         {
             cursor--;
         }
 
         var end = cursor;
 
-        while (cursor > 0 && data[cursor - 1] >= (byte)'0' && data[cursor - 1] <= (byte)'9')
+        while (cursor > 0
+            && data.GetByte(cursor - 1) >= (byte)'0'
+            && data.GetByte(cursor - 1) <= (byte)'9')
         {
             cursor--;
         }
 
         return end != cursor
             && long.TryParse(
-                Encoding.Latin1.GetString(data, cursor, end - cursor),
+                Encoding.Latin1.GetString(data.GetSpan(cursor, end - cursor)),
                 System.Globalization.NumberStyles.Integer,
                 System.Globalization.CultureInfo.InvariantCulture,
                 out value);
@@ -123,7 +125,7 @@ internal sealed partial class PdfCrossReferenceReader
 
     private PdfDictionary? FindLastTrailer()
     {
-        var index = data.AsSpan().LastIndexOf("trailer"u8);
+        var index = data.LastIndexOf("trailer"u8, 0, data.Length);
 
         while (index >= 0)
         {
@@ -134,7 +136,7 @@ internal sealed partial class PdfCrossReferenceReader
                 return trailer;
             }
 
-            index = index == 0 ? -1 : data.AsSpan(0, index).LastIndexOf("trailer"u8);
+            index = index == 0 ? -1 : data.LastIndexOf("trailer"u8, 0, index);
         }
 
         return FindCrossReferenceStreamTrailer() ?? FindCatalogTrailer();
@@ -199,7 +201,7 @@ internal sealed partial class PdfCrossReferenceReader
             return false;
         }
 
-        var window = data.AsSpan((int)offset, (int)Math.Min(512, data.Length - offset));
+        var window = data.GetSpan((int)offset, (int)Math.Min(512, data.Length - offset));
 
         return window.IndexOf("/ObjStm"u8) >= 0;
     }
@@ -238,7 +240,7 @@ internal sealed partial class PdfCrossReferenceReader
             .Select(entry => entry.Offset)
             .OrderByDescending(offset => offset))
         {
-            var window = data.AsSpan((int)offset, (int)Math.Min(512, data.Length - offset));
+            var window = data.GetSpan((int)offset, (int)Math.Min(512, data.Length - offset));
 
             if (window.IndexOf("/XRef"u8) < 0)
             {

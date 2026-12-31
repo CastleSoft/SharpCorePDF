@@ -17,9 +17,9 @@ internal sealed partial class PdfLexer
         using var bytes = new PooledByteBuffer(InitialStringCapacity);
         var depth = 1;
 
-        while (Position < data.Length)
+        while (Position < source.Length)
         {
-            var current = data[Position++];
+            var current = source.GetByte(Position++);
 
             if (current == (byte)'\\')
             {
@@ -70,12 +70,12 @@ internal sealed partial class PdfLexer
     /// <returns><see langword="false"/> when the backslash was the last byte of the source.</returns>
     private bool TryReadEscape(PooledByteBuffer bytes)
     {
-        if (Position >= data.Length)
+        if (Position >= source.Length)
         {
             return false;
         }
 
-        var escaped = data[Position++];
+        var escaped = source.GetByte(Position++);
 
         switch (escaped)
         {
@@ -128,11 +128,11 @@ internal sealed partial class PdfLexer
         var digits = 1;
 
         while (digits < 3
-            && Position < data.Length
-            && data[Position] >= (byte)'0'
-            && data[Position] <= (byte)'7')
+            && Position < source.Length
+            && source.GetByte(Position) >= (byte)'0'
+            && source.GetByte(Position) <= (byte)'7')
         {
-            value = (value * 8) + (data[Position++] - (byte)'0');
+            value = (value * 8) + (source.GetByte(Position++) - (byte)'0');
             digits++;
         }
 
@@ -142,7 +142,7 @@ internal sealed partial class PdfLexer
     /// <summary>Consumes the line feed of a carriage return/line feed pair when there is one.</summary>
     private void SkipLineFeed()
     {
-        if (Position < data.Length && data[Position] == (byte)'\n')
+        if (Position < source.Length && source.GetByte(Position) == (byte)'\n')
         {
             Position++;
         }

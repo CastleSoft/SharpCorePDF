@@ -54,6 +54,14 @@ internal sealed partial class PdfFileReader
             return;
         }
 
+        if (data.IsSeekBased)
+        {
+            throw new SharpCorePDF.Domain.Exceptions.PdfUnsupportedFeatureException(
+                SourceName,
+                "seek-based read of encrypted documents",
+                "the seek-based read path refuses encrypted documents; leave PdfEngineOptions.UseSeekBasedRead disabled for them or read them through the full-read path.");
+        }
+
         if (ResolveDictionary(CrossReferenceTable.Trailer.Get("Encrypt")) is not { } encryption)
         {
             warnings.Add(new(

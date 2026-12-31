@@ -95,6 +95,38 @@ public sealed record PdfEngineOptions
     /// </remarks>
     public int MaxInlineContentBytes { get; init; } = 256 * 1024;
 
+    /// <summary>
+    /// Gets a value indicating whether a seekable source is read through positioned reads instead of being
+    /// materialised into one array first.
+    /// </summary>
+    /// <remarks>
+    /// The default is <see langword="false"/>: every read keeps the <c>byte[]</c> path unless a caller opts
+    /// in. When enabled, a stream whose <see cref="System.IO.Stream.CanSeek"/> is <see langword="true"/> is
+    /// read through a bounded page cache, so opening and inspecting a document does not allocate its size
+    /// and is not refused by <see cref="MaxSourceBytes"/>. A non-seekable stream and a document that needs
+    /// whole-file cross-reference recovery keep the full-read path; an encrypted document is refused by the
+    /// seek path because its objects are required in ciphertext order and the lazy path does not offer it.
+    /// </remarks>
+    public bool UseSeekBasedRead { get; init; }
+
+    /// <summary>
+    /// Gets the largest number of bytes the seek-based page cache keeps alive. The default of 4 MiB is
+    /// independent of the document size.
+    /// </summary>
+    public int SeekCacheBytes { get; init; } = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// Gets the largest number of bytes one seek-based read may take from the stream through positioned
+    /// reads. Past it a <see cref="Domain.Exceptions.PdfReadLimitException"/> is thrown.
+    /// </summary>
+    public long MaxSeekReadBytes { get; init; } = 1024L * 1024 * 1024;
+
+    /// <summary>
+    /// Gets the wall-clock deadline of one seek-based read. Past it a
+    /// <see cref="Domain.Exceptions.PdfReadLimitException"/> is thrown.
+    /// </summary>
+    public TimeSpan SeekReadTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Validates these options.</summary>
     /// <returns>Every problem found, or an empty list when the options are usable.</returns>
     public IReadOnlyList<string> Validate()
@@ -129,6 +161,21 @@ public sealed record PdfEngineOptions
         if (MaxInlineContentBytes < 0)
         {
             errors.Add($"MaxInlineContentBytes must be at least 0, but is {MaxInlineContentBytes}.");
+        }
+
+        if (SeekCacheBytes < 64 * 1024 || SeekCacheBytes > 256 * 1024 * 1024)
+        {
+            errors.Add($"SeekCacheBytes must be between 65536 and 268435456, but is {SeekCacheBytes}.");
+        }
+
+        if (MaxSeekReadBytes < 1024)
+        {
+            errors.Add($"MaxSeekReadBytes must be at least 1024, but is {MaxSeekReadBytes}.");
+        }
+
+        if (SeekReadTimeout <= TimeSpan.Zero)
+        {
+            errors.Add($"SeekReadTimeout must be greater than zero, but is {SeekReadTimeout}.");
         }
 
         return errors;

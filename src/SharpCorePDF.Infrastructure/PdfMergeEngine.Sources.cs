@@ -26,11 +26,9 @@ public sealed partial class PdfMergeEngine
                 resolved.Content.Position = 0;
             }
 
-            var bytes = await PdfByteReader
-                .ReadAllAsync(resolved.Content, options.MaxSourceBytes, displayName, cancellationToken)
+            var reader = await PdfDocumentOpener
+                .OpenAsync(displayName, resolved.Content, options, resolved.Source.Password, cancellationToken)
                 .ConfigureAwait(false);
-
-            var reader = new PdfFileReader(bytes, displayName, options, resolved.Source.Password);
 
             if (reader.IsEncrypted && reader.Security is null)
             {

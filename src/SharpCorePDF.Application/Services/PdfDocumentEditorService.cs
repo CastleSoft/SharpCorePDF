@@ -68,8 +68,9 @@ public sealed class PdfDocumentEditorService : IPdfDocumentEditor
             // once instead of twice.
             var engineContent = content;
             PdfDocumentInfo info;
+            var useSeekBasedPath = content.CanSeek && reader.PrefersSeekBasedRead;
 
-            if (bytesReader is not null)
+            if (bytesReader is not null && !useSeekBasedPath)
             {
                 var read = await bytesReader
                     .ReadWithBytesAsync(source.DisplayName, content, password, cancellationToken)
