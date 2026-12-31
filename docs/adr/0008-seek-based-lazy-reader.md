@@ -1,6 +1,6 @@
 # ADR-008: An opt-in seek-based lazy read path
 
-- **Status**: Accepted (2026-12-31) â€” `PdfEngineOptions.UseSeekBasedRead` implemented for inspection, selected-page text/glyph extraction and selected-page merge/edit; the `byte[]` path stays the default and the fallback
+- **Status**: Accepted (2026-12-31) — `PdfEngineOptions.UseSeekBasedRead` implemented for inspection, selected-page text/glyph extraction and selected-page merge/edit; the `byte[]` path stays the default and the fallback
 - **Date**: 2026-12-31
 - **Related**: [ADR-004](0004-buffer-model.md) (the model this record revisits), issue #56,
   [`docs/measurements.md`](../measurements.md) §15, [`tools/SharpCorePDF.Measure`](../../tools/SharpCorePDF.Measure)
@@ -11,7 +11,7 @@ ADR-004 kept the single `byte[]` document model and deferred a revisit on two co
 document larger than `MaxSourceBytes` (512 MiB by default), or a read path appears that does not need the whole
 file in one array. Issue #56 is both. The reader materialised every source into one array before resolving the
 trailer or cross-reference table: a 600 MiB file was refused by `MaxSourceBytes`, and a file just under the
-limit allocated roughly 1.00Ã— its size to open and inspect it.
+limit allocated roughly 1.00× its size to open and inspect it.
 
 The external reference point in issue #56 (OpenNetPDF 0.1.0-alpha.1, Linux x64) reported a full open of a
 500 MB PDF at about 0.65 ms and 58,512 managed bytes, against about 500 MB for readers that materialise the
@@ -117,7 +117,7 @@ before/after rows are the evidence for this decision.
 dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --large
 ```
 
-| Row | Allocated | Ã— input | Median wall | Units |
+| Row | Allocated | × input | Median wall | Units |
 | --- | --- | --- | --- | --- |
 | bytes read from disk, no parsing | 100.0 MB | 1.00 | 18.7 ms | 104,857,600 B |
 | open + inspect (default `byte[]`) | 100.1 MB | 1.00 | 284.4 ms | 6 pages |
@@ -145,7 +145,7 @@ harness's own padding does not inflate the peak working set.
 dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --lazy
 ```
 
-| Row | Allocated | Ã— input | Median wall | Units |
+| Row | Allocated | × input | Median wall | Units |
 | --- | --- | --- | --- | --- |
 | **seek-based open + inspect** | **0.2 MB** | **0.00** | **7.0 ms** | 10 pages |
 | **seek-based text of page 1** | **0.3 MB** | **0.00** | **8.1 ms** | 82 words |
