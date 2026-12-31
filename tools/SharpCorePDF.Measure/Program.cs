@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -9,6 +10,7 @@ using SharpCorePDF.Domain.Ports;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure;
 using SharpCorePDF.Infrastructure.Authoring;
+using SharpCorePDF.Infrastructure.Authoring.Reports;
 using SharpCorePDF.Infrastructure.Extensions;
 using SharpCorePDF.Infrastructure.Pdf;
 using SharpCorePDF.Infrastructure.Sources;
@@ -820,9 +822,38 @@ static async Task Authoring()
         return builder.ToArray();
     }
 
+    // The 1,000-page statement the paginated report layout exists for: 42,000 body lines placed
+    // through the layout API, with a header band and a page-number footer on every page.
+    var statement = new StringBuilder();
+
+    for (var line = 1; line <= 42_000; line++)
+    {
+        if (line > 1)
+        {
+            statement.Append('\n');
+        }
+
+        statement.Append(CultureInfo.InvariantCulture, $"Statement line {line:D5} | account 0000 | amount 123.45");
+    }
+
+    var statementText = statement.ToString();
+    var reportBodyStyle = new PdfTextStyle(heading, 10, leading: 14);
+
+    byte[] Statement() => new PdfReportLayout(new PdfReportLayoutOptions
+    {
+        PageSize = PdfPageSize.FromPoints(595, 712),
+        Margins = PdfReportMargins.Uniform(48),
+        Header = PdfReportBand.Text("Monthly statement", reportBodyStyle),
+        Footer = PdfReportBand.Text("Page {page} of {pages}", reportBodyStyle, PdfReportBandAlignment.Right),
+    })
+        .AddParagraph(statementText, reportBodyStyle)
+        .Render(PdfDocumentBuilder.Create(options))
+        .ToArray();
+
     AuthoringRow("1 page, RGB logo, 6 text lines", () => Cover(rgbLogo));
     AuthoringRow("1 page, RGBA logo, 6 text lines", () => Cover(rgbaLogo));
     AuthoringRow("200 pages, 2 text lines each", () => Pages(200));
+    AuthoringRow("1000 pages, 42 lines each, report layout", Statement);
 
     var plain = options with { ContentCompression = PdfContentCompression.None };
     var flate = options with { ContentCompression = PdfContentCompression.Flate };

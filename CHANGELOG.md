@@ -2,6 +2,30 @@
 
 What changed, from the point of view of someone who has to decide whether to install this version.
 
+## [Unreleased]
+
+### Added
+
+- **Compress authored page content streams.** `PdfAuthoringOptions.ContentCompression` selects
+  `PdfContentCompression.None` (the default, so existing documents keep their exact bytes) or
+  `PdfContentCompression.Flate`, which writes drawn page content with `/Filter /FlateDecode`. XMP
+  metadata and imported pages stay uncompressed; Flate content converts to every PDF/A profile the writer
+  supports. Measured on the repository's 1,000-page statement: 11,029,008 -> 715,315 B (15.42x) and
+  2-page vector: 16,352 -> 3,267 B (5.01x); see `docs/measurements.md` section 14.
+- **Forward-only streaming authoring writer.** `PdfStreamingDocumentWriter` and `PdfStreamingPage`
+  (configured by `PdfStreamingWriterOptions`) write each completed fixed-position page once to a
+  caller-owned stream with bounded buffers, async backpressure and cancellation, explicit page and content
+  limits, and a failure contract that says partial output is not publishable. A 1,000-page statement
+  allocated 285 KB uncompressed and 512 KB with Flate in the handler (excluding the destination), and its
+  output was byte-identical to `PdfDocumentBuilder`'s for the same fixed identity.
+- **A narrow paginated report flow layer beside the fixed-position builder.** `PdfReportLayout` in
+  `SharpCorePDF.Infrastructure.Authoring.Reports` places paragraphs and simple fixed-column tables across
+  pages through `PdfDocumentBuilder`, with a page size and margins, repeated table header rows, header and
+  footer bands, `{page}`/`{pages}` numbering, a `MaxPages` limit, and documented widow/orphan and
+  unbreakable-row policies (ADR-0007, manual Chapter 28). A 1,000-page statement with 42 lines per page is
+  built by the layout API and measured in `docs/measurements.md`; the validation corpus adds a three-page
+  table report read back by qpdf, pypdf, pdfminer.six and MuPDF.
+
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the version numbers
 follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version gets an entry here
 before it is tagged, not after: `docs/release-checklist.md` G3 refuses a release whose notes do not exist,
@@ -23,23 +47,6 @@ created on 2026-12-10 and stayed local, and `publish.yml` runs on a tag push or 
 nothing ran for it and the feed stayed at `1.8.0`. The entry below is kept because the change it describes
 is real and it is what the tree held that day; the content reaches the feed inside `1.10.0`, which is the
 version that was published on 2026-12-11.
-
-## [Unreleased]
-
-### Added
-
-- **Compress authored page content streams.** `PdfAuthoringOptions.ContentCompression` selects
-  `PdfContentCompression.None` (the default, so existing documents keep their exact bytes) or
-  `PdfContentCompression.Flate`, which writes drawn page content with `/Filter /FlateDecode`. XMP
-  metadata and imported pages stay uncompressed; Flate content converts to every PDF/A profile the writer
-  supports. Measured on the repository's 1,000-page statement: 11,029,008 -> 715,315 B (15.42x) and
-  2-page vector: 16,352 -> 3,267 B (5.01x); see `docs/measurements.md` section 14.
-- **Forward-only streaming authoring writer.** `PdfStreamingDocumentWriter` and `PdfStreamingPage`
-  (configured by `PdfStreamingWriterOptions`) write each completed fixed-position page once to a
-  caller-owned stream with bounded buffers, async backpressure and cancellation, explicit page and content
-  limits, and a failure contract that says partial output is not publishable. A 1,000-page statement
-  allocated 285 KB uncompressed and 512 KB with Flate in the handler (excluding the destination), and its
-  output was byte-identical to `PdfDocumentBuilder`'s for the same fixed identity.
 
 ## [1.12.0] - 2026-12-25
 

@@ -243,9 +243,10 @@ This is a text layout, not a typesetting engine:
 * **One style per layout.** A bold word inside a sentence needs two layouts, or one layout per run of style,
   placed by hand. A line's `Runs` exist to place and measure words — notably a justified line — not to carry
   per-word styling.
-* **No flow.** There are no tables, columns, page breaks, footnotes, floats or text wrapped around an image.
-  A block that does not fit a page is a block that runs off it; the caller decides where the next block
-  starts.
+* **No flow in this layout.** `PdfTextLayouter` has no tables, columns, page breaks, footnotes, floats or
+  text wrapped around an image: a block that does not fit a page runs off it. The optional report layout in
+  Chapter 28 wraps and flows paragraphs and simple tables across pages; the text layout stays a fixed-box
+  primitive.
 * **No vertical text and no rotation.** `DrawTextLayout` writes horizontal text; a rotated block needs the
   page canvas transform, which is a drawing concern.
 * **No last-line justification** and no shrinking of a gap: justification only ever adds space between words.

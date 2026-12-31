@@ -9,7 +9,7 @@ long-form reference for the API.
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 1,721 tests cover and why the repeated names are not duplicates.
+- **[Test inventory](test-inventory.md)** — what the 1,795 tests cover and why the repeated names are not duplicates.
 - **[Roadmap and feature history](history/roadmap.md)** — the eight workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 
@@ -18,7 +18,7 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.12.0.pdf)** — 130 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.12.0.pdf)** — 135 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
   file-name order is the chapter order. This edition describes `1.12.0`. Chapters 16 to 19 were written
@@ -31,8 +31,9 @@ bill, with the tariff left as a value to replace.
   cross-reference survives across editions. The PDF and the Markdown are in step: this edition includes the
   diagnostics report in Chapter 8 — where `JPXDecode` and `JBIG2Decode` decode to pixels — the stationery
   section in Chapter 14, the PDF/A preflight followed to the end of the reference validator's corpus in
-  Chapter 24, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and
-  it is rebuilt before a release with (`dotnet run --project .\tools\SharpCorePDF.Manual`).
+  Chapter 24, Chapter 26 (fonts), Chapter 27 (the image decoders and the bounds for untrusted input) and
+  Chapter 28 (the paginated report flow layout), and it is rebuilt before a release with
+  (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 
 | Chapter | What it covers |
 | --- | --- |
@@ -64,12 +65,13 @@ bill, with the tariff left as a value to replace.
 | [25. How This Manual Is Built](manual/src/25-how-this-manual-is-built.md) | The four build stages, the Markdown subset, the browser as a layout engine, the two passes that measure the contents, and the footer, bookmarks and metadata written with SharpCorePDF. |
 | [26. Fonts](manual/src/26-fonts.md) | Which fonts a document uses, whether each program travels with it, which pages select it, what a subset and a missing `/ToUnicode` mean, and what the read does not open. |
 | [27. Reading Images and Untrusted Input](manual/src/27-reading-images-and-untrusted-input.md) | The filters that turn a payload into pixels (RunLength, CCITT, JPEG, JPEG 2000 and JBIG2 beside Flate and LZW), the pixel formats they yield, the forms named `ImageFilterVariantUnsupported`, and the bounds and hardening that make an untrusted file safe. |
+| [28. Paginated Report Layout](manual/src/28-report-layout.md) | The additive `PdfReportLayout` flow profile: paragraphs and simple tables across pages, repeating headers, header/footer bands with page numbers, page limits, and the documented widow/orphan and unbreakable-row policies. |
 
 The first four chapters are the shortest path to a working merge. Chapters 5 to 10 cover one part of the
 API each, chapters 11 to 14 are for design context, authoring, ready-to-adapt recipes and editing, chapters
 15 to 19 continue the authoring surface — drawing, text layout, images, annotations and forms — chapters 20
 to 22 cover the reading surface, chapters 23 and 24 cover signatures and archival output, chapter 25
-describes how the manual itself is built, chapter 26 reads the fonts a document depends on, and chapter 27 turns image payloads into pixels under the bounds that keep a hostile file from reading as an instruction to allocate.
+describes how the manual itself is built, chapter 26 reads the fonts a document depends on, chapter 27 turns image payloads into pixels under the bounds that keep a hostile file from reading as an instruction to allocate, and chapter 28 covers the paginated report flow layout and its documented break policies.
 `Chapter 3` is the place to start if you only want to see a document merged.
 
 ### Building the PDF
@@ -112,7 +114,7 @@ page, running footer and bookmarks stay in step.
 | [`mutation-testing.md`](mutation-testing.md) | What the suite would notice changing: the Stryker configuration, how to read a report, the statuses that count toward the score, and the recorded runs — what each survivor says about the tests, what moved between two readings, and the one assertion that was withdrawn after `1.4.0` and what it cost. |
 | [`aot.md`](aot.md) | The Native AOT and trimming claim: what the packages declare, the one overload that is outside it, the smoke app that proves it on win-x64 and linux-x64, and what AOT changes. |
 | [`release-checklist.md`](release-checklist.md) | The gates a version has to clear before it reaches nuget.org: version, packages, tests, coverage, changelog, symbols and the dry run. |
-| [`adr/`](adr/) | Architecture decision records. ADR-001 records the creation, editing and reading product boundary and the PDFsharp/PdfPig parity target; ADR-002 records the new-code coverage figure `1.1.0` ships with and the `1.2` task that closes it; ADR-003 records why the per-letter read model stays a record graph until 2.0, with the measurement that decided it; ADR-004 records the buffer-model decision — one `byte[]`, no pipelines, and the second read in a merge that is left open for approval. |
+| [`adr/`](adr/) | Architecture decision records. ADR-001 records the creation, editing and reading product boundary and the PDFsharp/PdfPig parity target; ADR-002 records the new-code coverage figure `1.1.0` ships with and the `1.2` task that closes it; ADR-003 records why the per-letter read model stays a record graph until 2.0, with the measurement that decided it; ADR-004 records the buffer-model decision — one `byte[]`, no pipelines, and the second read in a merge that is left open for approval; ADR-007 records the additive paginated report layout profile and its narrow scope and policies. |
 | [`foundation-readiness.md`](foundation-readiness.md) | Every .NET Foundation eligibility criterion mapped to a repository artifact, with the remaining gaps named. |
 | [`foundation-application.md`](foundation-application.md) | The eight conditions that decide when the Foundation application is filed, and the answers it will contain. |
 
