@@ -288,25 +288,44 @@ internal static class Jbig2PageDecoder
 
             if ((genericFlags & 0x01) != 0)
             {
-                var parameters = new PdfDictionary()
-                    .SetInteger("K", -1)
-                    .SetInteger("Columns", (int)width)
-                    .SetInteger("Rows", (int)height);
-                parameters.Set("BlackIs1", PdfBoolean.From(true));
-
-                if (!PdfFilters.TryDecodeCcitt(data.AsSpan(18), parameters, null, maxBytes, out var decoded, out var produced)
-                    || decoded is null)
-                {
-                    return decoded is null && produced == total ? Jbig2CodecStatus.TooLarge : Jbig2CodecStatus.Failed;
-                }
-
-                decoded.CopyTo(image.Data.AsSpan());
-                return Jbig2CodecStatus.Decoded;
+                return DecodeGenericCcitt(data, (int)width, (int)height, total, maxBytes, image);
             }
 
             var template = (genericFlags & 0x06) >> 1;
             var typicalPrediction = (genericFlags & 0x08) != 0;
+            return DecodeGenericArith(data, image, template, typicalPrediction);
+        }
 
+        private static Jbig2CodecStatus DecodeGenericCcitt(
+            byte[] data,
+            int width,
+            int height,
+            long total,
+            int maxBytes,
+            Jbig2Bitmap image)
+        {
+            var parameters = new PdfDictionary()
+                .SetInteger("K", -1)
+                .SetInteger("Columns", width)
+                .SetInteger("Rows", height);
+            parameters.Set("BlackIs1", PdfBoolean.From(true));
+
+            if (!PdfFilters.TryDecodeCcitt(data.AsSpan(18), parameters, null, maxBytes, out var decoded, out var produced)
+                || decoded is null)
+            {
+                return decoded is null && produced == total ? Jbig2CodecStatus.TooLarge : Jbig2CodecStatus.Failed;
+            }
+
+            decoded.CopyTo(image.Data.AsSpan());
+            return Jbig2CodecStatus.Decoded;
+        }
+
+        private static Jbig2CodecStatus DecodeGenericArith(
+            byte[] data,
+            Jbig2Bitmap image,
+            int template,
+            bool typicalPrediction)
+        {
             if (template == 0)
             {
                 if (data.Length < 26)
@@ -326,32 +345,31 @@ internal static class Jbig2PageDecoder
                     return Jbig2CodecStatus.Variant;
                 }
 
-                var decoder = new Jbig2ArithDecoder(data.AsSpan(26));
-                var contexts = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
-
-                if (!Jbig2GenericArith.Decode(decoder, contexts, image, template, gbat, typicalPrediction))
-                {
-                    return Jbig2CodecStatus.Variant;
-                }
+                return DecodeGenericArithmetic(data.AsSpan(26), image, template, gbat, typicalPrediction);
             }
-            else
+
+            if (data.Length < 20)
             {
-                if (data.Length < 20)
-                {
-                    return Jbig2CodecStatus.Failed;
-                }
-
-                var gbat = new[] { (int)(sbyte)data[18], (int)(sbyte)data[19] };
-                var decoder = new Jbig2ArithDecoder(data.AsSpan(20));
-                var contexts = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
-
-                if (!Jbig2GenericArith.Decode(decoder, contexts, image, template, gbat, typicalPrediction))
-                {
-                    return Jbig2CodecStatus.Variant;
-                }
+                return Jbig2CodecStatus.Failed;
             }
 
-            return Jbig2CodecStatus.Decoded;
+            var shortGbat = new[] { (int)(sbyte)data[18], (int)(sbyte)data[19] };
+            return DecodeGenericArithmetic(data.AsSpan(20), image, template, shortGbat, typicalPrediction);
+        }
+
+        private static Jbig2CodecStatus DecodeGenericArithmetic(
+            ReadOnlySpan<byte> code,
+            Jbig2Bitmap image,
+            int template,
+            int[] gbat,
+            bool typicalPrediction)
+        {
+            var decoder = new Jbig2ArithDecoder(code);
+            var contexts = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
+
+            return Jbig2GenericArith.Decode(decoder, contexts, image, template, gbat, typicalPrediction)
+                ? Jbig2CodecStatus.Decoded
+                : Jbig2CodecStatus.Variant;
         }
 
         private static bool IsStandardTemplate0(int[] gbat) =>
@@ -412,48 +430,73 @@ internal static class Jbig2PageDecoder
                 return Jbig2CodecStatus.TooLarge;
             }
 
-            var grat = new int[4];
+            var grat = ReadRefinementAt(template, data);
 
-            if (template == 0)
+            if (!TryGetRefinementReference(segment, state, out var reference))
             {
-                for (var index = 0; index < 4; index++)
-                {
-                    grat[index] = (sbyte)data[18 + index];
-                }
-            }
-
-            Jbig2Bitmap? reference = null;
-
-            if (segment.Referred.Length > 0)
-            {
-                foreach (var referred in segment.Referred)
-                {
-                    if (state.Intermediate.TryGetValue(referred, out reference))
-                    {
-                        break;
-                    }
-                }
-
-                if (reference is null)
-                {
-                    return Jbig2CodecStatus.Failed;
-                }
-            }
-            else
-            {
-                if (state.PageBitmap is null)
-                {
-                    return Jbig2CodecStatus.Failed;
-                }
-
-                reference = state.PageBitmap;
+                return Jbig2CodecStatus.Failed;
             }
 
             image = new Jbig2Bitmap((int)width, (int)height);
+            DecodeRefinement(data, image, reference!, template, grat, typicalPrediction);
+            return Jbig2CodecStatus.Decoded;
+        }
+
+        private static int[] ReadRefinementAt(int template, byte[] data)
+        {
+            var grat = new int[4];
+
+            if (template != 0)
+            {
+                return grat;
+            }
+
+            for (var index = 0; index < 4; index++)
+            {
+                grat[index] = (sbyte)data[18 + index];
+            }
+
+            return grat;
+        }
+
+        private static bool TryGetRefinementReference(
+            Jbig2RawSegment segment,
+            PageDecodeState state,
+            out Jbig2Bitmap? reference)
+        {
+            reference = null;
+
+            if (segment.Referred.Length == 0)
+            {
+                reference = state.PageBitmap;
+                return reference is not null;
+            }
+
+            foreach (var referred in segment.Referred)
+            {
+                if (!state.Intermediate.TryGetValue(referred, out reference))
+                {
+                    continue;
+                }
+
+                return reference is not null;
+            }
+
+            return false;
+        }
+
+        private static void DecodeRefinement(
+            byte[] data,
+            Jbig2Bitmap image,
+            Jbig2Bitmap reference,
+            int template,
+            int[] grat,
+            bool typicalPrediction)
+        {
+            var codedAt = template == 0 ? 22 : 18;
             var decoder = new Jbig2ArithDecoder(data.AsSpan(codedAt));
             var contexts = new Jbig2ContextModel(template == 0 ? 1 << 13 : 1 << 10);
             Jbig2Refinement.Decode(decoder, contexts, image, reference, template, grat, typicalPrediction);
-            return Jbig2CodecStatus.Decoded;
         }
 
         private static bool TryReadPageInformation(
