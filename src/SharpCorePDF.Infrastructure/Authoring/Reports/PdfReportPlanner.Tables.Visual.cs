@@ -261,23 +261,11 @@ internal sealed partial class PdfReportPlanner
 
             if (includeCells)
             {
-                foreach (var metric in rowLayout.Metrics)
-                {
-                    var cell = metric.Cell;
-                    var entry = AcquireVisualPageCell();
-                    entry.Cell = cell;
-                    entry.Metrics = metric;
-                    entry.Left = grid.CellLeft(cell);
-                    entry.Top = CursorY;
-                    entry.Width = grid.CellWidth(cell);
-                    entry.Height = chunkHeight;
-                    entry.StartLine = start;
-                    entry.LineCount = take;
-                    entry.IsSplitChunk = true;
-                    entry.SuppressTopEdge = !firstChunk;
-                    entry.SuppressBottomEdge = !lastChunk;
-                    chunk.Cells.Add(entry);
-                }
+                AddSplitRowCells(
+                    chunk,
+                    grid,
+                    rowLayout,
+                    new SplitChunkPlacement(start, take, chunkHeight, !firstChunk, !lastChunk));
             }
 
             CursorY += chunkHeight;
@@ -293,6 +281,38 @@ internal sealed partial class PdfReportPlanner
 
         _ = rowIndex;
     }
+
+    private void AddSplitRowCells(
+        PdfReportVisualPageChunk chunk,
+        PdfReportVisualTable grid,
+        PdfReportVisualRowLayout rowLayout,
+        SplitChunkPlacement placement)
+    {
+        foreach (var metric in rowLayout.Metrics)
+        {
+            var cell = metric.Cell;
+            var entry = AcquireVisualPageCell();
+            entry.Cell = cell;
+            entry.Metrics = metric;
+            entry.Left = grid.CellLeft(cell);
+            entry.Top = CursorY;
+            entry.Width = grid.CellWidth(cell);
+            entry.Height = placement.Height;
+            entry.StartLine = placement.StartLine;
+            entry.LineCount = placement.LineCount;
+            entry.IsSplitChunk = true;
+            entry.SuppressTopEdge = placement.SuppressTopEdge;
+            entry.SuppressBottomEdge = placement.SuppressBottomEdge;
+            chunk.Cells.Add(entry);
+        }
+    }
+
+    private sealed record SplitChunkPlacement(
+        int StartLine,
+        int LineCount,
+        double Height,
+        bool SuppressTopEdge,
+        bool SuppressBottomEdge);
 
     private sealed record VisualChromeContext(
         List<PdfReportVisualRowLayout> HeaderLayouts,
