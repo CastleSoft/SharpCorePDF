@@ -475,9 +475,12 @@ The seek path records and enforces its limits:
 - **Linearized files** are readable through the ordinary `/Prev` and `/XRefStm` chain; the hint tables are
   not used, and the reader looks for `startxref` in the last 4 KiB (then the last 1 MiB) of a seekable
   source.
-- **Operations that need contiguous bytes stay on the full-read path:** `ReadWithBytesAsync`, incremental
-  edits, PDF/A-profile edits, and `IPdfLayoutReader.OpenAsync` sessions (the application service disposes the
-  stream when `OpenAsync` returns, so the session keeps the bytes). One-shot layout reads use the lazy path.
+- **Operations that need contiguous bytes stay on the full-read path:** `ReadWithBytesAsync`, PDF/A-profile
+  edits, and `IPdfLayoutReader.OpenAsync` sessions (the application service disposes the stream when
+  `OpenAsync` returns, so the session keeps the bytes). One-shot layout reads use the lazy path. Incremental
+  edits use the lazy reader when selected: prior bytes are streamed through the bounded page cache into the
+  destination, producing the same result bytes; encrypted and rebuilt-table sources keep their existing
+  plan-validation refusals.
 - Documents larger than the parser's `int` offset range (about 2 GiB) are refused with
   `PdfUnsupportedFeatureException` (`seek-based read`).
 - A malformed stream with a missing or wrong `/Length` is still delimited by scanning for `endstream`; on
@@ -490,6 +493,18 @@ Positioned reads honour `MaxSeekReadBytes` (default 1 GiB), `SeekReadTimeout` (d
 caller's `CancellationToken`. Reaching the byte budget or the deadline throws `PdfReadLimitException`;
 cancelling throws `OperationCanceledException`. Chapter 10 lists the options and how to bind them from
 configuration.
+
+### What the full-read path costs
+
+The default `byte[]` path stays predictable in memory: a source whose length is known is read directly into
+one exact array (about 1.00× its size in managed allocation, no rented intermediate copy and no huge buffer
+cached in the shared pool); an unknown-length stream is gathered in reusable 1 MiB pool chunks and copied
+once into its exact result array, so peak live memory is roughly twice its size while allocation is the
+result plus pool misses. `MaxSourceBytes` is checked before a known-length array is allocated and as each
+unknown-length chunk arrives. Limit refusals keep their existing exception types and messages and also put
+`LimitName` and `LimitValue` in `Exception.Data` (for example `"MaxSourceBytes"`, `"MaxSeekReadBytes"`,
+`"SeekReadTimeout"`, `"Array.MaxLength"`). See
+[ADR-013](../../docs/adr/0013-full-read-materialization-and-bounded-backing.md) for the measured options.
 
 ## One-call diagnostics
 

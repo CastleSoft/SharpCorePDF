@@ -42,9 +42,9 @@ public sealed partial class PdfSeekBasedReaderTests
         var inspectAllocated = await MinimumAsync(rounds: 3, async () =>
         {
             await using var stream = new PaddedPdfStream(bytes, padding);
-            var before = GC.GetAllocatedBytesForCurrentThread();
+            var before = GC.GetTotalAllocatedBytes(precise: true);
             var info = await reader.ReadAsync("large.pdf", stream, null, Token);
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
             Assert.Equal(2, info.PageCount);
             Assert.Equal(padding + bytes.Length, info.SourceLengthBytes);
             return allocated;
@@ -59,14 +59,14 @@ public sealed partial class PdfSeekBasedReaderTests
             var textAllocated = await MinimumAsync(rounds: 3, async () =>
             {
                 await using var stream = new PaddedPdfStream(bytes, padding);
-                var before = GC.GetAllocatedBytesForCurrentThread();
+                var before = GC.GetTotalAllocatedBytes(precise: true);
                 var text = await contentReader.ReadTextAsync(
                     "large.pdf",
                     stream,
                     PageRange.Single(page),
                     null,
                     Token);
-                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
                 Assert.Equal(page == 1 ? "Page one" : "Page two", Assert.Single(text.Items).Text);
                 return allocated;
             });

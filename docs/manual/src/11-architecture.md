@@ -106,16 +106,19 @@ The result is a new PDF, not an incremental update of a source. In particular:
 
 Two facts determine the memory profile, and both are worth knowing before processing large files:
 
-1. **By default each source is read completely into memory.** `PdfByteReader` reads a stream into a pooled
-   buffer, and parsing resolves objects from those bytes on demand. `MaxSourceBytes` is the guard. The
-   opt-in seek-based path ([ADR-008](../../docs/adr/0008-seek-based-lazy-reader.md)) reads a seekable source
-   through positioned reads behind a bounded page cache instead, with deferred stream bodies and
-   budget/deadline/cancellation limits; `UseAutomaticSeekBasedRead` selects that path by source length for
-   large seekable streams (64 MiB by default) while keeping the full-read path for small or non-seekable
-   sources. Explicit selection refuses encrypted documents and a recovery-damaged table over the limit;
-   automatic selection falls back to the full-read path for an encrypted document or damaged table within
-   `MaxSourceBytes` and refuses it past the limit, and any damaged table within the limit falls back to the
-   full-read recovery path.
+1. **By default each source is read completely into memory.** `PdfByteReader` reads a known-length source
+   directly into one exact `byte[]` (about 1.00× input, no duplicated buffer); an unknown-length stream is
+   gathered in bounded 1 MiB pooled chunks and copied once into its exact array (peak roughly 2×), and
+   parsing resolves objects from those bytes on demand. `MaxSourceBytes` is the guard and limit refusals
+   carry `LimitName`/`LimitValue` in `Exception.Data`. The opt-in seek-based path
+   ([ADR-008](../../docs/adr/0008-seek-based-lazy-reader.md)) reads a seekable source through positioned
+   reads behind a bounded page cache instead, with deferred stream bodies and budget/deadline/cancellation
+   limits; `UseAutomaticSeekBasedRead` selects that path by source length for large seekable streams
+   (64 MiB by default) while keeping the full-read path for small or non-seekable sources. Explicit
+   selection refuses encrypted documents and a recovery-damaged table over the limit; automatic selection
+   falls back to the full-read path for an encrypted document or damaged table within `MaxSourceBytes` and
+   refuses it past the limit. Incremental edits also use the bounded path when selected, streaming prior
+   bytes through the cache ([ADR-013](../../docs/adr/0013-full-read-materialization-and-bounded-backing.md)).
 2. **Every source is held until the merge finishes.** The application inspects each source once, then
    the engine reads it again, and the engine keeps a reader per source while it copies objects from all
    of them. Peak memory is therefore roughly the sum of all source sizes, plus the destination's own

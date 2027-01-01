@@ -89,6 +89,13 @@ internal sealed partial class PdfFileReader : IDisposable
     /// <summary>Gets the number of bytes the document occupies.</summary>
     internal long LengthBytes => data.Length;
 
+    /// <summary>Gets the last byte of the document.</summary>
+    internal byte LastDataByte => data.GetByte(data.Length - 1);
+
+    /// <summary>Writes the document bytes into a destination without materialising a seek-based source.</summary>
+    /// <param name="destination">The stream that receives the bytes.</param>
+    internal void CopyDataTo(Stream destination) => data.CopyTo(destination);
+
     /// <summary>Gets the version from the file header.</summary>
     public PdfVersion Version { get; }
 

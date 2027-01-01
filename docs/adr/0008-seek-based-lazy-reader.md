@@ -76,10 +76,11 @@ keep the contiguous `byte[]` path as the default and fallback.**
   `PdfUnsupportedFeatureException` (`feature = "seek-based read"`); the engine addresses offsets with `int`
   throughout.
 - **Operations that need the contiguous bytes stay on the full-read path:** `ReadWithBytesAsync` (its
-  contract returns the bytes), incremental edits (the existing bytes are copied into the result),
-  PDF/A-profile edits (`PdfARequirements`/syntax checks inspect `reader.Data`), and `PdfLayoutReader.OpenAsync`
-  sessions (the application service disposes the stream once `OpenAsync` returns; one-shot layout reads use
-  the lazy path).
+  contract returns the bytes), PDF/A-profile edits (`PdfARequirements`/syntax checks inspect `reader.Data`), and
+  `PdfLayoutReader.OpenAsync` sessions (the application service disposes the stream once `OpenAsync` returns;
+  one-shot layout reads use the lazy path). Incremental edits use the lazy reader when the caller selected
+  it: the prior bytes are streamed through the bounded page cache into the destination, and encrypted or
+  rebuilt-table sources keep their existing plan-validation refusals (ADR-013).
 - **A malformed stream with a missing or wrong `/Length` is still found by scanning for `endstream`**, as in
   the full-read path. On the seek-based path the scan reads through the same bounded cache and counts against
   `MaxSeekReadBytes` and `SeekReadTimeout`; the candidate body is materialised when the parser needs it, so a
@@ -207,11 +208,12 @@ for the lazy path matters:
   `MaxSourceBytes` and throw `PdfSourceFormatException` naming `MaxSourceBytes` above it, exactly as the
   explicit path does.
 - **Non-seekable streams** stay full-read, including the `MaxSourceBytes` refusal.
-- **Operations that need contiguous bytes** (`ReadWithBytesAsync`, incremental edits, PDF/A-profile edits,
-  layout sessions) remain on the full-read path; selected-page merge and edit use the lazy path through the
-  application services' size-aware `IPdfDocumentReader.PrefersSeekBasedReadFor(long)` (defaulting to the
-  existing `PrefersSeekBasedRead` property for third-party readers), so a small source under automatic
-  policy keeps the materialised-bytes fast path and a large one avoids materialising.
+- **Operations that need contiguous bytes** (`ReadWithBytesAsync`, PDF/A-profile edits, layout sessions)
+  remain on the full-read path; selected-page merge and edit use the lazy path through the application
+  services' size-aware `IPdfDocumentReader.PrefersSeekBasedReadFor(long)` (defaulting to the existing
+  `PrefersSeekBasedRead` property for third-party readers), so a small source under automatic policy keeps
+  the materialised-bytes fast path and a large one avoids materialising. Incremental edits also use the lazy
+  reader when selected, streaming prior bytes through the cache (ADR-013).
 - **Limits and cancellation** (`MaxSeekReadBytes`, `SeekReadTimeout`, `CancellationToken`) apply to
   automatic positioned reads exactly as to explicit ones.
 

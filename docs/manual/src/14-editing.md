@@ -261,7 +261,10 @@ they already had — rotating one page redeclares that page and the few objects 
 would be written exactly as the source states it is left out. A signature over the source therefore still
 covers the revision it was made over, and a validator that looks at what changed after signing sees the
 edit and not a second copy of the document. The first element of the trailer `/ID` is kept, as ISO 32000-1
-§14.4 requires.
+§14.4 requires. With `UseSeekBasedRead` or `UseAutomaticSeekBasedRead`, the prior bytes are streamed
+through the bounded page cache instead of materialising the source, and the appended revision is
+byte-identical to the full-read result; encrypted and rebuilt-table sources keep their existing
+plan-validation refusals (Chapter 8 and ADR-013).
 
 ## Reading the result
 

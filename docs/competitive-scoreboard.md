@@ -87,6 +87,30 @@ the ABeeZee fixture in the 1.14.0 report, so use these as same-fixture before/af
 OpenNetPDF rows are recorded below once the #76 large-file harness is run. Full stage rows and caveats are
 in `docs/measurements.md` §15.
 
+### Full-read materialization and bounded backing (issue #75, 2027-01-01)
+
+`PdfByteReader` now reads a known-length source directly into one exact array (no rented intermediate copy
+and no large buffer parked in the shared pool), gathers unknown-length streams in bounded 1 MiB chunks,
+attaches `LimitName`/`LimitValue` (`MaxSourceBytes`) to refusals, and lets legacy incremental edits stream
+prior bytes through the lazy path when selected. On the deterministic 100 MiB sentinel fixture
+(104,857,600 B, SHA-256 `C8DB2AFE...84E835`, .NET 11.0.1, Arm64, workstation GC, `--full-read-backing`):
+
+| Backing | Managed allocated | × input | Wall |
+| --- | ---: | ---: | ---: |
+| `File.ReadAllBytes` | 104,859,336 B | 1.00 | 11.0 ms |
+| default full-read inspect (`byte[]`, direct exact read) | 104,879,328 B | 1.00 | 197.1 ms |
+| `ReadWithBytesAsync` (`byte[]` contract) | 104,878,704 B | 1.00 | 205.8 ms |
+| windowed positioned reads (`UseSeekBasedRead`, product lazy path) | **20,928 B** | 0.0002 | 3.96 ms |
+| segmented pooled scan prototype | 2,400 B | 0.00002 | 9.92 ms |
+| BCL memory-mapped scan prototype | 2,536 B | 0.00002 | 83.11 ms |
+
+On the 500 MiB fixture, a cold `PdfByteReader.ReadAllAsync` fell from 1,061,195,856 B (~2.02×, with a
+536,870,912 B rented buffer retained in the pool) to 524,315,944 B (~1.00005×); a 560 MiB default full-read
+refusal reports `LimitName=MaxSourceBytes` and `LimitValue=536870912`. Segmented/mapped prototypes are not
+shipped: the random-access parser needs contiguous offsets and the mapped scan was slower. See
+`docs/measurements.md` §22 and `docs/adr/0013-full-read-materialization-and-bounded-backing.md` for the
+decision and caveats (managed-only, warm page cache, prototypes parse nothing).
+
 ## Scenarios
 
 | Scenario | Engines | Work asserted |

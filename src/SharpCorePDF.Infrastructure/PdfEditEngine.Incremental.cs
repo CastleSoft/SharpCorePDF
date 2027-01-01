@@ -173,7 +173,7 @@ public sealed partial class PdfEditEngine
     {
         var revision = IncrementalWriter.Begin(
             destination,
-            reader.Data,
+            reader,
             options,
             reader.CrossReferenceTable.StartXrefOffset,
             (int)reader.CrossReferenceTable.HighestObjectNumber);

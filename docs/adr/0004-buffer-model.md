@@ -4,7 +4,11 @@
   `ReadOnlySequence<byte>` rejected for 1.x. **Partially superseded by [ADR-008](0008-seek-based-lazy-reader.md)
   (2026-12-31)**: the single `byte[]` model stays the default, but the opt-in seek-based path reads a
   seekable source through positioned reads behind a bounded cache and is no longer refused by
-  `MaxSourceBytes`.
+  `MaxSourceBytes`. **Further refined by [ADR-013](0013-full-read-materialization-and-bounded-backing.md)
+  (2027-01-01)**: the full-read path reads known-length sources directly into one exact array (no rented
+  intermediate copy), gathers unknown-length streams in bounded 1 MiB chunks with limit metadata, and
+  allows incremental edits on the seek-based path; segmented parser backing and memory-mapped files were
+  measured and rejected for 1.x.
 - **Date**: 2026-11-06 (proposed), 2026-11-07 (accepted)
 - **Related**: [`docs/roadmap-gap-analysis.md`](../roadmap-gap-analysis.md),
   [`specs/005-roadmap-intake/plan.md`](../../specs/005-roadmap-intake/plan.md) (P3),

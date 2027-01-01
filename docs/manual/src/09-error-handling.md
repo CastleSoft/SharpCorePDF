@@ -32,7 +32,10 @@ show the first item if you are reporting to a user.
 `PdfSourceFormatException` and `PdfEncryptionException` name the offending source, which matters when
 a plan has ten sources. `PdfUnsupportedFeatureException` names the feature — for example an unsupported
 compression filter for an object stream — so the message can say what the tool would need to support
-rather than only that the file failed.
+rather than only that the file failed. `PdfReadLimitException` reports a reached seek or source read
+budget/deadline. Limit refusals (`MaxSourceBytes`, `MaxSeekReadBytes`, `SeekReadTimeout`,
+`Array.MaxLength`) also attach `LimitName` and `LimitValue` to `Exception.Data`, so a caller can branch on
+the limit without matching message prose; the exception type and message remain the same.
 
 ## What throws when
 

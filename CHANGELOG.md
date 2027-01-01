@@ -18,6 +18,17 @@ What changed, from the point of view of someone who has to decide whether to ins
   merge/edit keep the single-materialisation path for small sources. Snapshots are additive in
   `PublicAPI.Unshipped.txt`; manual Chapters 8/10/11 and ADR-0008 document the policy and migration.
 
+- **Bounded full-read materialization and limit metadata (issue #75, epic #70).** `PdfByteReader` now reads
+  a known-length source directly into one exact `byte[]` instead of renting a pooled buffer and copying it
+  into a second array (cold 500 MiB allocation 1,061,195,856 B -> 524,315,944 B; no 512 MiB buffer retained
+  in `ArrayPool`), and gathers unknown-length streams in bounded 1 MiB pooled chunks before one exact copy.
+  `MaxSourceBytes`/`MaxSeekReadBytes`/`SeekReadTimeout`/`Array.MaxLength` refusals keep their existing
+  exception types and messages and add `LimitName`/`LimitValue` to `Exception.Data`. Incremental edits of
+  seekable sources now use the lazy reader when selected, streaming prior bytes through the bounded cache
+  with byte-identical output (encrypted and rebuilt-table plan-validation refusals preserved). ADR-013
+  documents the spike (windowed, segmented pooled and BCL memory-mapped backing), measurements §22 and the
+  scoreboard record the evidence; no public API or runtime dependency was added.
+
 ### Fixed
 
 - **Lazy read page cache is returned to the pool (issue #73, epic #70).** `PdfFileReader` is disposable and

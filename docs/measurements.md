@@ -1381,3 +1381,45 @@ own verifier, qpdf (`1067` decoded streams, 0 failed), pypdf strict (148 pages) 
 278 TOC entries); fontTools/OTS reports Chrome's Segoe UI Light subset width table mismatch in the manual,
 a pre-existing browser-print caveat unrelated to the library's embedded report fonts.
 
+## 22. Full-read materialization and bounded backing (2027-01-01)
+
+[`adr/0013-full-read-materialization-and-bounded-backing.md`](adr/0013-full-read-materialization-and-bounded-backing.md)
+records the issue #75 spike and decision for the `byte[]` full-read path. The old `PdfByteReader.ReadAllAsync`
+rented an array of the source length and copied it into a second exact array: a cold `ReadAllAsync` of the
+500 MiB fixture allocated **1,061,195,856 B** (~2.02×) and returned a 536,870,912 B rented buffer to the
+shared pool. The new path reads a known-length source directly into one exact array; the same cold read now
+allocates **524,315,944 B** (~1.00005×), and a full inspect allocates 524,313,480 B. Unknown-length streams
+use bounded 1 MiB pooled chunks and one exact result array; refusals keep `MaxSourceBytes` and attach
+`Exception.Data["LimitName"]`/`["LimitValue"]`.
+
+Recorded on 2027-01-01, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), one
+process, median of three rounds after warm-up:
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --full-read-backing
+```
+
+The fixture is the deterministic 2-page Lato sentinel document padded to 100 MiB (104,857,600 B, SHA-256
+`C8DB2AFE6CCC0D973F6CD7A5FB3F2B20271F0A7862D38428EBD272DDD284E835`; source 11,755 B, SHA-256
+`0D58A428C0C55FB3DF7C788654515AD322CAEA3B712FAB1ADF8C17B87A4F116D`).
+
+| Backing option | Managed allocated | × input | Wall |
+| --- | ---: | ---: | ---: |
+| `File.ReadAllBytes` | 104,859,336 B | 1.00 | 11.0 ms |
+| default full-read inspect (`byte[]`, direct exact read) | 104,879,328 B | 1.00 | 197.1 ms |
+| `ReadWithBytesAsync` (`byte[]` contract) | 104,878,704 B | 1.00 | 205.8 ms |
+| windowed positioned reads (`UseSeekBasedRead`, bounded cache) | **20,928 B** | 0.0002 | 3.96 ms |
+| segmented pooled scan prototype (1 MiB `ArrayPool` chunks) | **2,400 B** | 0.00002 | 9.92 ms |
+| BCL memory-mapped scan prototype (`MemoryMappedFile` + `ReadArray`) | **2,536 B** | 0.00002 | 83.11 ms |
+
+The windowed path is the product lazy reader with parity coverage. Segmented and memory-mapped scans are
+prototype raw reads only: the parser addresses absolute offsets and still needs a large offset-mapping
+rewrite to consume segments, while the mapped scan was slower in this harness and adds OS/file-lifetime
+and platform/AOT/trimming caveats. Both prototypes therefore stay out of the shipped packages, as ADR-013
+records. Correctness parity is pinned by `PdfSeekBasedReaderTests.Materialization.cs` (exact one-array
+allocation, truncated-length streams, 100/500/560 MiB limit metadata, unknown-length bounds, lazy
+incremental parity for `SafeWebCore` and the xref-stream `Modern.pdf`, bounded 8 MiB incremental edit and
+encrypted/rebuilt-table refusals) beside the existing lazy budget/parity tests. Caveats: managed allocation
+only (no RSS/native), warm OS page cache, workstation GC, and prototype rows measure raw reads without
+parsing.
+

@@ -151,6 +151,11 @@ if (args.Contains("--lazy"))
 if (args.Contains("--profile-lazy"))
 {
     await LargeFileScenarios.ProfileLazyAsync();
+}
+
+if (args.Contains("--full-read-backing"))
+{
+    await LargeFileScenarios.FullReadBackingAsync();
     return;
 }
 
@@ -311,7 +316,7 @@ static string? JsonTarget(string[] arguments)
         return null;
     }
 
-    if (arguments.Any(argument => argument is "--content" or "--author" or "--creator" or "--editor" or "--large" or "--lazy" or "--profile-lazy" or "--single"))
+    if (arguments.Any(argument => argument is "--content" or "--author" or "--creator" or "--editor" or "--large" or "--lazy" or "--profile-lazy" or "--full-read-backing" or "--single"))
     {
         throw new ArgumentException("--json summarizes the default merge table; run it without a mode flag.");
     }

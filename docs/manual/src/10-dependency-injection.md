@@ -158,9 +158,12 @@ defaults are deliberately permissive:
 | `SeekReadTimeout` | 10 minutes | Wall-clock deadline of one seek-based read; past it `PdfReadLimitException` is thrown |
 
 The source limit is enforced by the reader on the default `byte[]` path, and exceeding it throws
-`PdfSourceFormatException` with a detail that names the limit. It is not a streaming cap: by default the
-whole source is held in memory while it is processed, so the practical ceiling is your process's memory
-budget, not the number on the option. With `UseSeekBasedRead` enabled and a seekable stream, the document
+`PdfSourceFormatException` with a detail that names the limit and `Exception.Data["LimitName"] =
+"MaxSourceBytes"` / `["LimitValue"] = MaxSourceBytes`. A known-length full read allocates one exact array
+(about 1.00× the source); an unknown-length stream peaks at roughly twice its size while gathering chunks.
+It is not a streaming cap: by default the whole source is held in memory while it is processed, so the
+practical ceiling is your process's memory budget, not the number on the option. With `UseSeekBasedRead`
+enabled and a seekable stream, the document
 is resolved through positioned reads behind the bounded page cache: it is not materialised and is not
 refused solely by `MaxSourceBytes`. With `UseAutomaticSeekBasedRead` enabled instead, that path is selected
 automatically when the seekable source is at least `AutomaticSeekBasedReadThresholdBytes` (64 MiB by

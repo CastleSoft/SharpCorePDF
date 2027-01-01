@@ -23,6 +23,7 @@ internal sealed class PdfSeekSource
     private readonly CancellationToken cancellationToken;
     private readonly long started;
     private readonly long timeoutTicks;
+    private readonly long timeoutMilliseconds;
     private long bytesRead;
 
     /// <summary>Initializes a new instance over a stream positioned at the start of the document.</summary>
@@ -66,6 +67,7 @@ internal sealed class PdfSeekSource
 
         maxBytes = options.MaxSeekReadBytes;
         started = Stopwatch.GetTimestamp();
+        timeoutMilliseconds = (long)options.SeekReadTimeout.TotalMilliseconds;
         timeoutTicks = options.SeekReadTimeout <= TimeSpan.Zero
             ? 0
             : (long)(options.SeekReadTimeout.TotalSeconds * Stopwatch.Frequency);
@@ -140,16 +142,22 @@ internal sealed class PdfSeekSource
 
         if (timeoutTicks > 0 && Stopwatch.GetTimestamp() - started > timeoutTicks)
         {
-            throw new PdfReadLimitException(
-                sourceName,
-                $"the seek-based read took longer than {sourceName}'s SeekReadTimeout; raise PdfEngineOptions.SeekReadTimeout or read the document through the full-read path.");
+            throw PdfLimitMetadata.Attach(
+                new PdfReadLimitException(
+                    sourceName,
+                    $"the seek-based read took longer than {sourceName}'s SeekReadTimeout; raise PdfEngineOptions.SeekReadTimeout or read the document through the full-read path."),
+                "SeekReadTimeout",
+                timeoutMilliseconds);
         }
 
         if (requested > 0 && BytesRead + requested > maxBytes)
         {
-            throw new PdfReadLimitException(
-                sourceName,
-                $"the seek-based read asked for more than {maxBytes} byte(s) of positioned reads; raise PdfEngineOptions.MaxSeekReadBytes or read the document through the full-read path.");
+            throw PdfLimitMetadata.Attach(
+                new PdfReadLimitException(
+                    sourceName,
+                    $"the seek-based read asked for more than {maxBytes} byte(s) of positioned reads; raise PdfEngineOptions.MaxSeekReadBytes or read the document through the full-read path."),
+                "MaxSeekReadBytes",
+                maxBytes);
         }
     }
 }

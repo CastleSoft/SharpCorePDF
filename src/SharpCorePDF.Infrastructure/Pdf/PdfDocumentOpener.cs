@@ -57,10 +57,13 @@ internal static class PdfDocumentOpener
 
                 if (length > options.MaxSourceBytes)
                 {
-                    throw new PdfSourceFormatException(
-                        sourceName,
-                        $"{exception.Detail} The fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).",
-                        exception);
+                    throw PdfLimitMetadata.Attach(
+                        new PdfSourceFormatException(
+                            sourceName,
+                            $"{exception.Detail} The fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).",
+                            exception),
+                        "MaxSourceBytes",
+                        options.MaxSourceBytes);
                 }
 
                 content.Position = origin;
@@ -72,10 +75,13 @@ internal static class PdfDocumentOpener
 
                 if (length > options.MaxSourceBytes)
                 {
-                    throw new PdfUnsupportedFeatureException(
-                        sourceName,
-                        exception.Feature,
-                        $"the automatic seek-based read refuses encrypted documents, and the full-read fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).");
+                    throw PdfLimitMetadata.Attach(
+                        new PdfUnsupportedFeatureException(
+                            sourceName,
+                            exception.Feature,
+                            $"the automatic seek-based read refuses encrypted documents, and the full-read fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes})."),
+                        "MaxSourceBytes",
+                        options.MaxSourceBytes);
                 }
 
                 content.Position = origin;

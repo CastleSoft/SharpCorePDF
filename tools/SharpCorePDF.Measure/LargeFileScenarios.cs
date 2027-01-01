@@ -1,9 +1,12 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.MemoryMappedFiles;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using SharpCorePDF.Application.Extensions;
 using SharpCorePDF.Application.Services;
+using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure;
 using SharpCorePDF.Infrastructure.Authoring;
@@ -185,6 +188,142 @@ internal static class LargeFileScenarios
             var result = await reader.ReadTextAsync(new PdfFileSource(path), PageRange.Single(SentinelPages), cancellationToken: token);
             return result.Items.Count;
         });
+    }
+
+    /// <summary>
+    /// Compares the bounded-backing options weighed for issue #75 on one deterministic 100 MiB fixture:
+    /// windowed positioned reads (the product lazy path), segmented pooled streaming and a BCL
+    /// memory-mapped view, beside the contiguous full-read paths.
+    /// </summary>
+    public static async Task FullReadBackingAsync()
+    {
+        const int Megabytes = 100;
+        var root = FindRoot();
+        var scratch = Path.Combine(Path.GetTempPath(), "scpdf-assets");
+        Directory.CreateDirectory(scratch);
+        var source = Path.Combine(scratch, "large-sentinel-source.pdf");
+        var sourceBytes = BuildSentinelDocument(root);
+        File.WriteAllBytes(source, sourceBytes);
+        var path = Pad(source, Path.Combine(scratch, $"large-sentinel-{Megabytes}mb.pdf"), Megabytes * 1024 * 1024);
+        var size = new FileInfo(path).Length;
+        var token = CancellationToken.None;
+        var lazyOptions = PdfEngineOptions.Default with { UseSeekBasedRead = true };
+
+        Console.WriteLine(
+            $"environment: {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSArchitecture}, "
+            + $"{Environment.ProcessorCount} logical cores, server GC {GCSettings.IsServerGC}");
+        Console.WriteLine(
+            $"fixture {Megabytes} MiB: {size:N0} B, SHA-256 {Sha256(path)}; fixture source SHA-256 {Sha256(sourceBytes)}");
+        Console.WriteLine();
+
+        // Warm code paths and the shared pools.
+        _ = File.ReadAllBytes(path);
+        await using (var warmFull = Open(path))
+        {
+            _ = await new PdfDocumentReader().ReadWithBytesAsync("full.pdf", warmFull, null, token);
+        }
+
+        await using (var warmLazy = Open(path))
+        {
+            _ = await new PdfDocumentReader(lazyOptions).ReadAsync("full.pdf", warmLazy, null, token);
+        }
+
+        _ = await SegmentedScanAsync(path, token);
+        _ = MappedScan(path);
+
+        await Stage("File.ReadAllBytes (contiguous baseline)", async () =>
+        {
+            await Task.CompletedTask;
+            return File.ReadAllBytes(path).LongLength;
+        });
+
+        await Stage("default full-read inspect (byte[] path)", async () =>
+        {
+            await using var stream = Open(path);
+            var info = await new PdfDocumentReader().ReadAsync("full.pdf", stream, null, token);
+            return info.SourceLengthBytes ?? 0;
+        });
+
+        await Stage("ReadWithBytesAsync (byte[] contract)", async () =>
+        {
+            await using var stream = Open(path);
+            var read = await new PdfDocumentReader().ReadWithBytesAsync("full.pdf", stream, null, token);
+            return read.Bytes.Length;
+        });
+
+        await Stage("windowed inspect (seek-based cache)", async () =>
+        {
+            await using var stream = Open(path);
+            var info = await new PdfDocumentReader(lazyOptions).ReadAsync("full.pdf", stream, null, token);
+            return info.SourceLengthBytes ?? 0;
+        });
+
+        await Stage("segmented pooled scan (1 MiB chunks)", () => SegmentedScanAsync(path, token));
+        await Stage("memory-mapped scan (BCL view)", () =>
+        {
+            var bytes = MappedScan(path);
+            return Task.FromResult(bytes);
+        });
+    }
+
+    private static async Task<long> SegmentedScanAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = Open(path);
+        var chunk = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        var total = 0L;
+
+        try
+        {
+            while (true)
+            {
+                var read = await stream.ReadAsync(chunk, cancellationToken);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
+
+        return total;
+    }
+
+    private static long MappedScan(string path)
+    {
+        var length = new FileInfo(path).Length;
+        var chunk = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        var total = 0L;
+
+        try
+        {
+            using var mapping = MemoryMappedFile.CreateFromFile(path, FileMode.Open, null, 0, MemoryMappedFileAccess.Read);
+            using var view = mapping.CreateViewAccessor(0, length, MemoryMappedFileAccess.Read);
+            var count = 0;
+
+            while (total < length)
+            {
+                var take = (int)Math.Min(chunk.Length, length - total);
+                view.ReadArray(total, chunk, 0, take);
+                total += take;
+                count++;
+            }
+
+            if (count == 0)
+            {
+                return 0;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
+
+        return total;
     }
 
     private static PdfDictionary? ResolveResources(PdfFileReader reader, SourcePage page) =>

@@ -39,9 +39,9 @@ public sealed partial class PdfSeekBasedReaderTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = GC.GetTotalAllocatedBytes(precise: true);
         var info = await inspector.InspectAsync(new PdfFileSource(path), cancellationToken: Token);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
         Assert.Equal(2, info.PageCount);
         Assert.True(new FileInfo(path).Length > options.AutomaticSeekBasedReadThresholdBytes);

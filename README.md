@@ -139,7 +139,10 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   length for large seekable sources (64 MiB by default), with transparent full-read fallback for encrypted
   documents and damaged tables within `MaxSourceBytes`; explicit selection still refuses encrypted
   documents. The default stays the `byte[]` path, and inspection, selected-page text/glyph extraction,
-  merge and edit outputs match the full-read path. Chapter 8 states the limits.
+  merge and edit outputs match the full-read path. Full reads of known length allocate one exact array,
+  unknown-length streams gather in bounded 1 MiB chunks, limit refusals carry `LimitName`/`LimitValue`
+  metadata, and incremental edits can stream prior bytes through the lazy cache. Chapter 8 states the
+  limits.
 * **The fonts a document depends on can be read without opening them.** `IPdfFontInspector.ReadFontsAsync`
   answers which fonts a file uses and whether each program travels with it — one entry per font with its
   kind, where the program lives (`/FontFile`, `/FontFile2`, `/FontFile3`), the encoding the document

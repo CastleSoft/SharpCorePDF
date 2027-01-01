@@ -148,6 +148,44 @@ internal sealed class PdfDocumentBuffer : IDisposable
         }
     }
 
+    /// <summary>Copies the whole document into a destination stream without materialising it as one array.</summary>
+    /// <param name="destination">The stream to write to.</param>
+    /// <remarks>
+    /// A contiguous buffer writes its array directly. A seek-based buffer streams through a pooled 64 KiB
+    /// scratch block and its bounded page cache, so copying a large prior revision for an incremental
+    /// update does not allocate the document size.
+    /// </remarks>
+    public void CopyTo(Stream destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ValidateRange(0, length);
+
+        if (owned is not null)
+        {
+            destination.Write(owned, 0, length);
+            return;
+        }
+
+        var scratch = ArrayPool<byte>.Shared.Rent(PageSize);
+
+        try
+        {
+            var offset = 0;
+
+            while (offset < length)
+            {
+                var take = Math.Min(scratch.Length, length - offset);
+                CopyTo(offset, scratch.AsSpan(0, take));
+                destination.Write(scratch, 0, take);
+                offset += take;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(scratch);
+        }
+    }
+
     /// <summary>Finds a byte pattern in a range.</summary>
     /// <param name="pattern">The pattern to find.</param>
     /// <param name="start">The zero-based start offset.</param>
