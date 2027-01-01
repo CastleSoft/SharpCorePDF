@@ -6,6 +6,7 @@ duplication worth pruning. The second answer is no, and this record says how tha
 pass can be held to the same reading rather than to a feeling.
 
 Recorded for the 1.15.0 release: 2027-01-01, `Release`, 2,072 tests executed on each of `net10.0` and `net11.0`.
+The SonarCloud code-quality refactoring folded into 1.15.0 adds no tests and leaves the inventory unchanged.
 
 ## How the numbers were taken
 

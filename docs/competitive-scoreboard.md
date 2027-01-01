@@ -735,20 +735,21 @@ Performance is tracked above; adoption cost is tracked here on the same release 
 inventory, reproducible commands and per-workflow package guidance are in
 [`docs/footprint.md`](footprint.md), measured from the packed 1.15.0 packages on this branch
 (`docs/tools/footprint.py`). The task-focused usage guides and runnable examples are in
-[`docs/quickstarts.md`](quickstarts.md).
+[`docs/quickstarts.md`](quickstarts.md). The SonarCloud code-quality refactoring folded into 1.15.0
+changes no package ID, target framework, runtime dependency or public API surface count.
 
 | Aspect | SharpCorePDF (measured) | OpenNetPDF 0.1.0 (comparison report; not re-measured here) |
 | --- | --- | --- |
 | Package IDs | 5: `SharpCorePDF` meta + 4 layer packages | 2: `OpenNetPdf`, `OpenNetPdf.Layout` |
 | Target frameworks | `net10.0`, `net11.0` | `net10.0` |
 | NuGet dependencies of entry/Core | meta: 4 transitive `Microsoft.Extensions.*` on net10.0, 0 on net11.0; `SharpCorePDF.Infrastructure` slim path: 0 on both | Core: 0 NuGet dependencies |
-| `.nupkg` size | 2,794,876 bytes total (largest 1,883,398 bytes) | not measured here |
+| `.nupkg` size | 2,946,742 bytes total (largest 2,011,309 bytes) | not measured here |
 | Public API surface | 325 public types, 4,360 snapshot entries | not measured here (smaller surface; report §6–§7) |
 | Trimming/AOT | `IsTrimmable` + `IsAotCompatible` on all four assemblies; AOT smoke published in CI | not measured here |
 | Install for merge + logo cover | `SharpCorePDF` meta or `SharpCorePDF.Infrastructure` (slim, zero `Microsoft.Extensions`), `PdfTasks` facade | `OpenNetPdf` + `OpenNetPdf.Layout` |
 
-Measured package totals: `SharpCorePDF` meta 91,395 B (no assembly), Domain 544,654 B, Application
-169,551 B, Infrastructure 1,883,398 B, DependencyInjection 105,878 B. Only
+Measured package totals: `SharpCorePDF` meta 91,497 B (no assembly), Domain 568,288 B, Application
+169,661 B, Infrastructure 2,011,309 B, DependencyInjection 105,987 B. Only
 `SharpCorePDF.DependencyInjection` has NuGet dependencies (`Microsoft.Extensions.Configuration.Abstractions`,
 `DependencyInjection.Abstractions`, `Options` 11.0.1 on net10.0; none on net11.0 once the shared
 framework prunes them). Decision recorded in

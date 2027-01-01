@@ -1842,3 +1842,7 @@ equality.
   `check-large-file-budgets.py --require-size 100 --require-opennet` passed every lazy allocation, sentinel,
   metadata and default-refusal gate (`large-file budgets: every gate holds`). Single-iteration wall times
   are informational; allocation is the stable result.
+- **1.15.0 code-quality pass note (2027-01-01).** The SonarCloud refactoring folded into 1.15.0 is
+  behaviour-preserving: it changes no layout, pagination, link/outline or deterministic byte output and adds
+  no public API or runtime dependency. The measurements above remain the applicable baseline, and the
+  report streaming memory-budget tests pass on both `net10.0` and `net11.0` on the final tree.

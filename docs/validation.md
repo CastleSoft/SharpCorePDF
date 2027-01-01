@@ -223,6 +223,13 @@ OpenJPEG fallback (20 fixtures agreed, one subsampled fixture skipped) and the s
 reading remained container/CI-only; the streaming memory-budget gate (16 scenarios) and the 100 MiB
 both-engine large-file budget gate both passed.
 
+The SonarCloud code-quality refactoring folded into 1.15.0 is behaviour-preserving: no output-producing
+path changed, so the pinned reader and corpus evidence above remains the external validation baseline. On
+the final 1.15.0 tree the Release solution build completed with 0 warnings and 0 errors, the full
+2,072-test suite passed on both `net10.0` and `net11.0`, including the report streaming memory-budget
+tests, all 25 examples ran and exited 0, and the manual verifier reported `check: ok` on the rebuilt
+`docs/SharpCorePDF-Manual-1.15.0.pdf` (30 chapters, 157 pages, 285 bookmarks).
+
 `docker-compose.validation.yml` exists because the JPEG 2000 reading is the one check whose tool a Windows
 workstation does not usually have: the container installs `opj_decompress` and `jbig2dec`, mounts the tree
 read-only and runs as an unprivileged user, so nothing is installed on the host and nothing in it needs to be

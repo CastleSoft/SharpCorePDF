@@ -149,6 +149,26 @@ What changed, from the point of view of someone who has to decide whether to ins
   `docs/measurements.md` section 22, the scoreboard and `docs/workflows.md` document ceilings, caveats and
   the reviewed update process; no public API changes.
 
+### Changed
+
+- **SonarCloud code-quality pass folded into 1.15.0.** High-complexity methods in the report layout
+  (paragraph walker, table planning/validation, visual tables, bands, rich flow, navigation, blocks and
+  composition), the PDF decoders and scanners (JPEG, JPEG 2000, JBIG2, CCITT and LZW filters,
+  content/text scanners, cross-reference and page-tree reading), the authoring/PDF-A/drawing/forms/export/
+  signature/facade paths and the domain validation paths were split into cohesive private helpers. Internal
+  parameter lists were grouped into stack-only parameter records or private state objects, repeated message
+  literals were centralized into constants, and an always-true navigation condition was removed. The few
+  published signatures whose optional parameters are part of the frozen API (`PdfReportColumns.AddHeading`/
+  `AddRichHeading`, `PdfReportLayout.AddHeading`/`AddRichHeading`/`AddFigure`, `PdfReportFigure`,
+  `PdfReportListOptions`, `PdfReportTableCell.Image`/`Custom`, `PdfTextStyle`, `PdfStroke`,
+  `IPdfPageLayoutReader.ExportAsync` and the internal contracts recorded in `src/.editorconfig`) keep
+  their shape and are documented per file with `// NOSONAR` on the line. No public API changed — every
+  `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt` snapshot stays as shipped — and the refactoring
+  is behaviour-preserving: layout output, pagination, links, outlines and deterministic bytes are
+  unchanged. Validated with a Release build at 0 warnings and 0 errors, the full 2,072-test suite on
+  `net10.0` and `net11.0` including the report streaming memory-budget tests, all 25 examples and the
+  rebuilt `docs/SharpCorePDF-Manual-1.15.0.pdf` verifier.
+
 ### Fixed
 
 - **Lazy read page cache is returned to the pool (issue #73, epic #70).** `PdfFileReader` is disposable and
