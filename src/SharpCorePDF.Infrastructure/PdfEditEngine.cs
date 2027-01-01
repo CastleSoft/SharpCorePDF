@@ -346,12 +346,13 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
         WriteTrailer(
             writer,
             catalogNumber,
-            infoNumber,
-            identifier,
-            security,
-            revision?.PreviousXref,
-            primary is null ? null : PermanentIdentifier(primary),
-            primary?.CrossReferenceTable.NewestSectionIsStream == true);
+            new TrailerRevision(
+                infoNumber,
+                identifier,
+                security,
+                revision?.PreviousXref,
+                primary is null ? null : PermanentIdentifier(primary),
+                primary?.CrossReferenceTable.NewestSectionIsStream == true));
 
         Verify(capture, layout, plan.Output.Encryption?.UserPassword, warnings);
 
