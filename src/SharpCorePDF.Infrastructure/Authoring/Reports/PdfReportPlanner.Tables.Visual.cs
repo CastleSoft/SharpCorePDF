@@ -26,7 +26,7 @@ internal sealed partial class PdfReportPlanner
             var rowHeights = state.RowHeights;
             var fullBodyArea = state.FullBodyArea;
             var chunk = new PdfReportVisualPageChunk();
-            AddVisualRows(chunk, grid, 0, grid.HeaderRowCount, chrome.HeaderLayouts, 0, CursorY, rowHeights);
+            AddVisualRows(chunk, grid, 0, grid.HeaderRowCount, chrome.HeaderLayouts, CursorY, rowHeights);
             CursorY += chrome.HeaderHeight;
 
             for (var rowIndex = grid.BodyStart; rowIndex < grid.FooterStart; rowIndex++)
@@ -40,7 +40,7 @@ internal sealed partial class PdfReportPlanner
 
                     if (blockHeight <= RemainingVisualBody(chrome.FooterReserve) + Tolerance)
                     {
-                        AddVisualRows(chunk, grid, rowIndex, rowIndex + 1, [rowLayout], 0, CursorY, rowHeights);
+                        AddVisualRows(chunk, grid, rowIndex, rowIndex + 1, [rowLayout], CursorY, rowHeights);
                         CursorY += rowLayout.Height;
                         continue;
                     }
@@ -50,7 +50,7 @@ internal sealed partial class PdfReportPlanner
                     if (blockHeight <= continuationBodyArea + Tolerance)
                     {
                         await BreakVisualTablePageAsync(chunk, grid, chrome).ConfigureAwait(false);
-                        AddVisualRows(chunk, grid, rowIndex, rowIndex + 1, [rowLayout], 0, CursorY, rowHeights);
+                        AddVisualRows(chunk, grid, rowIndex, rowIndex + 1, [rowLayout], CursorY, rowHeights);
                         CursorY += rowLayout.Height;
                         continue;
                     }
@@ -83,7 +83,7 @@ internal sealed partial class PdfReportPlanner
 
             if (chrome.FooterLayouts.Count > 0)
             {
-                AddVisualRows(chunk, grid, grid.FooterStart, grid.Rows.Count, chrome.FooterLayouts, 0, CursorY, rowHeights);
+                AddVisualRows(chunk, grid, grid.FooterStart, grid.Rows.Count, chrome.FooterLayouts, CursorY, rowHeights);
                 CursorY += chrome.FooterHeight;
             }
 
@@ -211,7 +211,7 @@ internal sealed partial class PdfReportPlanner
     {
         if (chrome.FooterReserve > 0d && chrome.FooterLayouts.Count > 0)
         {
-            AddVisualRows(chunk, grid, grid.FooterStart, grid.Rows.Count, chrome.FooterLayouts, 0, ContentBottom - chrome.FooterHeight, chrome.RowHeights);
+            AddVisualRows(chunk, grid, grid.FooterStart, grid.Rows.Count, chrome.FooterLayouts, ContentBottom - chrome.FooterHeight, chrome.RowHeights);
         }
 
         EmitVisualChunk(chunk, grid, chrome.Options);
@@ -220,7 +220,7 @@ internal sealed partial class PdfReportPlanner
 
         if (chrome.Options.RepeatHeader && chrome.HeaderLayouts.Count > 0)
         {
-            AddVisualRows(chunk, grid, 0, grid.HeaderRowCount, chrome.HeaderLayouts, 0, CursorY, chrome.RowHeights);
+            AddVisualRows(chunk, grid, 0, grid.HeaderRowCount, chrome.HeaderLayouts, CursorY, chrome.RowHeights);
             CursorY += chrome.HeaderHeight;
         }
     }

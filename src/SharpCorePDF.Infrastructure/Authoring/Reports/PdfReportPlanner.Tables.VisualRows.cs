@@ -289,12 +289,11 @@ internal sealed partial class PdfReportPlanner
         int startRow,
         int endRowExclusive,
         List<PdfReportVisualRowLayout> layouts,
-        int layoutOffset,
         double top,
         double[]? rowHeights)
     {
         var cursor = top;
-        var offset = layoutOffset;
+        var offset = 0;
         var includeCells = target!.RequiresLineContent;
 
         for (var rowIndex = startRow; rowIndex < endRowExclusive; rowIndex++)
@@ -305,39 +304,61 @@ internal sealed partial class PdfReportPlanner
 
             if (includeCells)
             {
-                foreach (var metric in layout.Metrics)
-                {
-                    var cell = metric.Cell;
-                    var height = layout.Height;
-
-                    if (cell.RowSpan > 1)
-                    {
-                        height = 0d;
-
-                        for (var spanned = rowIndex; spanned < rowIndex + cell.RowSpan; spanned++)
-                        {
-                            height += rowHeights is not null ? rowHeights[spanned] : layout.Height;
-                        }
-                    }
-
-                    var entry = AcquireVisualPageCell();
-                    entry.Cell = cell;
-                    entry.Metrics = metric;
-                    entry.Left = grid.CellLeft(cell);
-                    entry.Top = rowTop;
-                    entry.Width = grid.CellWidth(cell);
-                    entry.Height = height;
-                    entry.StartLine = 0;
-                    entry.LineCount = metric.Layout?.LineCount ?? 0;
-                    entry.IsSplitChunk = false;
-                    entry.SuppressTopEdge = false;
-                    entry.SuppressBottomEdge = false;
-                    chunk.Cells.Add(entry);
-                }
+                AddVisualRowCells(chunk, grid, layout, rowIndex, rowTop, rowHeights);
             }
 
             cursor += layout.Height;
         }
+    }
+
+    private void AddVisualRowCells(
+        PdfReportVisualPageChunk chunk,
+        PdfReportVisualTable grid,
+        PdfReportVisualRowLayout layout,
+        int rowIndex,
+        double rowTop,
+        double[]? rowHeights)
+    {
+        foreach (var metric in layout.Metrics)
+        {
+            var cell = metric.Cell;
+            var height = layout.Height;
+
+            if (cell.RowSpan > 1)
+            {
+                height = SumRowSpanHeight(rowHeights, rowIndex, cell.RowSpan, layout.Height);
+            }
+
+            var entry = AcquireVisualPageCell();
+            entry.Cell = cell;
+            entry.Metrics = metric;
+            entry.Left = grid.CellLeft(cell);
+            entry.Top = rowTop;
+            entry.Width = grid.CellWidth(cell);
+            entry.Height = height;
+            entry.StartLine = 0;
+            entry.LineCount = metric.Layout?.LineCount ?? 0;
+            entry.IsSplitChunk = false;
+            entry.SuppressTopEdge = false;
+            entry.SuppressBottomEdge = false;
+            chunk.Cells.Add(entry);
+        }
+    }
+
+    private static double SumRowSpanHeight(
+        double[]? rowHeights,
+        int rowIndex,
+        int rowSpan,
+        double fallbackHeight)
+    {
+        var height = 0d;
+
+        for (var spanned = rowIndex; spanned < rowIndex + rowSpan; spanned++)
+        {
+            height += rowHeights is not null ? rowHeights[spanned] : fallbackHeight;
+        }
+
+        return height;
     }
 
     private static long EstimateVisualRows(PdfReportVisualTable grid, int startRow, int count)
