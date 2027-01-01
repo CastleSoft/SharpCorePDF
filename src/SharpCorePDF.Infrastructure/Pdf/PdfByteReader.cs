@@ -17,6 +17,7 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 internal static class PdfByteReader
 {
     private const int ReadChunkSize = 1024 * 1024;
+    private const string ByteUnit = "bytes";
 
     /// <summary>Reads a stream into a byte array.</summary>
     /// <param name="source">The stream to read; it is read from its current position to its end and is not disposed.</param>
@@ -61,7 +62,7 @@ internal static class PdfByteReader
                     SourceName = sourceName,
                     ActualValue = length,
                     ConfiguredLimit = maxBytes,
-                    Unit = "bytes",
+                    Unit = ByteUnit,
                     Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
                 });
         }
@@ -80,7 +81,7 @@ internal static class PdfByteReader
                     SourceName = sourceName,
                     ActualValue = length,
                     ConfiguredLimit = Array.MaxLength,
-                    Unit = "bytes",
+                    Unit = ByteUnit,
                     Remedy = "Read the document through the seek-based path or split it below the runtime array limit.",
                 });
         }
@@ -194,7 +195,7 @@ internal static class PdfByteReader
                                     SourceName = sourceName,
                                     ActualValue = total,
                                     ConfiguredLimit = maxBytes,
-                                    Unit = "bytes",
+                                    Unit = ByteUnit,
                                     Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
                                 });
                         }
@@ -235,7 +236,7 @@ internal static class PdfByteReader
                         SourceName = sourceName,
                         ActualValue = total,
                         ConfiguredLimit = Array.MaxLength,
-                        Unit = "bytes",
+                        Unit = ByteUnit,
                         Remedy = "Read the document through the seek-based path or split it below the runtime array limit.",
                     });
             }
@@ -308,7 +309,7 @@ internal static class PdfByteReader
                     SourceName = sourceName,
                     ActualValue = segment.Count,
                     ConfiguredLimit = maxBytes,
-                    Unit = "bytes",
+                    Unit = ByteUnit,
                     Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
                 });
         }
