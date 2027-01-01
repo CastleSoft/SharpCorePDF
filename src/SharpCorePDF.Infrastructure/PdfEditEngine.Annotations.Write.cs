@@ -10,26 +10,33 @@ namespace SharpCorePDF.Infrastructure;
 // The annotation write pass: one annotation's dictionary, its appearance and its destination.
 public sealed partial class PdfEditEngine
 {
+    /// <summary>The writer and the edit-wide state shared by every annotation of one page.</summary>
+    /// <param name="Writer">The writer of the result.</param>
+    /// <param name="Context">The annotations of the whole edit.</param>
+    /// <param name="Layout">The pages in output order.</param>
+    /// <param name="Warnings">The list that receives the remarks made while writing.</param>
+    private readonly record struct AnnotationWriteSession(
+        PdfWriter Writer,
+        AnnotationContext Context,
+        List<EditedPage> Layout,
+        List<PdfWarning> Warnings);
+
     /// <summary>Writes one annotation and its appearance stream.</summary>
-    /// <param name="writer">The writer of the result.</param>
     /// <param name="page">The page the annotation belongs to.</param>
     /// <param name="change">The change that created or replaced the annotation.</param>
-    /// <param name="context">The annotations of the whole edit.</param>
-    /// <param name="layout">The pages in output order.</param>
     /// <param name="pageNumber">The one-based number of the page in the result.</param>
-    /// <param name="warnings">The list that receives the remarks made while writing.</param>
     /// <param name="regenerated">Set when an appearance was drawn by the engine.</param>
+    /// <param name="session">The writer and edit-wide state shared by the page.</param>
     /// <returns>The object number of the annotation, or zero when it cannot be written.</returns>
     private static int WriteAnnotation(
-        PdfWriter writer,
         EditedPage page,
         AnnotationChange change,
-        AnnotationContext context,
-        List<EditedPage> layout,
         int pageNumber,
-        List<PdfWarning> warnings,
-        ref bool regenerated)
+        ref bool regenerated,
+        AnnotationWriteSession session)
     {
+        var writer = session.Writer;
+
         if (change.Annotation is not { } annotation)
         {
             return 0;
@@ -40,7 +47,7 @@ public sealed partial class PdfEditEngine
 
         if (rectangle is null)
         {
-            warnings.Add(new(
+            session.Warnings.Add(new(
                 PdfWarningKind.AnnotationClipped,
                 $"the {annotation.Kind} annotation '{change.Name}' lies outside page {pageNumber} and was not written."));
             return 0;
@@ -48,16 +55,16 @@ public sealed partial class PdfEditEngine
 
         if (!Covers(rectangle, annotation.Rectangle))
         {
-            warnings.Add(new(
+            session.Warnings.Add(new(
                 PdfWarningKind.AnnotationClipped,
                 $"the {annotation.Kind} annotation '{change.Name}' reached outside page {pageNumber} and was clipped to {rectangle}."));
         }
 
-        var destination = annotation.Kind == PdfAnnotationKind.Link ? ResolveDestination(annotation, layout) : null;
+        var destination = annotation.Kind == PdfAnnotationKind.Link ? ResolveDestination(annotation, session.Layout) : null;
 
         if (annotation.Kind == PdfAnnotationKind.Link && destination is null)
         {
-            warnings.Add(new(
+            session.Warnings.Add(new(
                 PdfWarningKind.AnnotationDestinationUnresolved,
                 $"the link annotation '{change.Name}' on page {pageNumber} points at a page the edit removed, so the link was not written."));
             return 0;
@@ -68,7 +75,7 @@ public sealed partial class PdfEditEngine
         // A caller-supplied appearance names its own face, and that is the face written as /Helv; the text
         // style is what the engine's own appearance draws with.
         var font = UsesFont(clipped)
-            ? context.FontOf(clipped.Appearance?.Font ?? clipped.TextStyle?.Font ?? StandardFont.Helvetica)
+            ? session.Context.FontOf(clipped.Appearance?.Font ?? clipped.TextStyle?.Font ?? StandardFont.Helvetica)
             : 0;
         var state = clipped.Opacity < 1.0 ? WriteOpacity(writer, clipped.Opacity) : 0;
         var appearance = AppearanceStreams.Build(clipped, font, state);
@@ -88,7 +95,7 @@ public sealed partial class PdfEditEngine
         var number = writer.AllocateObject();
         writer.WriteObject(
             number,
-            BuildAnnotationDictionary(clipped, change.Name, appearanceNumber, destination, context));
+            BuildAnnotationDictionary(clipped, change.Name, appearanceNumber, destination, session.Context));
         return number;
     }
 
@@ -120,17 +127,7 @@ public sealed partial class PdfEditEngine
             dictionary.Set("Contents", PdfString.FromText(contents));
         }
 
-        // A free text annotation must state its default appearance (ISO 32000-1, table 174): the font, size
-        // and colour a reader regenerating the appearance draws with, which are the ones the appearance stream
-        // this writer draws already uses.
-        if (annotation.Kind == PdfAnnotationKind.FreeText)
-        {
-            var style = annotation.TextStyle ?? PdfStandardTextStyle.Default;
-
-            dictionary.Set("DA", PdfString.FromText(string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"/{AppearanceStreams.FontName} {PdfNumberFormat.Format(style.Size)} Tf {PdfNumberFormat.Format(style.Color.Red / 255.0)} {PdfNumberFormat.Format(style.Color.Green / 255.0)} {PdfNumberFormat.Format(style.Color.Blue / 255.0)} rg")));
-        }
+        ApplyFreeTextAppearance(dictionary, annotation);
 
         if (annotation.Color is { } color)
         {
@@ -142,31 +139,7 @@ public sealed partial class PdfEditEngine
             dictionary.Set("CA", new PdfReal(annotation.Opacity));
         }
 
-        if (annotation.Border is { } border)
-        {
-            dictionary.Set("Border", new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfReal(border.Width)]));
-
-            if (border.Style != PdfBorderStyle.Solid || border.Dash.Count > 0)
-            {
-                var style = new PdfDictionary()
-                    .Set("W", new PdfReal(border.Width))
-                    .SetName("S", border.Style switch
-                    {
-                        PdfBorderStyle.Dashed => "D",
-                        PdfBorderStyle.Beveled => "B",
-                        PdfBorderStyle.Inset => "I",
-                        PdfBorderStyle.Underline => "U",
-                        _ => "S",
-                    });
-
-                if (border.Dash.Count > 0)
-                {
-                    style.Set("D", new PdfArray(border.Dash.Select(length => (PdfObject)new PdfReal(length))));
-                }
-
-                dictionary.Set("BS", style);
-            }
-        }
+        ApplyBorder(dictionary, annotation.Border);
 
         if (appearanceNumber != 0)
         {
@@ -183,6 +156,73 @@ public sealed partial class PdfEditEngine
             dictionary.Set("Name", new PdfName(icon));
         }
 
+        ApplyGeometry(dictionary, annotation);
+        return dictionary;
+    }
+
+    /// <summary>States the default appearance a free-text annotation requires.</summary>
+    /// <param name="dictionary">The annotation dictionary being built.</param>
+    /// <param name="annotation">The annotation.</param>
+    /// <remarks>
+    /// A free text annotation must state its default appearance (ISO 32000-1, table 174): the font, size
+    /// and colour a reader regenerating the appearance draws with, which are the ones the appearance stream
+    /// this writer draws already uses.
+    /// </remarks>
+    private static void ApplyFreeTextAppearance(PdfDictionary dictionary, PdfAnnotation annotation)
+    {
+        if (annotation.Kind != PdfAnnotationKind.FreeText)
+        {
+            return;
+        }
+
+        var style = annotation.TextStyle ?? PdfStandardTextStyle.Default;
+
+        dictionary.Set("DA", PdfString.FromText(string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"/{AppearanceStreams.FontName} {PdfNumberFormat.Format(style.Size)} Tf {PdfNumberFormat.Format(style.Color.Red / 255.0)} {PdfNumberFormat.Format(style.Color.Green / 255.0)} {PdfNumberFormat.Format(style.Color.Blue / 255.0)} rg")));
+    }
+
+    /// <summary>States the border and border style of an annotation that carries one.</summary>
+    /// <param name="dictionary">The annotation dictionary being built.</param>
+    /// <param name="border">The border, or <see langword="null"/>.</param>
+    private static void ApplyBorder(PdfDictionary dictionary, PdfBorder? border)
+    {
+        if (border is null)
+        {
+            return;
+        }
+
+        dictionary.Set("Border", new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfReal(border.Width)]));
+
+        if (border.Style == PdfBorderStyle.Solid && border.Dash.Count == 0)
+        {
+            return;
+        }
+
+        var style = new PdfDictionary()
+            .Set("W", new PdfReal(border.Width))
+            .SetName("S", border.Style switch
+            {
+                PdfBorderStyle.Dashed => "D",
+                PdfBorderStyle.Beveled => "B",
+                PdfBorderStyle.Inset => "I",
+                PdfBorderStyle.Underline => "U",
+                _ => "S",
+            });
+
+        if (border.Dash.Count > 0)
+        {
+            style.Set("D", new PdfArray(border.Dash.Select(length => (PdfObject)new PdfReal(length))));
+        }
+
+        dictionary.Set("BS", style);
+    }
+
+    /// <summary>States the kind-specific geometry of an annotation.</summary>
+    /// <param name="dictionary">The annotation dictionary being built.</param>
+    /// <param name="annotation">The annotation.</param>
+    private static void ApplyGeometry(PdfDictionary dictionary, PdfAnnotation annotation)
+    {
         if (annotation.Quads.Count > 0)
         {
             dictionary.Set("QuadPoints", QuadPoints(annotation.Quads));
@@ -206,8 +246,6 @@ public sealed partial class PdfEditEngine
                 new PdfArray(annotation.Strokes.Select(stroke => (PdfObject)new PdfArray(
                     stroke.SelectMany(point => new PdfObject[] { new PdfReal(point.X), new PdfReal(point.Y) })))));
         }
-
-        return dictionary;
     }
 
     /// <summary>Builds the action a link annotation carries.</summary>
