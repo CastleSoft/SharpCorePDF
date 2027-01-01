@@ -28,445 +28,24 @@ internal static class Jbig2PageDecoder
         bitmap = null;
         length = 0;
 
-        var registry = new Dictionary<uint, Jbig2RawSegment>();
-        var pageSegments = new List<Jbig2RawSegment>();
+        var state = new PageDecodeState(imageWidth, imageHeight, maxBytes);
 
-        if (!TryParseSegments(globals, registry, page: null) || !TryParseSegments(data, registry, pageSegments))
+        if (!TryParseSegments(globals, state.Registry, page: null)
+            || !TryParseSegments(data, state.Registry, state.PageSegments)
+            || state.PageSegments.Count == 0)
         {
             return Jbig2Outcome.Failed;
         }
 
-        if (pageSegments.Count == 0)
+        var outcome = state.Decode();
+
+        if (outcome is Jbig2Outcome.Decoded or Jbig2Outcome.TooLarge)
         {
-            return Jbig2Outcome.Failed;
+            bitmap = state.ResultBitmap;
+            length = state.ResultLength;
         }
 
-        var pageWidth = imageWidth is > 0 and <= MaxDimension ? imageWidth.Value : 0;
-        var pageHeight = imageHeight is > 0 and <= MaxDimension ? imageHeight.Value : 0;
-        Jbig2Bitmap? pageBitmap = null;
-        var pageTooLarge = false;
-        var decodedRegion = false;
-        long pageLength = 0;
-        var dictionaries = new Dictionary<uint, Jbig2SymbolDictionary>();
-        var active = new HashSet<uint>();
-        var intermediate = new Dictionary<uint, Jbig2Bitmap>();
-
-        foreach (var segment in pageSegments)
-        {
-            switch (segment.Type)
-            {
-                case 48: // Page information
-                    if (!TryReadPageInformation(segment.Data, imageWidth, imageHeight, out pageWidth, out pageHeight))
-                    {
-                        return Jbig2Outcome.Failed;
-                    }
-
-                    var defaultPixel = segment.Data.Length > 16 && (segment.Data[16] & 4) != 0 ? 1 : 0;
-                    pageLength = (long)((pageWidth + 7) / 8) * pageHeight;
-
-                    if (pageLength > maxBytes)
-                    {
-                        pageTooLarge = true;
-                        pageBitmap = null;
-                    }
-                    else
-                    {
-                        pageBitmap = new Jbig2Bitmap(pageWidth, pageHeight);
-                        pageBitmap.Clear(defaultPixel);
-                    }
-
-                    break;
-
-                case 0: // Symbol dictionary: decoded on demand by a referring text region.
-                case 49: // End of page
-                case 50: // End of stripe
-                case 51: // End of file
-                    break;
-
-                case 36: // Intermediate generic region
-                case 38: // Immediate generic region
-                case 39: // Immediate lossless generic region
-                    if (pageWidth <= 0 || pageHeight <= 0)
-                    {
-                        return Jbig2Outcome.Variant;
-                    }
-
-                    if (pageTooLarge)
-                    {
-                        length = pageLength;
-                        return Jbig2Outcome.TooLarge;
-                    }
-
-                    var genericStatus = TryDecodeGenericRegion(segment, maxBytes, out var genericBitmap, out var x, out var y, out var op);
-
-                    if (genericStatus != Jbig2CodecStatus.Decoded || genericBitmap is null)
-                    {
-                        return Map(genericStatus);
-                    }
-
-                    if (segment.Type != 36)
-                    {
-                        pageBitmap!.Compose(genericBitmap, x, y, op);
-                        decodedRegion = true;
-                    }
-                    else
-                    {
-                        intermediate[segment.Number] = genericBitmap;
-                    }
-
-                    break;
-
-                case 4: // Intermediate text region
-                case 6: // Immediate text region
-                case 7: // Immediate lossless text region
-                    if (pageWidth <= 0 || pageHeight <= 0)
-                    {
-                        return Jbig2Outcome.Variant;
-                    }
-
-                    if (pageTooLarge)
-                    {
-                        length = pageLength;
-                        return Jbig2Outcome.TooLarge;
-                    }
-
-                    var textStatus = Jbig2TextCodec.TryDecodeTextRegion(segment, registry, dictionaries, active, out var textBitmap);
-
-                    if (textStatus != Jbig2CodecStatus.Decoded || textBitmap is null)
-                    {
-                        return Map(textStatus);
-                    }
-
-                    if (segment.Type != 4)
-                    {
-                        pageBitmap!.Compose(
-                            textBitmap,
-                            ReadPosition(segment.Data, 8),
-                            ReadPosition(segment.Data, 12),
-                            segment.Data[16] & 7);
-                        decodedRegion = true;
-                    }
-                    else
-                    {
-                        intermediate[segment.Number] = textBitmap;
-                    }
-
-                    break;
-
-                case 40: // Intermediate generic refinement region
-                case 42: // Immediate generic refinement region
-                case 43: // Immediate lossless generic refinement region
-                    if (pageWidth <= 0 || pageHeight <= 0)
-                    {
-                        return Jbig2Outcome.Variant;
-                    }
-
-                    if (pageTooLarge)
-                    {
-                        length = pageLength;
-                        return Jbig2Outcome.TooLarge;
-                    }
-
-                    var refinementStatus = TryDecodeRefinementRegion(
-                        segment, pageBitmap, intermediate, maxBytes,
-                        out var refinementBitmap, out var refinementX, out var refinementY, out var refinementOp);
-
-                    if (refinementStatus != Jbig2CodecStatus.Decoded || refinementBitmap is null)
-                    {
-                        return Map(refinementStatus);
-                    }
-
-                    if (segment.Type != 40)
-                    {
-                        pageBitmap!.Compose(refinementBitmap, refinementX, refinementY, refinementOp);
-                        decodedRegion = true;
-                    }
-                    else
-                    {
-                        intermediate[segment.Number] = refinementBitmap;
-                    }
-
-                    break;
-
-                default:
-                    break;
-            }
-        }
-
-        if (pageTooLarge)
-        {
-            length = pageLength;
-            return Jbig2Outcome.TooLarge;
-        }
-
-        if (decodedRegion && pageBitmap is not null)
-        {
-            bitmap = pageBitmap.Data;
-            length = bitmap.Length;
-            return Jbig2Outcome.Decoded;
-        }
-
-        return Jbig2Outcome.Variant;
-    }
-
-    private static Jbig2Outcome Map(Jbig2CodecStatus status) => status switch
-    {
-        Jbig2CodecStatus.Decoded => Jbig2Outcome.Decoded,
-        Jbig2CodecStatus.TooLarge => Jbig2Outcome.TooLarge,
-        Jbig2CodecStatus.Variant => Jbig2Outcome.Variant,
-        _ => Jbig2Outcome.Failed,
-    };
-
-    private static int ReadPosition(byte[] data, int offset) =>
-        BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset)) is var value && value <= int.MaxValue
-            ? (int)value
-            : int.MaxValue;
-
-    private static Jbig2CodecStatus TryDecodeGenericRegion(
-        Jbig2RawSegment segment,
-        int maxBytes,
-        out Jbig2Bitmap? image,
-        out int x,
-        out int y,
-        out int op)
-    {
-        image = null;
-        x = 0;
-        y = 0;
-        op = 0;
-        var data = segment.Data;
-
-        if (data.Length < 18)
-        {
-            return Jbig2CodecStatus.Failed;
-        }
-
-        var width = BinaryPrimitives.ReadUInt32BigEndian(data);
-        var height = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
-        x = ReadPosition(data, 8);
-        y = ReadPosition(data, 12);
-        op = data[16] & 7;
-
-        if (width == 0 || height == 0 || width > MaxDimension || height > MaxDimension || op > 4)
-        {
-            return Jbig2CodecStatus.Failed;
-        }
-
-        var stride = ((int)width + 7) / 8;
-        var total = (long)stride * height;
-
-        if (total > maxBytes)
-        {
-            return Jbig2CodecStatus.TooLarge;
-        }
-
-        var genericFlags = data[17];
-        image = new Jbig2Bitmap((int)width, (int)height);
-
-        if ((genericFlags & 0x01) != 0)
-        {
-            var parameters = new PdfDictionary()
-                .SetInteger("K", -1)
-                .SetInteger("Columns", (int)width)
-                .SetInteger("Rows", (int)height);
-            parameters.Set("BlackIs1", PdfBoolean.From(true));
-
-            if (!PdfFilters.TryDecodeCcitt(data.AsSpan(18), parameters, null, maxBytes, out var decoded, out var produced)
-                || decoded is null)
-            {
-                return decoded is null && produced == total ? Jbig2CodecStatus.TooLarge : Jbig2CodecStatus.Failed;
-            }
-
-            decoded.CopyTo(image.Data.AsSpan());
-            return Jbig2CodecStatus.Decoded;
-        }
-
-        var template = (genericFlags & 0x06) >> 1;
-        var typicalPrediction = (genericFlags & 0x08) != 0;
-
-        if (template == 0)
-        {
-            if (data.Length < 26)
-            {
-                return Jbig2CodecStatus.Failed;
-            }
-
-            var gbat = new int[8];
-
-            for (var index = 0; index < 8; index++)
-            {
-                gbat[index] = (sbyte)data[18 + index];
-            }
-
-            if (typicalPrediction && !IsStandardTemplate0(gbat))
-            {
-                return Jbig2CodecStatus.Variant;
-            }
-
-            var decoder = new Jbig2ArithDecoder(data.AsSpan(26));
-            var contexts = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
-
-            if (!Jbig2GenericArith.Decode(decoder, contexts, image, template, gbat, typicalPrediction))
-            {
-                return Jbig2CodecStatus.Variant;
-            }
-        }
-        else
-        {
-            if (data.Length < 20)
-            {
-                return Jbig2CodecStatus.Failed;
-            }
-
-            var gbat = new[] { (int)(sbyte)data[18], (int)(sbyte)data[19] };
-            var decoder = new Jbig2ArithDecoder(data.AsSpan(20));
-            var contexts = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
-
-            if (!Jbig2GenericArith.Decode(decoder, contexts, image, template, gbat, typicalPrediction))
-            {
-                return Jbig2CodecStatus.Variant;
-            }
-        }
-
-        return Jbig2CodecStatus.Decoded;
-    }
-
-    private static bool IsStandardTemplate0(int[] gbat) =>
-        gbat[0] == 3 && gbat[1] == -1
-        && gbat[2] == -3 && gbat[3] == -1
-        && gbat[4] == 2 && gbat[5] == -2
-        && gbat[6] == -2 && gbat[7] == -2;
-
-    private static Jbig2CodecStatus TryDecodeRefinementRegion(
-        Jbig2RawSegment segment,
-        Jbig2Bitmap? pageBitmap,
-        Dictionary<uint, Jbig2Bitmap> intermediate,
-        int maxBytes,
-        out Jbig2Bitmap? image,
-        out int x,
-        out int y,
-        out int op)
-    {
-        image = null;
-        x = 0;
-        y = 0;
-        op = 0;
-        var data = segment.Data;
-
-        if (data.Length < 18)
-        {
-            return Jbig2CodecStatus.Failed;
-        }
-
-        var width = BinaryPrimitives.ReadUInt32BigEndian(data);
-        var height = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
-        x = ReadPosition(data, 8);
-        y = ReadPosition(data, 12);
-        op = data[16] & 7;
-        var flags = data[17];
-        var template = flags & 0x01;
-        var typicalPrediction = (flags & 0x02) != 0;
-
-        if ((flags & 0xFC) != 0)
-        {
-            return Jbig2CodecStatus.Variant;
-        }
-
-        if (width == 0 || height == 0 || width > MaxDimension || height > MaxDimension || op > 4)
-        {
-            return Jbig2CodecStatus.Failed;
-        }
-
-        var codedAt = template == 0 ? 22 : 18;
-
-        if (data.Length < codedAt)
-        {
-            return Jbig2CodecStatus.Failed;
-        }
-
-        var total = (long)(((int)width + 7) / 8) * height;
-
-        if (total > maxBytes)
-        {
-            return Jbig2CodecStatus.TooLarge;
-        }
-
-        var grat = new int[4];
-
-        if (template == 0)
-        {
-            for (var index = 0; index < 4; index++)
-            {
-                grat[index] = (sbyte)data[18 + index];
-            }
-        }
-
-        Jbig2Bitmap? reference = null;
-
-        if (segment.Referred.Length > 0)
-        {
-            foreach (var referred in segment.Referred)
-            {
-                if (intermediate.TryGetValue(referred, out reference))
-                {
-                    break;
-                }
-            }
-
-            if (reference is null)
-            {
-                return Jbig2CodecStatus.Failed;
-            }
-        }
-        else
-        {
-            if (pageBitmap is null)
-            {
-                return Jbig2CodecStatus.Failed;
-            }
-
-            reference = pageBitmap;
-        }
-
-        image = new Jbig2Bitmap((int)width, (int)height);
-        var decoder = new Jbig2ArithDecoder(data.AsSpan(codedAt));
-        var contexts = new Jbig2ContextModel(template == 0 ? 1 << 13 : 1 << 10);
-        Jbig2Refinement.Decode(decoder, contexts, image, reference, template, grat, typicalPrediction);
-        return Jbig2CodecStatus.Decoded;
-    }
-
-    private static bool TryReadPageInformation(
-        byte[] segment,
-        int? imageWidth,
-        int? imageHeight,
-        out int width,
-        out int height)
-    {
-        width = 0;
-        height = 0;
-
-        if (segment.Length < 8)
-        {
-            return false;
-        }
-
-        var statedWidth = BinaryPrimitives.ReadUInt32BigEndian(segment);
-        var statedHeight = BinaryPrimitives.ReadUInt32BigEndian(segment.AsSpan(4));
-
-        if (statedWidth is 0 or > MaxDimension || statedHeight is 0 or > MaxDimension)
-        {
-            return false;
-        }
-
-        if ((imageWidth is { } declaredWidth && declaredWidth != (int)statedWidth)
-            || (imageHeight is { } declaredHeight && declaredHeight != (int)statedHeight))
-        {
-            return false;
-        }
-
-        width = (int)statedWidth;
-        height = (int)statedHeight;
-        return true;
+        return outcome;
     }
 
     private static bool TryParseSegments(
@@ -583,6 +162,494 @@ internal static class Jbig2PageDecoder
         }
 
         return true;
+    }
+
+    private sealed class PageDecodeState
+    {
+        private readonly int? imageWidth;
+        private readonly int? imageHeight;
+        private readonly int maxBytes;
+
+        private int pageWidth;
+        private int pageHeight;
+        private Jbig2Bitmap? pageBitmap;
+        private bool pageTooLarge;
+        private bool decodedRegion;
+        private long pageLength;
+
+        public PageDecodeState(int? imageWidth, int? imageHeight, int maxBytes)
+        {
+            this.imageWidth = imageWidth;
+            this.imageHeight = imageHeight;
+            this.maxBytes = maxBytes;
+            pageWidth = imageWidth is > 0 and <= MaxDimension ? imageWidth.Value : 0;
+            pageHeight = imageHeight is > 0 and <= MaxDimension ? imageHeight.Value : 0;
+        }
+
+        public Dictionary<uint, Jbig2RawSegment> Registry { get; } = [];
+
+        public List<Jbig2RawSegment> PageSegments { get; } = [];
+
+        public Dictionary<uint, Jbig2SymbolDictionary> Dictionaries { get; } = [];
+
+        public HashSet<uint> Active { get; } = [];
+
+        public Dictionary<uint, Jbig2Bitmap> Intermediate { get; } = [];
+
+        public byte[]? ResultBitmap { get; private set; }
+
+        public long ResultLength { get; private set; }
+
+        public int MaxBytes => maxBytes;
+
+        public Jbig2Bitmap? PageBitmap => pageBitmap;
+
+        public Jbig2Outcome Decode()
+        {
+            foreach (var segment in PageSegments)
+            {
+                var outcome = ProcessSegment(segment);
+
+                if (outcome is not null)
+                {
+                    return outcome.Value;
+                }
+            }
+
+            if (pageTooLarge)
+            {
+                ResultLength = pageLength;
+                return Jbig2Outcome.TooLarge;
+            }
+
+            if (decodedRegion && pageBitmap is not null)
+            {
+                ResultBitmap = pageBitmap.Data;
+                ResultLength = ResultBitmap.Length;
+                return Jbig2Outcome.Decoded;
+            }
+
+            return Jbig2Outcome.Variant;
+        }
+
+        private static Jbig2Outcome Map(Jbig2CodecStatus status) => status switch
+        {
+            Jbig2CodecStatus.Decoded => Jbig2Outcome.Decoded,
+            Jbig2CodecStatus.TooLarge => Jbig2Outcome.TooLarge,
+            Jbig2CodecStatus.Variant => Jbig2Outcome.Variant,
+            _ => Jbig2Outcome.Failed,
+        };
+
+        private static int ReadPosition(byte[] data, int offset) =>
+            BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset)) is var value && value <= int.MaxValue
+                ? (int)value
+                : int.MaxValue;
+
+        private static Jbig2CodecStatus TryDecodeGenericRegion(
+            Jbig2RawSegment segment,
+            int maxBytes,
+            out Jbig2Bitmap? image,
+            out int x,
+            out int y,
+            out int op)
+        {
+            image = null;
+            x = 0;
+            y = 0;
+            op = 0;
+            var data = segment.Data;
+
+            if (data.Length < 18)
+            {
+                return Jbig2CodecStatus.Failed;
+            }
+
+            var width = BinaryPrimitives.ReadUInt32BigEndian(data);
+            var height = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
+            x = ReadPosition(data, 8);
+            y = ReadPosition(data, 12);
+            op = data[16] & 7;
+
+            if (width == 0 || height == 0 || width > MaxDimension || height > MaxDimension || op > 4)
+            {
+                return Jbig2CodecStatus.Failed;
+            }
+
+            var stride = ((int)width + 7) / 8;
+            var total = (long)stride * height;
+
+            if (total > maxBytes)
+            {
+                return Jbig2CodecStatus.TooLarge;
+            }
+
+            var genericFlags = data[17];
+            image = new Jbig2Bitmap((int)width, (int)height);
+
+            if ((genericFlags & 0x01) != 0)
+            {
+                var parameters = new PdfDictionary()
+                    .SetInteger("K", -1)
+                    .SetInteger("Columns", (int)width)
+                    .SetInteger("Rows", (int)height);
+                parameters.Set("BlackIs1", PdfBoolean.From(true));
+
+                if (!PdfFilters.TryDecodeCcitt(data.AsSpan(18), parameters, null, maxBytes, out var decoded, out var produced)
+                    || decoded is null)
+                {
+                    return decoded is null && produced == total ? Jbig2CodecStatus.TooLarge : Jbig2CodecStatus.Failed;
+                }
+
+                decoded.CopyTo(image.Data.AsSpan());
+                return Jbig2CodecStatus.Decoded;
+            }
+
+            var template = (genericFlags & 0x06) >> 1;
+            var typicalPrediction = (genericFlags & 0x08) != 0;
+
+            if (template == 0)
+            {
+                if (data.Length < 26)
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+
+                var gbat = new int[8];
+
+                for (var index = 0; index < 8; index++)
+                {
+                    gbat[index] = (sbyte)data[18 + index];
+                }
+
+                if (typicalPrediction && !IsStandardTemplate0(gbat))
+                {
+                    return Jbig2CodecStatus.Variant;
+                }
+
+                var decoder = new Jbig2ArithDecoder(data.AsSpan(26));
+                var contexts = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
+
+                if (!Jbig2GenericArith.Decode(decoder, contexts, image, template, gbat, typicalPrediction))
+                {
+                    return Jbig2CodecStatus.Variant;
+                }
+            }
+            else
+            {
+                if (data.Length < 20)
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+
+                var gbat = new[] { (int)(sbyte)data[18], (int)(sbyte)data[19] };
+                var decoder = new Jbig2ArithDecoder(data.AsSpan(20));
+                var contexts = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
+
+                if (!Jbig2GenericArith.Decode(decoder, contexts, image, template, gbat, typicalPrediction))
+                {
+                    return Jbig2CodecStatus.Variant;
+                }
+            }
+
+            return Jbig2CodecStatus.Decoded;
+        }
+
+        private static bool IsStandardTemplate0(int[] gbat) =>
+            gbat[0] == 3 && gbat[1] == -1
+            && gbat[2] == -3 && gbat[3] == -1
+            && gbat[4] == 2 && gbat[5] == -2
+            && gbat[6] == -2 && gbat[7] == -2;
+
+        private static Jbig2CodecStatus TryDecodeRefinementRegion(
+            Jbig2RawSegment segment,
+            PageDecodeState state,
+            out Jbig2Bitmap? image,
+            out int x,
+            out int y,
+            out int op)
+        {
+            image = null;
+            x = 0;
+            y = 0;
+            op = 0;
+            var data = segment.Data;
+
+            if (data.Length < 18)
+            {
+                return Jbig2CodecStatus.Failed;
+            }
+
+            var width = BinaryPrimitives.ReadUInt32BigEndian(data);
+            var height = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
+            x = ReadPosition(data, 8);
+            y = ReadPosition(data, 12);
+            op = data[16] & 7;
+            var flags = data[17];
+            var template = flags & 0x01;
+            var typicalPrediction = (flags & 0x02) != 0;
+
+            if ((flags & 0xFC) != 0)
+            {
+                return Jbig2CodecStatus.Variant;
+            }
+
+            if (width == 0 || height == 0 || width > MaxDimension || height > MaxDimension || op > 4)
+            {
+                return Jbig2CodecStatus.Failed;
+            }
+
+            var codedAt = template == 0 ? 22 : 18;
+
+            if (data.Length < codedAt)
+            {
+                return Jbig2CodecStatus.Failed;
+            }
+
+            var total = (long)(((int)width + 7) / 8) * height;
+
+            if (total > state.MaxBytes)
+            {
+                return Jbig2CodecStatus.TooLarge;
+            }
+
+            var grat = new int[4];
+
+            if (template == 0)
+            {
+                for (var index = 0; index < 4; index++)
+                {
+                    grat[index] = (sbyte)data[18 + index];
+                }
+            }
+
+            Jbig2Bitmap? reference = null;
+
+            if (segment.Referred.Length > 0)
+            {
+                foreach (var referred in segment.Referred)
+                {
+                    if (state.Intermediate.TryGetValue(referred, out reference))
+                    {
+                        break;
+                    }
+                }
+
+                if (reference is null)
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+            }
+            else
+            {
+                if (state.PageBitmap is null)
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+
+                reference = state.PageBitmap;
+            }
+
+            image = new Jbig2Bitmap((int)width, (int)height);
+            var decoder = new Jbig2ArithDecoder(data.AsSpan(codedAt));
+            var contexts = new Jbig2ContextModel(template == 0 ? 1 << 13 : 1 << 10);
+            Jbig2Refinement.Decode(decoder, contexts, image, reference, template, grat, typicalPrediction);
+            return Jbig2CodecStatus.Decoded;
+        }
+
+        private static bool TryReadPageInformation(
+            byte[] segment,
+            int? imageWidth,
+            int? imageHeight,
+            out int width,
+            out int height)
+        {
+            width = 0;
+            height = 0;
+
+            if (segment.Length < 8)
+            {
+                return false;
+            }
+
+            var statedWidth = BinaryPrimitives.ReadUInt32BigEndian(segment);
+            var statedHeight = BinaryPrimitives.ReadUInt32BigEndian(segment.AsSpan(4));
+
+            if (statedWidth is 0 or > MaxDimension || statedHeight is 0 or > MaxDimension)
+            {
+                return false;
+            }
+
+            if ((imageWidth is { } declaredWidth && declaredWidth != (int)statedWidth)
+                || (imageHeight is { } declaredHeight && declaredHeight != (int)statedHeight))
+            {
+                return false;
+            }
+
+            width = (int)statedWidth;
+            height = (int)statedHeight;
+            return true;
+        }
+
+        private Jbig2Outcome? ProcessSegment(Jbig2RawSegment segment)
+        {
+            switch (segment.Type)
+            {
+                case 48: // Page information
+                    return ProcessPageInformation(segment);
+
+                case 0: // Symbol dictionary: decoded on demand by a referring text region.
+                case 49: // End of page
+                case 50: // End of stripe
+                case 51: // End of file
+                    return null;
+
+                case 36: // Intermediate generic region
+                case 38: // Immediate generic region
+                case 39: // Immediate lossless generic region
+                    return ProcessGenericRegion(segment);
+
+                case 4: // Intermediate text region
+                case 6: // Immediate text region
+                case 7: // Immediate lossless text region
+                    return ProcessTextRegion(segment);
+
+                case 40: // Intermediate generic refinement region
+                case 42: // Immediate generic refinement region
+                case 43: // Immediate lossless generic refinement region
+                    return ProcessRefinementRegion(segment);
+
+                default:
+                    return null;
+            }
+        }
+
+        private Jbig2Outcome? ProcessPageInformation(Jbig2RawSegment segment)
+        {
+            if (!TryReadPageInformation(segment.Data, imageWidth, imageHeight, out var width, out var height))
+            {
+                return Jbig2Outcome.Failed;
+            }
+
+            pageWidth = width;
+            pageHeight = height;
+            var defaultPixel = segment.Data.Length > 16 && (segment.Data[16] & 4) != 0 ? 1 : 0;
+            pageLength = (long)((pageWidth + 7) / 8) * pageHeight;
+
+            if (pageLength > maxBytes)
+            {
+                pageTooLarge = true;
+                pageBitmap = null;
+            }
+            else
+            {
+                pageBitmap = new Jbig2Bitmap(pageWidth, pageHeight);
+                pageBitmap.Clear(defaultPixel);
+            }
+
+            return null;
+        }
+
+        private Jbig2Outcome? ProcessGenericRegion(Jbig2RawSegment segment)
+        {
+            if (pageWidth <= 0 || pageHeight <= 0)
+            {
+                return Jbig2Outcome.Variant;
+            }
+
+            if (pageTooLarge)
+            {
+                ResultLength = pageLength;
+                return Jbig2Outcome.TooLarge;
+            }
+
+            var status = TryDecodeGenericRegion(segment, maxBytes, out var image, out var x, out var y, out var op);
+
+            if (status != Jbig2CodecStatus.Decoded || image is null)
+            {
+                return Map(status);
+            }
+
+            PlaceRegion(segment, image, x, y, op, intermediateType: 36);
+            return null;
+        }
+
+        private Jbig2Outcome? ProcessTextRegion(Jbig2RawSegment segment)
+        {
+            if (pageWidth <= 0 || pageHeight <= 0)
+            {
+                return Jbig2Outcome.Variant;
+            }
+
+            if (pageTooLarge)
+            {
+                ResultLength = pageLength;
+                return Jbig2Outcome.TooLarge;
+            }
+
+            var status = Jbig2TextCodec.TryDecodeTextRegion(
+                segment,
+                Registry,
+                Dictionaries,
+                Active,
+                out var image);
+
+            if (status != Jbig2CodecStatus.Decoded || image is null)
+            {
+                return Map(status);
+            }
+
+            PlaceRegion(
+                segment,
+                image,
+                ReadPosition(segment.Data, 8),
+                ReadPosition(segment.Data, 12),
+                segment.Data[16] & 7,
+                intermediateType: 4);
+            return null;
+        }
+
+        private Jbig2Outcome? ProcessRefinementRegion(Jbig2RawSegment segment)
+        {
+            if (pageWidth <= 0 || pageHeight <= 0)
+            {
+                return Jbig2Outcome.Variant;
+            }
+
+            if (pageTooLarge)
+            {
+                ResultLength = pageLength;
+                return Jbig2Outcome.TooLarge;
+            }
+
+            var status = TryDecodeRefinementRegion(segment, this, out var image, out var x, out var y, out var op);
+
+            if (status != Jbig2CodecStatus.Decoded || image is null)
+            {
+                return Map(status);
+            }
+
+            PlaceRegion(segment, image, x, y, op, intermediateType: 40);
+            return null;
+        }
+
+        private void PlaceRegion(
+            Jbig2RawSegment segment,
+            Jbig2Bitmap image,
+            int x,
+            int y,
+            int op,
+            int intermediateType)
+        {
+            if (segment.Type != intermediateType)
+            {
+                pageBitmap!.Compose(image, x, y, op);
+                decodedRegion = true;
+            }
+            else
+            {
+                Intermediate[segment.Number] = image;
+            }
+        }
     }
 }
 
