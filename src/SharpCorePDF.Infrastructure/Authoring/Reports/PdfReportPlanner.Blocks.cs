@@ -698,6 +698,26 @@ internal sealed partial class PdfReportPlanner
         IReadOnlyList<PdfReportRichLine> ValueLines,
         double Height);
 
+    private const double SummaryLabelGap = 8d;
+    private const double SummaryRowSpacing = 2d;
+    private const double SummaryTitleGap = 4d;
+
+    private readonly record struct SummaryPanelLayout(
+        PdfReportBlockStyle Style,
+        PdfReportThickness Padding,
+        double InnerLeft,
+        double ValueOffset,
+        List<PdfReportRichLine> TitleLines,
+        List<SummaryRowLayout> Rows,
+        double TitleHeight);
+
+    private struct SummaryPanelPaginationState
+    {
+        public int RowIndex { get; set; }
+
+        public bool TitleEmitted { get; set; }
+    }
+
     private async ValueTask PlanSummaryPanelAsync(PdfReportSummaryPanelElement panel)
     {
         var style = panel.Style;
@@ -711,13 +731,10 @@ internal sealed partial class PdfReportPlanner
                 $"The summary panel padding leaves no positive content width in the {ContentWidth:0.###} point content area.");
         }
 
-        const double LabelGap = 8d;
-        const double RowSpacing = 2d;
-        const double TitleGap = 4d;
         var labelDraw = PdfReportRichTextLayouter.EffectiveDrawStyle(panel.LabelStyle, PdfReportTextScript.Normal);
         var maxLabelWidth = panel.Fields.Max(field => PdfReportRichTextLayouter.Advance(field.Label, labelDraw));
         var labelWidth = Math.Min(innerWidth * 0.45d, Math.Max(1d, maxLabelWidth));
-        var valueWidth = innerWidth - labelWidth - LabelGap;
+        var valueWidth = innerWidth - labelWidth - SummaryLabelGap;
 
         if (valueWidth <= 0d)
         {
@@ -727,20 +744,61 @@ internal sealed partial class PdfReportPlanner
 
         var titleLines = new List<PdfReportRichLine>();
         long estimatedBytes = 0;
-
-        if (panel.Title is not null)
-        {
-            var titleStyle = style.TitleStyle ?? panel.LabelStyle;
-            var titleLayout = PdfReportRichTextLayouter.Layout(
-                [PdfReportInline.Text(panel.Title, titleStyle)],
-                new PdfReportParagraphOptions(titleStyle.HorizontalAlignment, breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether),
-                innerWidth,
-                StopCheck);
-            titleLines.AddRange(titleLayout.Lines);
-            estimatedBytes += titleLayout.EstimatedBytes;
-        }
+        LayoutSummaryTitle(panel, style, innerWidth, titleLines, ref estimatedBytes);
 
         var rows = new List<SummaryRowLayout>();
+        LayoutSummaryRows(panel, labelWidth, valueWidth, rows, ref estimatedBytes);
+
+        var layout = new SummaryPanelLayout(
+            style,
+            padding,
+            ContentLeft + innerInset,
+            labelWidth + SummaryLabelGap,
+            titleLines,
+            rows,
+            MeasureSummaryTitleHeight(titleLines));
+
+        budget.Reserve(estimatedBytes, "summary panel");
+
+        try
+        {
+            await PlaceSummaryPanelAsync(layout).ConfigureAwait(false);
+        }
+        finally
+        {
+            budget.Release(estimatedBytes);
+        }
+    }
+
+    private void LayoutSummaryTitle(
+        PdfReportSummaryPanelElement panel,
+        PdfReportBlockStyle style,
+        double innerWidth,
+        List<PdfReportRichLine> titleLines,
+        ref long estimatedBytes)
+    {
+        if (panel.Title is null)
+        {
+            return;
+        }
+
+        var titleStyle = style.TitleStyle ?? panel.LabelStyle;
+        var titleLayout = PdfReportRichTextLayouter.Layout(
+            [PdfReportInline.Text(panel.Title, titleStyle)],
+            new PdfReportParagraphOptions(titleStyle.HorizontalAlignment, breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether),
+            innerWidth,
+            StopCheck);
+        titleLines.AddRange(titleLayout.Lines);
+        estimatedBytes += titleLayout.EstimatedBytes;
+    }
+
+    private void LayoutSummaryRows(
+        PdfReportSummaryPanelElement panel,
+        double labelWidth,
+        double valueWidth,
+        List<SummaryRowLayout> rows,
+        ref long estimatedBytes)
+    {
         var labelOptions = new PdfReportParagraphOptions(PdfTextAlignment.Left, breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether);
         var valueOptions = new PdfReportParagraphOptions(PdfTextAlignment.Left, breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether);
 
@@ -749,119 +807,182 @@ internal sealed partial class PdfReportPlanner
             var label = PdfReportRichTextLayouter.Layout([PdfReportInline.Text(field.Label, panel.LabelStyle)], labelOptions, labelWidth, StopCheck);
             var value = PdfReportRichTextLayouter.Layout([PdfReportInline.Text(field.Value, panel.ValueStyle)], valueOptions, valueWidth, StopCheck);
             estimatedBytes += label.EstimatedBytes + value.EstimatedBytes;
-            var height = Math.Max(label.Lines.Sum(line => line.Height), value.Lines.Sum(line => line.Height)) + RowSpacing;
+            var height = Math.Max(label.Lines.Sum(line => line.Height), value.Lines.Sum(line => line.Height)) + SummaryRowSpacing;
             rows.Add(new SummaryRowLayout(label.Lines, value.Lines, height));
         }
+    }
 
-        budget.Reserve(estimatedBytes, "summary panel");
+    private static double MeasureSummaryTitleHeight(List<PdfReportRichLine> titleLines) =>
+        titleLines.Count > 0 ? titleLines.Sum(line => line.Height) + SummaryTitleGap : 0d;
 
-        try
+    private async ValueTask PlaceSummaryPanelAsync(SummaryPanelLayout layout)
+    {
+        var totalHeight = layout.Padding.Top + layout.TitleHeight + layout.Rows.Sum(row => row.Height) + layout.Padding.Bottom;
+
+        if (totalHeight <= ContentHeight + Tolerance)
         {
-            var titleHeight = titleLines.Count > 0 ? titleLines.Sum(line => line.Height) + TitleGap : 0d;
-            var totalHeight = padding.Top + titleHeight + rows.Sum(row => row.Height) + padding.Bottom;
-
-            if (totalHeight <= ContentHeight + Tolerance)
-            {
-                if (!IsFreshPage && totalHeight > Remaining + Tolerance)
-                {
-                    await NewPageAsync().ConfigureAwait(false);
-                }
-
-                var top = CursorY;
-                DrawBoxFrame(style, top, totalHeight);
-                var cursor = top + padding.Top;
-                EmitSummaryTitle(titleLines, ContentLeft + innerInset, ref cursor, TitleGap);
-                foreach (var row in rows)
-                {
-                    EmitSummaryRow(row, ContentLeft + innerInset, labelWidth + LabelGap, cursor);
-                    cursor += row.Height;
-                }
-
-                CursorY = top + totalHeight + style.SpaceAfter;
-                return;
-            }
-
-            var rowIndex = 0;
-            var titleEmitted = false;
-
-            while (rowIndex < rows.Count || !titleEmitted)
-            {
-                if (IsFreshPage && Remaining - padding.Top - padding.Bottom - (titleEmitted ? 0d : titleHeight) < rows[Math.Min(rowIndex, rows.Count - 1)].Height - Tolerance && !(inColumns && !columnExpanded))
-                {
-                    var nextHeight = titleEmitted ? rows[Math.Min(rowIndex, rows.Count - 1)].Height : titleHeight + rows[Math.Min(rowIndex, rows.Count - 1)].Height;
-                    if (nextHeight + padding.Top + padding.Bottom > ContentHeight + Tolerance)
-                    {
-                        throw new InvalidOperationException(
-                            $"A summary panel row is too tall for the {ContentHeight:0.###} point content area.");
-                    }
-                }
-
-                if (!titleEmitted && Remaining - padding.Top - padding.Bottom - titleHeight < rows[0].Height - Tolerance)
-                {
-                    if (IsFreshPage && !(inColumns && !columnExpanded))
-                    {
-                        throw new InvalidOperationException(
-                            $"A summary panel row is too tall for the {ContentHeight:0.###} point content area.");
-                    }
-
-                    await NewPageAsync().ConfigureAwait(false);
-                    continue;
-                }
-
-                var available = Remaining - padding.Top - padding.Bottom - (titleEmitted ? 0d : titleHeight);
-                var startRow = rowIndex;
-                var chunkHeight = 0d;
-
-                while (rowIndex < rows.Count && chunkHeight + rows[rowIndex].Height <= available + Tolerance)
-                {
-                    chunkHeight += rows[rowIndex].Height;
-                    rowIndex++;
-                }
-
-                if (rowIndex == startRow)
-                {
-                    if (IsFreshPage && !(inColumns && !columnExpanded))
-                    {
-                        throw new InvalidOperationException(
-                            $"A summary panel row is {rows[rowIndex].Height:0.###} points high and does not fit the {ContentHeight:0.###} point content area with its padding.");
-                    }
-
-                    await NewPageAsync().ConfigureAwait(false);
-                    continue;
-                }
-
-                var fragmentHeight = padding.Top + (titleEmitted ? 0d : titleHeight) + chunkHeight + padding.Bottom;
-                var top = CursorY;
-                DrawBoxFrame(style, top, fragmentHeight);
-                var cursor = top + padding.Top;
-
-                if (!titleEmitted)
-                {
-                    EmitSummaryTitle(titleLines, ContentLeft + innerInset, ref cursor, TitleGap);
-                    titleEmitted = true;
-                }
-
-                for (var index = startRow; index < rowIndex; index++)
-                {
-                    EmitSummaryRow(rows[index], ContentLeft + innerInset, labelWidth + LabelGap, cursor);
-                    cursor += rows[index].Height;
-                }
-
-                CursorY = top + fragmentHeight;
-
-                if (rowIndex < rows.Count)
-                {
-                    await NewPageAsync().ConfigureAwait(false);
-                }
-            }
-
-            CursorY += style.SpaceAfter;
+            await PlaceSinglePageSummaryPanelAsync(layout, totalHeight).ConfigureAwait(false);
+            return;
         }
-        finally
+
+        await PlacePaginatedSummaryPanelAsync(layout).ConfigureAwait(false);
+    }
+
+    private async ValueTask PlaceSinglePageSummaryPanelAsync(SummaryPanelLayout layout, double totalHeight)
+    {
+        if (!IsFreshPage && totalHeight > Remaining + Tolerance)
         {
-            budget.Release(estimatedBytes);
+            await NewPageAsync().ConfigureAwait(false);
+        }
+
+        var top = CursorY;
+        DrawBoxFrame(layout.Style, top, totalHeight);
+        var cursor = top + layout.Padding.Top;
+        EmitSummaryTitle(layout.TitleLines, layout.InnerLeft, ref cursor, SummaryTitleGap);
+        EmitSummaryRows(layout.Rows, 0, layout.Rows.Count, layout, ref cursor);
+        CursorY = top + totalHeight + layout.Style.SpaceAfter;
+    }
+
+    private async ValueTask PlacePaginatedSummaryPanelAsync(SummaryPanelLayout layout)
+    {
+        var state = new SummaryPanelPaginationState();
+
+        while (state.RowIndex < layout.Rows.Count || !state.TitleEmitted)
+        {
+            ValidateSummaryPanelFreshPageFit(layout, state);
+
+            if (await EnsureSummaryTitleFitsAsync(layout, state).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            var available = Remaining - layout.Padding.Top - layout.Padding.Bottom - (state.TitleEmitted ? 0d : layout.TitleHeight);
+            var chunk = TakeSummaryChunk(layout, state, available, out var mustBreakPage);
+
+            if (mustBreakPage)
+            {
+                await NewPageAsync().ConfigureAwait(false);
+                continue;
+            }
+
+            await EmitSummaryPanelChunkAsync(layout, state, chunk).ConfigureAwait(false);
+            state.RowIndex = chunk.EndRow;
+            state.TitleEmitted = true;
+        }
+
+        CursorY += layout.Style.SpaceAfter;
+    }
+
+    private void ValidateSummaryPanelFreshPageFit(SummaryPanelLayout layout, SummaryPanelPaginationState state)
+    {
+        var currentRow = layout.Rows[Math.Min(state.RowIndex, layout.Rows.Count - 1)];
+
+        if (!IsFreshPage
+            || !(Remaining - layout.Padding.Top - layout.Padding.Bottom - (state.TitleEmitted ? 0d : layout.TitleHeight) < currentRow.Height - Tolerance)
+            || (inColumns && !columnExpanded))
+        {
+            return;
+        }
+
+        var nextHeight = state.TitleEmitted ? currentRow.Height : layout.TitleHeight + currentRow.Height;
+
+        if (nextHeight + layout.Padding.Top + layout.Padding.Bottom > ContentHeight + Tolerance)
+        {
+            throw new InvalidOperationException(
+                $"A summary panel row is too tall for the {ContentHeight:0.###} point content area.");
         }
     }
+
+    private async ValueTask<bool> EnsureSummaryTitleFitsAsync(SummaryPanelLayout layout, SummaryPanelPaginationState state)
+    {
+        if (state.TitleEmitted
+            || !(Remaining - layout.Padding.Top - layout.Padding.Bottom - layout.TitleHeight < layout.Rows[0].Height - Tolerance))
+        {
+            return false;
+        }
+
+        if (IsFreshPage && !(inColumns && !columnExpanded))
+        {
+            throw new InvalidOperationException(
+                $"A summary panel row is too tall for the {ContentHeight:0.###} point content area.");
+        }
+
+        await NewPageAsync().ConfigureAwait(false);
+        return true;
+    }
+
+    private SummaryPanelChunk TakeSummaryChunk(
+        SummaryPanelLayout layout,
+        SummaryPanelPaginationState state,
+        double available,
+        out bool mustBreakPage)
+    {
+        var rows = layout.Rows;
+        var rowIndex = state.RowIndex;
+        var startRow = rowIndex;
+        var chunkHeight = 0d;
+
+        while (rowIndex < rows.Count && chunkHeight + rows[rowIndex].Height <= available + Tolerance)
+        {
+            chunkHeight += rows[rowIndex].Height;
+            rowIndex++;
+        }
+
+        if (rowIndex == startRow)
+        {
+            if (IsFreshPage && !(inColumns && !columnExpanded))
+            {
+                throw new InvalidOperationException(
+                    $"A summary panel row is {rows[rowIndex].Height:0.###} points high and does not fit the {ContentHeight:0.###} point content area with its padding.");
+            }
+
+            mustBreakPage = true;
+            return new SummaryPanelChunk(startRow, rowIndex, chunkHeight);
+        }
+
+        mustBreakPage = false;
+        return new SummaryPanelChunk(startRow, rowIndex, chunkHeight);
+    }
+
+    private async ValueTask EmitSummaryPanelChunkAsync(
+        SummaryPanelLayout layout,
+        SummaryPanelPaginationState state,
+        SummaryPanelChunk chunk)
+    {
+        var fragmentHeight = layout.Padding.Top + (state.TitleEmitted ? 0d : layout.TitleHeight) + chunk.Height + layout.Padding.Bottom;
+        var top = CursorY;
+        DrawBoxFrame(layout.Style, top, fragmentHeight);
+        var cursor = top + layout.Padding.Top;
+
+        if (!state.TitleEmitted)
+        {
+            EmitSummaryTitle(layout.TitleLines, layout.InnerLeft, ref cursor, SummaryTitleGap);
+        }
+
+        EmitSummaryRows(layout.Rows, chunk.StartRow, chunk.EndRow, layout, ref cursor);
+        CursorY = top + fragmentHeight;
+
+        if (chunk.EndRow < layout.Rows.Count)
+        {
+            await NewPageAsync().ConfigureAwait(false);
+        }
+    }
+
+    private void EmitSummaryRows(
+        List<SummaryRowLayout> rows,
+        int startRow,
+        int endRow,
+        SummaryPanelLayout layout,
+        ref double cursor)
+    {
+        for (var index = startRow; index < endRow; index++)
+        {
+            EmitSummaryRow(rows[index], layout.InnerLeft, layout.ValueOffset, cursor);
+            cursor += rows[index].Height;
+        }
+    }
+
+    private readonly record struct SummaryPanelChunk(int StartRow, int EndRow, double Height);
 
     private void EmitSummaryTitle(List<PdfReportRichLine> lines, double left, ref double cursor, double gap)
     {
