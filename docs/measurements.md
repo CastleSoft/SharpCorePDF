@@ -928,6 +928,58 @@ The first and last page of the padded fixture match the full-read baseline text,
 `PdfSeekBasedReaderTests`, including the refusal cases (encrypted, recovery-damaged over the limit,
 truncated stream) and the cancellation/deadline/budget tests.
 
+### Issue #73: stage profile and page-cache disposal (2027-01-01)
+
+The comparison report's 216 KB inspect and 281 KB text on the 500/560 MiB ABeeZee fixtures came from one
+avoidable cost: a seek-based `PdfDocumentBuffer` rented 64 KiB pages from `ArrayPool<byte>.Shared`, but
+`PdfFileReader` was never disposed, so the rented pages were never returned. Every open therefore rented
+three or four fresh 64 KiB arrays (192-256 KiB) for the cross-reference, page-tree and content pages.
+`PdfFileReader` is now `IDisposable`, `PdfDocumentBuffer.Dispose()` returns its pages to the pool, and every
+read, merge and edit closes the reader (or the edit/merge source set that owns it) when the operation ends.
+On a cold process the first open still rents those pages once; subsequent opens reuse them.
+
+Recorded on 2027-01-01, .NET 11.0.1, Arm64, workstation GC (`server GC False`), 18 logical cores, one
+process, median of three rounds after two warm-ups, using the deterministic 2-page Lato TrueType sentinel
+fixture grown by comment padding in `tools/SharpCorePDF.Measure -- --profile-lazy`:
+
+- source document: 11,755 B, SHA-256 `0D58A428C0C55FB3DF7C788654515AD322CAEA3B712FAB1ADF8C17B87A4F116D`
+- 500 MiB fixture: 524,288,000 B, SHA-256 `D5B3E8BDE365D100DA294AB900D1171F1F828287F0F7F375680F58E7A78917F9`
+- 560 MiB fixture: 587,202,560 B, SHA-256 `3D986EBAAE30DC80799350075BA1C1FAB3723E74A8B3908FFBC973C9BB5C631D`
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --profile-lazy
+```
+
+| Stage | 500 MiB allocated B | 560 MiB allocated B | Notes |
+| --- | ---: | ---: | --- |
+| stream open (`FileStream`) | 1,720 | 1,720 | caller-owned file handle |
+| `PdfSeekSource` + `PdfDocumentBuffer` | 1,928 | 1,928 | cache dictionary/LRU nodes only when pages are warm |
+| header + xref/trailer (`PdfFileReader`) | 10,032 | 10,032 | includes stream/source above |
+| page tree walk | 18,560 | 18,560 | includes open above |
+| inspect result (`Describe`) | 20,536 | 20,536 | engine-level, includes open |
+| **inspect (public API)** | **20,760** | **20,760** | before this change: **217,416** |
+| selected-page open | 10,192 | 10,192 | engine-level |
+| page content decode | 21,232 | 21,232 | includes open and decode |
+| glyph collection | 63,136 | 63,136 | includes open, decode and glyphs |
+| **text page 1 (public API)** | **76,424** | **76,424** | before: **273,080** |
+| **text last page (public API)** | **76,288** | **76,288** | before: **272,944** |
+
+Allocations are `GC.GetTotalAllocatedBytes(precise: true)` over the whole operation; wall times in this run
+were 3.5-8.0 ms per row and are omitted from the budget because they are machine/load sensitive. The target
+budgets from issue #73 are **≤150 KiB for lazy inspect** and **≤250 KiB for selected-page text**; the
+measured steady-state numbers are 20,760 B and 76,288-76,424 B. The first open in a fresh process pays the
+pool's one-time 64 KiB page rents (about 217 KB), which is still a small constant, and every later open
+reuses the returned pages. The fixture is Lato TrueType rather than the comparison report's ABeeZee file,
+so the text figures are not byte-for-byte comparable to the older 281,200 B row; inspect is font-independent
+and agrees with the older 216,104 B row within the fixture's object layout. Warm OS page cache, workstation
+GC and managed-only accounting all still apply: native/RSS is not measured here.
+
+`PdfSeekBasedReaderTests.Budgets.cs` pins the two budgets and 500/560 MiB parity with the full-read
+baseline for page count, metadata, pages, warnings, text, geometry and glyphs. On the 600 MiB generated
+fixture (`-- --lazy`) the same change moves lazy inspect from about 0.2 MB to effectively 0.0 MB and lazy
+text from about 0.3 MB to about 0.2 MB, with the first text call paying any page still not warm in the
+pool.
+
 ## 16. Streaming report rendering (2026-12-31)
 
 [`adr/0009-streaming-report-rendering.md`](adr/0009-streaming-report-rendering.md) adds the bounded-memory

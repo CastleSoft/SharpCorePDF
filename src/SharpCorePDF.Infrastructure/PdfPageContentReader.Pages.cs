@@ -26,7 +26,7 @@ public sealed partial class PdfPageContentReader
         string? password = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         var pages = SelectPages(reader, range);
         var destinations = new NamedDestinations(reader);
         var pageMap = BuildPageMap(reader);

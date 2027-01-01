@@ -4,6 +4,16 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lazy read page cache is returned to the pool (issue #73, epic #70).** `PdfFileReader` is disposable and
+  every read, merge and edit disposes it (or the source set that owns it) at the end of the operation, so
+  the 64 KiB pages a seek-based `PdfDocumentBuffer` rents from `ArrayPool<byte>.Shared` are reused instead
+  of being rented fresh on every open. On deterministic 500/560 MiB fixtures, steady-state lazy allocations
+  fall from 217,416 B to 20,760 B for open + inspect and from 273,080/272,944 B to 76,288-76,424 B for
+  first/last-page text. Behaviour, warnings, limits and output bytes are unchanged; budgets and parity are
+  pinned in `PdfSeekBasedReaderTests.Budgets.cs`, and the stage profile is in `docs/measurements.md` §15.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

@@ -8,7 +8,7 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// Everything a single merge needs while it runs: the writer, the request, the sources with their
 /// open readers and copiers, and the remarks that end up in the result.
 /// </summary>
-internal sealed class PdfMergeContext
+internal sealed class PdfMergeContext : IDisposable
 {
     /// <summary>Initializes a new instance of the <see cref="PdfMergeContext"/> class.</summary>
     /// <param name="request">The request being executed.</param>
@@ -67,6 +67,15 @@ internal sealed class PdfMergeContext
         Sources.FirstOrDefault(source => source.Resolved.Source.Id == Request.PrimarySourceId)
         ?? throw new InvalidOperationException(
             "The primary source of the merge is not among the sources that were read.");
+
+    /// <summary>Disposes the readers of every source that was opened.</summary>
+    public void Dispose()
+    {
+        foreach (var source in Sources)
+        {
+            source.Reader.Dispose();
+        }
+    }
 }
 
 /// <summary>One source document of a merge while it is being written.</summary>

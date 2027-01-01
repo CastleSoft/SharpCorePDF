@@ -25,7 +25,7 @@ public sealed partial class PdfPageContentReader
         string? password = null,
         CancellationToken cancellationToken = default)
     {
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         var warnings = new List<PdfWarning>();
 
         NoteClosedEncryption(reader, warnings);
@@ -136,7 +136,7 @@ public sealed partial class PdfPageContentReader
         string? password = null,
         CancellationToken cancellationToken = default)
     {
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         var warnings = new List<PdfWarning>();
 
         NoteClosedEncryption(reader, warnings);
@@ -178,7 +178,7 @@ public sealed partial class PdfPageContentReader
             throw new ArgumentException("The destination stream must be writable.", nameof(destination));
         }
 
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
 
         if (!TryFindEmbeddedStream(reader, file.Id, out var stream))
         {

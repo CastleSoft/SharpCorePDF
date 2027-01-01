@@ -30,29 +30,41 @@ public sealed partial class PdfMergeEngine
                 .OpenAsync(displayName, resolved.Content, options, resolved.Source.Password, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (reader.IsEncrypted && reader.Security is null)
+            try
             {
-                // The application layer refuses a source it could not open before the engine runs, but
-                // the engine implements a public port and must not be fooled by being called directly:
-                // the streams of such a source would be copied in their still-encrypted form. A source
-                // whose encryption the engine did open is merged like any other, because every string
-                // and stream of it is already in the clear by the time it is read.
-                throw new PdfEncryptionException(displayName, reader.RequiresPassword);
+                if (reader.IsEncrypted && reader.Security is null)
+                {
+                    // The application layer refuses a source it could not open before the engine runs, but
+                    // the engine implements a public port and must not be fooled by being called directly:
+                    // the streams of such a source would be copied in their still-encrypted form. A source
+                    // whose encryption the engine did open is merged like any other, because every string
+                    // and stream of it is already in the clear by the time it is read.
+                    throw new PdfEncryptionException(displayName, reader.RequiresPassword);
+                }
+
+                var source = new MergeSource(resolved, reader, new PdfObjectCopier(reader, context.Writer));
+
+                PreparePages(context, source);
+                context.Sources.Add(source);
+
+                foreach (var warning in reader.Warnings.Where(warning => !context.Warnings.Contains(warning)))
+                {
+                    context.Warnings.Add(warning);
+                }
+
+                // Flushing per source keeps the objects of one document together in the output and keeps
+                // the queue of pending work small.
+                source.Copier.Flush();
             }
-
-            var source = new MergeSource(resolved, reader, new PdfObjectCopier(reader, context.Writer));
-
-            PreparePages(context, source);
-            context.Sources.Add(source);
-
-            foreach (var warning in reader.Warnings.Where(warning => !context.Warnings.Contains(warning)))
+            catch
             {
-                context.Warnings.Add(warning);
-            }
+                if (!context.Sources.Any(candidate => ReferenceEquals(candidate.Reader, reader)))
+                {
+                    reader.Dispose();
+                }
 
-            // Flushing per source keeps the objects of one document together in the output and keeps
-            // the queue of pending work small.
-            source.Copier.Flush();
+                throw;
+            }
         }
     }
 }

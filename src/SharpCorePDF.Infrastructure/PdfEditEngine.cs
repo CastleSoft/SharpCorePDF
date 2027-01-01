@@ -92,7 +92,7 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
         var started = Stopwatch.GetTimestamp();
         var profile = plan.Output.PdfAProfile;
         var allowSeekBasedRead = !plan.Output.UseIncrementalUpdate && profile is null;
-        var reader = await PdfDocumentOpener
+        using var reader = await PdfDocumentOpener
             .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead)
             .ConfigureAwait(false);
 
@@ -159,7 +159,7 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
             }
         }
 
-        var sources = await OpenSourcesAsync(reader, plan, warnings, cancellationToken).ConfigureAwait(false);
+        using var sources = await OpenSourcesAsync(reader, plan, warnings, cancellationToken).ConfigureAwait(false);
         var form = new FormPlan();
         var layout = BuildLayout(sources, plan, form, warnings, out var layoutChanged);
 
@@ -360,7 +360,7 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
 
         try
         {
-            var reader = new PdfFileReader(recorded.CapturedBytes, "edited document", options, password);
+            using var reader = new PdfFileReader(recorded.CapturedBytes, "edited document", options, password);
 
             if (reader.IsEncrypted && reader.Security is null)
             {

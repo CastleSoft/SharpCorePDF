@@ -171,6 +171,21 @@ errors; `dotnet test .\SharpCorePDF.slnx` passed 1,807 tests on each of `net10.0
 `dotnet test .\tests\SharpCorePDF.Tests\SharpCorePDF.Tests.csproj -c Release -p:TargetFramework=net11.0` and
 the same command with `-p:TargetFramework=net10.0 -r win-x64` each passed 1,807/1,807.
 
+### Addendum (2027-01-01, epic #70 / issue #73): page-cache lifetime
+
+The original implementation rented 64 KiB cache pages from `ArrayPool<byte>.Shared` but never returned
+them because `PdfFileReader` had no disposal point. Every lazy open therefore allocated three or four fresh
+64 KiB arrays (192-256 KiB) in addition to the parser's own objects — the 216 KB inspect and 281 KB text
+figures in the 1.14.0 comparison. `PdfFileReader` now implements `IDisposable` and every read, merge and
+edit disposes the reader (or the source set that owns it) when the operation ends, returning the pages to
+the pool. On the deterministic 500/560 MiB sentinel fixtures the steady-state public-API allocation drops
+from **217,416 B to 20,760 B** for inspect and from **273,080 / 272,944 B to 76,424 / 76,288 B** for first
+and last page text. The first open in a fresh process still pays the one-time page rents until the pool is
+warm. Full stage rows, fixture hashes, runtime and caveats are in `docs/measurements.md` §15 (issue #73);
+`PdfSeekBasedReaderTests.Budgets.cs` enforces ≤150 KiB for inspect and ≤250 KiB for selected-page text and
+pins 500/560 MiB parity with the full-read baseline. The semantics of the option, its limits, its fallback
+rules and its output bytes are unchanged.
+
 ## Consequences
 
 - `PdfEngineOptions` gains `UseSeekBasedRead`, `SeekCacheBytes`, `MaxSeekReadBytes` and `SeekReadTimeout`, all

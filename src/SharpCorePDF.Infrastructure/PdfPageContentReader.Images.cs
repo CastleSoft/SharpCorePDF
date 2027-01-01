@@ -21,7 +21,7 @@ public sealed partial class PdfPageContentReader
         string? password = null,
         CancellationToken cancellationToken = default)
     {
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         var warnings = new List<PdfWarning>();
 
         NoteClosedEncryption(reader, warnings);
@@ -53,7 +53,7 @@ public sealed partial class PdfPageContentReader
             throw new ArgumentException("The destination stream must be writable.", nameof(destination));
         }
 
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         var warnings = new List<PdfWarning>();
         var pages = reader.Pages;
 
@@ -111,7 +111,7 @@ public sealed partial class PdfPageContentReader
             throw new ArgumentException("A colour key mask is not an image and carries no payload.", nameof(mask));
         }
 
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         var warnings = new List<PdfWarning>();
 
         var walker = new ImageWalker(reader, options.MaxInlineContentBytes, warnings)

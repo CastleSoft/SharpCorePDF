@@ -32,15 +32,19 @@ internal static class PdfDocumentOpener
 
         if (allowSeekBasedRead && options.UseSeekBasedRead && content.CanSeek && TryGetLength(content, out var origin, out var length))
         {
+            PdfDocumentBuffer? buffer = null;
+
             try
             {
                 var source = new PdfSeekSource(content, sourceName, options, cancellationToken);
-                var buffer = new PdfDocumentBuffer(source, options.SeekCacheBytes);
+                buffer = new PdfDocumentBuffer(source, options.SeekCacheBytes);
                 return new PdfFileReader(buffer, sourceName, options, password);
             }
             catch (PdfSourceFormatException exception)
                 when (exception.Detail.StartsWith(PdfCrossReferenceReader.SeekRecoveryRequiredDetail, StringComparison.Ordinal))
             {
+                buffer?.Dispose();
+
                 if (length > options.MaxSourceBytes)
                 {
                     throw new PdfSourceFormatException(
@@ -53,7 +57,13 @@ internal static class PdfDocumentOpener
             }
             catch (NotSupportedException)
             {
+                buffer?.Dispose();
                 content.Position = origin;
+            }
+            catch
+            {
+                buffer?.Dispose();
+                throw;
             }
         }
 

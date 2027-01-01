@@ -62,6 +62,31 @@ Run correctness separately (or without `--skip-correctness`) to score the labell
 0.1.0 is reported as `n/a` on that corpus for the refusals recorded below rather than scored against a
 different document.
 
+## Large-file low-memory reading (epic #70, 2027-01-01)
+
+The 1.14.0 comparison report measured SharpCorePDF's lazy path at 216,104 B for inspect and
+281,200 / 281,064 B for selected-page text on its 500/560 MiB fixtures against OpenNetPDF 0.1.0's
+82.7 KB lazy inspect and ~237 KB lazy text. Issue #73 found the dominant lazy allocation was rented
+64 KiB page-cache arrays that were never returned to `ArrayPool<byte>.Shared`; disposing the reader at
+the end of each operation returns them.
+
+Same-machine profile on 2027-01-01, .NET 11.0.1, Arm64, 18 logical cores, workstation GC, deterministic
+2-page Lato TrueType sentinel fixtures padded to 500 MiB (524,288,000 B, SHA-256 `D5B3E8BD...8917F9`)
+and 560 MiB (587,202,560 B, SHA-256 `3D986EBA...5C631D`):
+
+| SharpCorePDF lazy path | Before (1.14.0 engine) | After #73 | Budget |
+| --- | ---: | ---: | ---: |
+| open + inspect (public API) | 217,416 B | **20,760 B** | ≤150 KiB |
+| selected-page text, page 1 | 273,080 B | **76,424 B** | ≤250 KiB |
+| selected-page text, last page | 272,944 B | **76,288 B** | ≤250 KiB |
+
+Both fixtures show the same allocations. The first open in a fresh process still rents the shared pool's
+64 KiB pages once; after that each open returns and reuses them. Measured managed allocation only:
+RSS/native heap, warm page cache and timing noise are not part of these budgets. The fixture differs from
+the ABeeZee fixture in the 1.14.0 report, so use these as same-fixture before/after rows; the head-to-head
+OpenNetPDF rows are recorded below once the #76 large-file harness is run. Full stage rows and caveats are
+in `docs/measurements.md` §15.
+
 ## Scenarios
 
 | Scenario | Engines | Work asserted |

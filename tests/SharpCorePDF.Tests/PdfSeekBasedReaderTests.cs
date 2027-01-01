@@ -15,7 +15,7 @@ namespace SharpCorePDF.Tests;
 /// Tests of the opt-in seek-based read path: bounded memory on a large padded document, parity with the
 /// full-read baseline, and the limits that keep positioned reads honest.
 /// </summary>
-public sealed class PdfSeekBasedReaderTests
+public sealed partial class PdfSeekBasedReaderTests
 {
     private const int PageSize = PdfDocumentBuffer.PageSize;
 
