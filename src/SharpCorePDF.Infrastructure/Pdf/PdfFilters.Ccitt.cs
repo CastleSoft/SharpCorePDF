@@ -104,29 +104,9 @@ internal static partial class PdfFilters
 
         while (rows == 0 || decoded < rows)
         {
-            if (k >= 0 && eol)
+            if (!TryReadCcittRowHeader(ref bits, k, eol, align, out var oneDimensional))
             {
-                if (!TrySkipEol(ref bits))
-                {
-                    break;
-                }
-
-                if (align)
-                {
-                    bits.AlignByte();
-                }
-            }
-
-            var oneDimensional = k == 0;
-
-            if (k > 0)
-            {
-                if (!bits.TryReadBit(out var tag))
-                {
-                    break;
-                }
-
-                oneDimensional = tag == 1;
+                break;
             }
 
             Array.Clear(row);
@@ -142,21 +122,7 @@ internal static partial class PdfFilters
                 return false;
             }
 
-            if (output is not null && decoded < rows)
-            {
-                row.CopyTo(output.AsSpan(decoded * rowBytes));
-            }
-            else if (stream is not null)
-            {
-                if (stream.Length + rowBytes <= maxBytes)
-                {
-                    stream.Write(row);
-                }
-                else
-                {
-                    keep = false;
-                }
-            }
+            StoreDecodedRow(row, output, decoded, rows, stream, maxBytes, ref keep);
 
             produced += rowBytes;
             (previous, transitions) = (transitions, previous);
@@ -173,30 +139,96 @@ internal static partial class PdfFilters
 
         if (bytes is { } kept)
         {
-            if (!blackIs1)
-            {
-                for (var index = 0; index < kept.Length; index++)
-                {
-                    kept[index] = (byte)~kept[index];
-                }
-            }
-
-            // The bits past the last pixel are padding. They are cleared so a caller comparing the
-            // bitmap to another decoder's does not see a difference in a bit that is not a pixel.
-            var remainder = columns & 7;
-
-            if (remainder != 0)
-            {
-                var mask = (byte)(0xFF << (8 - remainder));
-
-                for (var index = 0; index < kept.Length; index += rowBytes)
-                {
-                    kept[index + rowBytes - 1] &= mask;
-                }
-            }
+            FinalizeCcittBytes(kept, blackIs1, columns, rowBytes);
         }
 
         return true;
+    }
+
+    private static bool TryReadCcittRowHeader(
+        ref CcittBits bits,
+        int k,
+        bool eol,
+        bool align,
+        out bool oneDimensional)
+    {
+        oneDimensional = k == 0;
+
+        if (k >= 0 && eol)
+        {
+            if (!TrySkipEol(ref bits))
+            {
+                return false;
+            }
+
+            if (align)
+            {
+                bits.AlignByte();
+            }
+        }
+
+        if (k > 0)
+        {
+            if (!bits.TryReadBit(out var tag))
+            {
+                return false;
+            }
+
+            oneDimensional = tag == 1;
+        }
+
+        return true;
+    }
+
+    private static void StoreDecodedRow(
+        byte[] row,
+        byte[]? output,
+        int decoded,
+        int rows,
+        MemoryStream? stream,
+        int maxBytes,
+        ref bool keep)
+    {
+        if (output is not null && decoded < rows)
+        {
+            row.CopyTo(output.AsSpan(decoded * row.Length));
+        }
+        else if (stream is not null)
+        {
+            if (stream.Length + row.Length <= maxBytes)
+            {
+                stream.Write(row);
+            }
+            else
+            {
+                keep = false;
+            }
+        }
+    }
+
+    private static void FinalizeCcittBytes(byte[] kept, bool blackIs1, int columns, int rowBytes)
+    {
+        if (!blackIs1)
+        {
+            for (var index = 0; index < kept.Length; index++)
+            {
+                kept[index] = (byte)~kept[index];
+            }
+        }
+
+        // The bits past the last pixel are padding. They are cleared so a caller comparing the
+        // bitmap to another decoder's does not see a difference in a bit that is not a pixel.
+        var remainder = columns & 7;
+
+        if (remainder != 0)
+        {
+            var mask = (byte)(0xFF << (8 - remainder));
+
+            for (var index = 0; index < kept.Length; index += rowBytes)
+            {
+                kept[index + rowBytes - 1] &= mask;
+            }
+        }
     }
 
     private static bool TryDecodeLine(
@@ -206,117 +238,193 @@ internal static partial class PdfFilters
         int columns,
         List<int> transitions)
     {
-        var position = 0;
-        var black = false;
-        var a0 = -1;
+        var state = new LineState();
         var guard = 0;
 
-        while (position < columns)
+        while (state.Position < columns)
         {
             if (++guard > (columns * 2) + 64)
             {
                 return false;
             }
 
-            if (reference is null)
-            {
-                if (!TryReadRun(ref bits, black, out var run))
-                {
-                    return false;
-                }
+            var decoded = reference is null
+                ? TryDecodeSingleDimensional(ref bits, row, columns, transitions, ref state)
+                : TryDecodeTwoDimensional(ref bits, row, reference, columns, transitions, ref state);
 
-                var end = position + run;
-
-                if (end > columns)
-                {
-                    return false;
-                }
-
-                if (black)
-                {
-                    Paint(row, position, end);
-                }
-
-                // A zero-length run is a transition at the same position: it is what a line that
-                // starts black states, and leaving it out shifts the parity of every later b1.
-                transitions.Add(end);
-                a0 = end;
-                position = end;
-                black = !black;
-                continue;
-            }
-
-            var b1 = FindB1(reference, a0, black, columns, out var b1Index);
-            var b2 = NextTransition(reference, b1Index, columns);
-
-            if (!TryReadMode(ref bits, out var mode, out var delta))
+            if (!decoded)
             {
                 return false;
             }
-
-            if (mode == 2)
-            {
-                if (b2 <= position)
-                {
-                    return false;
-                }
-
-                position = b2;
-                a0 = b2;
-                continue;
-            }
-
-            if (mode == 1)
-            {
-                if (!TryReadRun(ref bits, black, out var run1)
-                    || !TryReadRun(ref bits, !black, out var run2))
-                {
-                    return false;
-                }
-
-                var a1 = position + run1;
-                var a2 = a1 + run2;
-
-                if (a2 > columns)
-                {
-                    return false;
-                }
-
-                if (black)
-                {
-                    Paint(row, position, a1);
-                }
-                else
-                {
-                    Paint(row, a1, a2);
-                }
-
-                transitions.Add(a1);
-                transitions.Add(a2);
-                position = a2;
-                a0 = a2;
-                continue;
-            }
-
-            var transition = b1 + delta;
-
-            if (transition < position || transition > columns)
-            {
-                return false;
-            }
-
-            if (black)
-            {
-                Paint(row, position, transition);
-            }
-
-            transitions.Add(transition);
-            position = transition;
-            a0 = transition;
-            black = !black;
         }
 
         return true;
+    }
+
+    private static bool TryDecodeSingleDimensional(
+        ref CcittBits bits,
+        byte[] row,
+        int columns,
+        List<int> transitions,
+        ref LineState state)
+    {
+        if (!TryReadRun(ref bits, state.Black, out var run))
+        {
+            return false;
+        }
+
+        var end = state.Position + run;
+
+        if (end > columns)
+        {
+            return false;
+        }
+
+        if (state.Black)
+        {
+            Paint(row, state.Position, end);
+        }
+
+        // A zero-length run is a transition at the same position: it is what a line that
+        // starts black states, and leaving it out shifts the parity of every later b1.
+        transitions.Add(end);
+        state.A0 = end;
+        state.Position = end;
+        state.Black = !state.Black;
+        return true;
+    }
+
+    private static bool TryDecodeTwoDimensional(
+        ref CcittBits bits,
+        byte[] row,
+        List<int> reference,
+        int columns,
+        List<int> transitions,
+        ref LineState state)
+    {
+        var b1 = FindB1(reference, state.A0, state.Black, columns, out var b1Index);
+        var b2 = NextTransition(reference, b1Index, columns);
+
+        if (!TryReadMode(ref bits, out var mode, out var delta))
+        {
+            return false;
+        }
+
+        if (mode == 2)
+        {
+            if (b2 <= state.Position)
+            {
+                return false;
+            }
+
+            state.Position = b2;
+            state.A0 = b2;
+            return true;
+        }
+
+        if (mode == 1)
+        {
+            if (!TryDecodeHorizontalMode(
+                ref bits,
+                row,
+                columns,
+                transitions,
+                state.Black,
+                state.Position,
+                out var end))
+            {
+                return false;
+            }
+
+            state.Position = end;
+            state.A0 = end;
+            return true;
+        }
+
+        return TryDecodeVerticalMode(row, columns, transitions, b1, delta, ref state);
+    }
+
+    private static bool TryDecodeHorizontalMode(
+        ref CcittBits bits,
+        byte[] row,
+        int columns,
+        List<int> transitions,
+        bool black,
+        int position,
+        out int end)
+    {
+        end = position;
+
+        if (!TryReadRun(ref bits, black, out var run1)
+            || !TryReadRun(ref bits, !black, out var run2))
+        {
+            return false;
+        }
+
+        var a1 = position + run1;
+        var a2 = a1 + run2;
+
+        if (a2 > columns)
+        {
+            return false;
+        }
+
+        if (black)
+        {
+            Paint(row, position, a1);
+        }
+        else
+        {
+            Paint(row, a1, a2);
+        }
+
+        transitions.Add(a1);
+        transitions.Add(a2);
+        end = a2;
+        return true;
+    }
+
+    private static bool TryDecodeVerticalMode(
+        byte[] row,
+        int columns,
+        List<int> transitions,
+        int b1,
+        int delta,
+        ref LineState state)
+    {
+        var transition = b1 + delta;
+
+        if (transition < state.Position || transition > columns)
+        {
+            return false;
+        }
+
+        if (state.Black)
+        {
+            Paint(row, state.Position, transition);
+        }
+
+        transitions.Add(transition);
+        state.Position = transition;
+        state.A0 = transition;
+        state.Black = !state.Black;
+        return true;
+    }
+
+    private ref struct LineState
+    {
+        public LineState()
+        {
+            Position = 0;
+            Black = false;
+            A0 = -1;
+        }
+
+        public int Position;
+
+        public bool Black;
+
+        public int A0;
     }
 
     private static bool TryReadRun(ref CcittBits bits, bool black, out int run)
