@@ -7,134 +7,45 @@ internal sealed partial class PdfReportPlanner
     {
         var grid = PdfReportVisualTable.Build(element.Table, element.Options, ContentLeft, ContentWidth);
         var options = element.Options;
-        var includeLayouts = target!.RequiresLineContent;
-        var fastSingleLineText = target is IPdfReportVisualFastTarget;
+        var state = new VisualTableState
+        {
+            Grid = grid,
+            Options = options,
+            IncludeLayouts = target!.RequiresLineContent,
+            FastSingleLineText = target is IPdfReportVisualFastTarget,
+        };
         long headerCharge = EstimateVisualRows(grid, 0, grid.HeaderRowCount)
             + EstimateVisualRows(grid, grid.FooterStart, grid.FooterRowCount);
         headerCharge = Math.Max(1L, headerCharge);
         budget.Reserve(headerCharge, "table header");
-        long rowHeightCharge = 0L;
-        long firstRowCharge = 0L;
-        double[]? rowHeights = null;
 
         try
         {
-            if (grid.HasRowSpans)
-            {
-                rowHeightCharge = Math.Max(1L, grid.Rows.Count * 16L);
-                budget.Reserve(rowHeightCharge, "table row metrics");
-                rowHeights = ComputeAllVisualRowHeights(grid);
-            }
-
-            var headerLayouts = MeasureVisualRowRange(grid, 0, grid.HeaderRowCount, rowHeights, includeLayouts, fastSingleLineText);
-            var footerLayouts = MeasureVisualRowRange(grid, grid.FooterStart, grid.FooterRowCount, rowHeights, includeLayouts, fastSingleLineText);
-            var headerHeight = headerLayouts.Sum(layout => layout.Height);
-            var footerHeight = footerLayouts.Sum(layout => layout.Height);
-
-            if (headerHeight > ContentHeight + Tolerance)
-            {
-                throw new InvalidOperationException(
-                    $"The table header is {PdfReportVisualGeometry.Format(headerHeight)} points tall and does not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
-            }
-
-            if (headerHeight + footerHeight > ContentHeight + Tolerance)
-            {
-                throw new InvalidOperationException(
-                    $"The table header and footer are {PdfReportVisualGeometry.Format(headerHeight + footerHeight)} points tall and do not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
-            }
-
-            var footerReserve = options.RepeatFooter ? footerHeight : 0d;
-            var chrome = new VisualChromeContext(
-                headerLayouts,
-                headerHeight,
-                footerLayouts,
-                footerHeight,
-                footerReserve,
-                options,
-                rowHeights);
-            var fullBodyArea = ContentHeight - headerHeight - footerReserve;
-
-            if (fullBodyArea <= Tolerance)
-            {
-                throw new InvalidOperationException(
-                    $"The table header and repeating footer leave no positive room for table rows in the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
-            }
-
-            PdfReportVisualRowLayout? firstRow = null;
-
-            if (grid.BodyRowCount > 0)
-            {
-                var firstIndex = grid.BodyStart;
-                firstRowCharge = Math.Max(1L, EstimateVisualRow(grid, firstIndex));
-                budget.Reserve(firstRowCharge, "table row");
-                firstRow = MeasureVisualRow(grid, firstIndex, rowHeights?[firstIndex], includeLayouts, fastSingleLineText);
-                var firstBlockHeight = VisualBlockHeight(grid, firstIndex, rowHeights, firstRow.Height);
-                var minimumFirst = VisualFirstRowMinimum(
-                    firstRow,
-                    firstBlockHeight,
-                    firstIndex,
-                    grid,
-                    options,
-                    fullBodyArea);
-                var requiredAtStart = headerHeight + minimumFirst + footerReserve;
-
-                if (CursorY + requiredAtStart > ContentBottom + Tolerance)
-                {
-                    await NewPageAsync().ConfigureAwait(false);
-
-                    if (ContentTop + requiredAtStart > ContentBottom + Tolerance)
-                    {
-                        throw new InvalidOperationException(
-                            $"The table header, its first row and its repeating footer do not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
-                    }
-                }
-            }
-            else if (CursorY + headerHeight + footerHeight > ContentBottom + Tolerance)
-            {
-                await NewPageAsync().ConfigureAwait(false);
-
-                if (ContentTop + headerHeight + footerHeight > ContentBottom + Tolerance)
-                {
-                    throw new InvalidOperationException(
-                        $"The table header and footer do not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
-                }
-            }
-
+            await PrepareVisualTableAsync(state).ConfigureAwait(false);
+            var chrome = state.Chrome!;
+            var rowHeights = state.RowHeights;
+            var fullBodyArea = state.FullBodyArea;
             var chunk = new PdfReportVisualPageChunk();
-            AddVisualRows(chunk, grid, 0, grid.HeaderRowCount, headerLayouts, 0, CursorY, rowHeights);
-            CursorY += headerHeight;
+            AddVisualRows(chunk, grid, 0, grid.HeaderRowCount, chrome.HeaderLayouts, 0, CursorY, rowHeights);
+            CursorY += chrome.HeaderHeight;
 
             for (var rowIndex = grid.BodyStart; rowIndex < grid.FooterStart; rowIndex++)
             {
-                PdfReportVisualRowLayout rowLayout;
-                long rowCharge;
-
-                if (rowIndex == grid.BodyStart && firstRow is not null)
-                {
-                    rowLayout = firstRow;
-                    rowCharge = firstRowCharge;
-                    firstRowCharge = 0L;
-                }
-                else
-                {
-                    rowCharge = Math.Max(1L, EstimateVisualRow(grid, rowIndex));
-                    budget.Reserve(rowCharge, "table row");
-                    rowLayout = MeasureVisualRow(grid, rowIndex, rowHeights?[rowIndex], includeLayouts, fastSingleLineText);
-                }
+                var rowLayout = ResolveVisualBodyRow(state, rowIndex, out var rowCharge);
 
                 try
                 {
                     var blockHeight = VisualBlockHeight(grid, rowIndex, rowHeights, rowLayout.Height);
                     var blockHasRowSpan = grid.RowBlockEnd[rowIndex] > rowIndex + 1;
 
-                    if (blockHeight <= RemainingVisualBody(footerReserve) + Tolerance)
+                    if (blockHeight <= RemainingVisualBody(chrome.FooterReserve) + Tolerance)
                     {
                         AddVisualRows(chunk, grid, rowIndex, rowIndex + 1, [rowLayout], 0, CursorY, rowHeights);
                         CursorY += rowLayout.Height;
                         continue;
                     }
 
-                    var continuationBodyArea = ContentHeight - footerReserve - (options.RepeatHeader ? headerHeight : 0d);
+                    var continuationBodyArea = ContentHeight - chrome.FooterReserve - (options.RepeatHeader ? chrome.HeaderHeight : 0d);
 
                     if (blockHeight <= continuationBodyArea + Tolerance)
                     {
@@ -170,10 +81,10 @@ internal sealed partial class PdfReportPlanner
                 }
             }
 
-            if (footerLayouts.Count > 0)
+            if (chrome.FooterLayouts.Count > 0)
             {
-                AddVisualRows(chunk, grid, grid.FooterStart, grid.Rows.Count, footerLayouts, 0, CursorY, rowHeights);
-                CursorY += footerHeight;
+                AddVisualRows(chunk, grid, grid.FooterStart, grid.Rows.Count, chrome.FooterLayouts, 0, CursorY, rowHeights);
+                CursorY += chrome.FooterHeight;
             }
 
             EmitVisualChunk(chunk, grid, options);
@@ -182,10 +93,115 @@ internal sealed partial class PdfReportPlanner
         }
         finally
         {
-            budget.Release(firstRowCharge);
-            budget.Release(rowHeightCharge);
+            budget.Release(state.FirstRowCharge);
+            budget.Release(state.RowHeightCharge);
             budget.Release(headerCharge);
         }
+    }
+
+    private async ValueTask PrepareVisualTableAsync(VisualTableState state)
+    {
+        var grid = state.Grid;
+        var options = state.Options;
+
+        if (grid.HasRowSpans)
+        {
+            state.RowHeightCharge = Math.Max(1L, grid.Rows.Count * 16L);
+            budget.Reserve(state.RowHeightCharge, "table row metrics");
+            state.RowHeights = ComputeAllVisualRowHeights(grid);
+        }
+
+        var headerLayouts = MeasureVisualRowRange(grid, 0, grid.HeaderRowCount, state.RowHeights, state.IncludeLayouts, state.FastSingleLineText);
+        var footerLayouts = MeasureVisualRowRange(grid, grid.FooterStart, grid.FooterRowCount, state.RowHeights, state.IncludeLayouts, state.FastSingleLineText);
+        var headerHeight = headerLayouts.Sum(layout => layout.Height);
+        var footerHeight = footerLayouts.Sum(layout => layout.Height);
+
+        if (headerHeight > ContentHeight + Tolerance)
+        {
+            throw new InvalidOperationException(
+                $"The table header is {PdfReportVisualGeometry.Format(headerHeight)} points tall and does not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
+        }
+
+        if (headerHeight + footerHeight > ContentHeight + Tolerance)
+        {
+            throw new InvalidOperationException(
+                $"The table header and footer are {PdfReportVisualGeometry.Format(headerHeight + footerHeight)} points tall and do not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
+        }
+
+        var footerReserve = options.RepeatFooter ? footerHeight : 0d;
+        var chrome = new VisualChromeContext(
+            headerLayouts,
+            headerHeight,
+            footerLayouts,
+            footerHeight,
+            footerReserve,
+            options,
+            state.RowHeights);
+        var fullBodyArea = ContentHeight - headerHeight - footerReserve;
+
+        if (fullBodyArea <= Tolerance)
+        {
+            throw new InvalidOperationException(
+                $"The table header and repeating footer leave no positive room for table rows in the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
+        }
+
+        if (grid.BodyRowCount > 0)
+        {
+            var firstIndex = grid.BodyStart;
+            state.FirstRowCharge = Math.Max(1L, EstimateVisualRow(grid, firstIndex));
+            budget.Reserve(state.FirstRowCharge, "table row");
+            state.FirstRow = MeasureVisualRow(grid, firstIndex, state.RowHeights?[firstIndex], state.IncludeLayouts, state.FastSingleLineText);
+            var firstBlockHeight = VisualBlockHeight(grid, firstIndex, state.RowHeights, state.FirstRow.Height);
+            var minimumFirst = VisualFirstRowMinimum(
+                state.FirstRow,
+                firstBlockHeight,
+                firstIndex,
+                grid,
+                options,
+                fullBodyArea);
+            var requiredAtStart = headerHeight + minimumFirst + footerReserve;
+
+            if (CursorY + requiredAtStart > ContentBottom + Tolerance)
+            {
+                await NewPageAsync().ConfigureAwait(false);
+
+                if (ContentTop + requiredAtStart > ContentBottom + Tolerance)
+                {
+                    throw new InvalidOperationException(
+                        $"The table header, its first row and its repeating footer do not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
+                }
+            }
+        }
+        else if (CursorY + headerHeight + footerHeight > ContentBottom + Tolerance)
+        {
+            await NewPageAsync().ConfigureAwait(false);
+
+            if (ContentTop + headerHeight + footerHeight > ContentBottom + Tolerance)
+            {
+                throw new InvalidOperationException(
+                    $"The table header and footer do not fit the {PdfReportVisualGeometry.Format(ContentHeight)} point report content area.");
+            }
+        }
+
+        state.Chrome = chrome;
+        state.FullBodyArea = fullBodyArea;
+    }
+
+    private PdfReportVisualRowLayout ResolveVisualBodyRow(
+        VisualTableState state,
+        int rowIndex,
+        out long rowCharge)
+    {
+        if (rowIndex == state.Grid.BodyStart && state.FirstRow is not null)
+        {
+            rowCharge = state.FirstRowCharge;
+            state.FirstRowCharge = 0L;
+            return state.FirstRow;
+        }
+
+        rowCharge = Math.Max(1L, EstimateVisualRow(state.Grid, rowIndex));
+        budget.Reserve(rowCharge, "table row");
+        return MeasureVisualRow(state.Grid, rowIndex, state.RowHeights?[rowIndex], state.IncludeLayouts, state.FastSingleLineText);
     }
 
     private async ValueTask BreakVisualTablePageAsync(
@@ -322,4 +338,27 @@ internal sealed partial class PdfReportPlanner
         double FooterReserve,
         PdfReportTableOptions Options,
         double[]? RowHeights);
+
+    private sealed class VisualTableState
+    {
+        public required PdfReportVisualTable Grid { get; init; }
+
+        public required PdfReportTableOptions Options { get; init; }
+
+        public required bool IncludeLayouts { get; init; }
+
+        public required bool FastSingleLineText { get; init; }
+
+        public double[]? RowHeights { get; set; }
+
+        public long RowHeightCharge { get; set; }
+
+        public VisualChromeContext? Chrome { get; set; }
+
+        public double FullBodyArea { get; set; }
+
+        public PdfReportVisualRowLayout? FirstRow { get; set; }
+
+        public long FirstRowCharge { get; set; }
+    }
 }
