@@ -309,6 +309,39 @@ internal static class JpxWavelet
     {
         var length = sn + dn;
 
+        Interleave53(source, interleaved, sn, dn, cas);
+
+        if (cas == 0)
+        {
+            if (dn > 0 || sn > 1)
+            {
+                Predict53Even(interleaved, sn, dn);
+                Update53Even(interleaved, sn, dn);
+            }
+        }
+        else if (sn == 0 && dn == 1)
+        {
+            interleaved[0] /= 2;
+        }
+        else
+        {
+            Predict53Odd(interleaved, sn, dn);
+            Update53Odd(interleaved, sn, dn);
+        }
+
+        for (var index = 0; index < length; index++)
+        {
+            destination[index] = interleaved[index];
+        }
+    }
+
+    private static void Interleave53(
+        ReadOnlySpan<int> source,
+        Span<int> interleaved,
+        int sn,
+        int dn,
+        int cas)
+    {
         for (var index = 0; index < sn; index++)
         {
             interleaved[cas + (index << 1)] = source[index];
@@ -318,50 +351,45 @@ internal static class JpxWavelet
         {
             interleaved[1 - cas + (index << 1)] = source[sn + index];
         }
+    }
 
-        if (cas == 0)
+    private static void Predict53Even(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < sn; index++)
         {
-            if (dn > 0 || sn > 1)
-            {
-                for (var index = 0; index < sn; index++)
-                {
-                    var previous = interleaved[1 + (Clamp(index - 1, dn) << 1)];
-                    var current = interleaved[1 + (Clamp(index, dn) << 1)];
-                    interleaved[index << 1] -= (previous + current + 2) >> 2;
-                }
-
-                for (var index = 0; index < dn; index++)
-                {
-                    var current = interleaved[Clamp(index, sn) << 1];
-                    var next = interleaved[Clamp(index + 1, sn) << 1];
-                    interleaved[1 + (index << 1)] += (current + next) >> 1;
-                }
-            }
+            var previous = interleaved[1 + (Clamp(index - 1, dn) << 1)];
+            var current = interleaved[1 + (Clamp(index, dn) << 1)];
+            interleaved[index << 1] -= (previous + current + 2) >> 2;
         }
-        else if (sn == 0 && dn == 1)
-        {
-            interleaved[0] /= 2;
-        }
-        else
-        {
-            for (var index = 0; index < sn; index++)
-            {
-                var first = interleaved[Clamp(index, dn) << 1];
-                var second = interleaved[Clamp(index + 1, dn) << 1];
-                interleaved[1 + (index << 1)] -= (first + second + 2) >> 2;
-            }
+    }
 
-            for (var index = 0; index < dn; index++)
-            {
-                var current = interleaved[1 + (Clamp(index, sn) << 1)];
-                var previous = interleaved[1 + (Clamp(index - 1, sn) << 1)];
-                interleaved[index << 1] += (current + previous) >> 1;
-            }
-        }
-
-        for (var index = 0; index < length; index++)
+    private static void Update53Even(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < dn; index++)
         {
-            destination[index] = interleaved[index];
+            var current = interleaved[Clamp(index, sn) << 1];
+            var next = interleaved[Clamp(index + 1, sn) << 1];
+            interleaved[1 + (index << 1)] += (current + next) >> 1;
+        }
+    }
+
+    private static void Predict53Odd(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < sn; index++)
+        {
+            var first = interleaved[Clamp(index, dn) << 1];
+            var second = interleaved[Clamp(index + 1, dn) << 1];
+            interleaved[1 + (index << 1)] -= (first + second + 2) >> 2;
+        }
+    }
+
+    private static void Update53Odd(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < dn; index++)
+        {
+            var current = interleaved[1 + (Clamp(index, sn) << 1)];
+            var previous = interleaved[1 + (Clamp(index - 1, sn) << 1)];
+            interleaved[index << 1] += (current + previous) >> 1;
         }
     }
 
