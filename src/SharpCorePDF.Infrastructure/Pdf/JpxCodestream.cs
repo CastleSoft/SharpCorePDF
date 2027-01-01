@@ -352,14 +352,13 @@ internal static class JpxCodestream
             return false;
         }
 
-        SizFields siz = default;
-        CodFields cod = default;
-        QcdFields qcd = default;
-        var sawSiz = false;
-        var sawCod = false;
-        var sawQcd = false;
-        var hasComponentOverrides = false;
-        var tilePartOffset = -1;
+        var state = new MainHeaderState
+        {
+            Offset = offset,
+            Length = data.Length,
+            IsJp2 = isJp2,
+        };
+
         var position = 2;
 
         while (position + 2 <= data.Length)
@@ -371,152 +370,119 @@ internal static class JpxCodestream
 
             var marker = data[position + 1];
 
-            switch (marker)
+            if (marker == FillMarker)
             {
-                case FillMarker:
-                    position++;
-                    continue;
-                case ReservedMarker:
-                    return false;
-                case SotMarker:
-                    tilePartOffset = position;
-                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, hasComponentOverrides, out layout);
-                case SodMarker:
-                case EocMarker:
-                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, hasComponentOverrides, out layout);
-                case TemMarker:
-                case >= 0xD0 and <= 0xD7:
-                    position += 2;
-                    continue;
+                position++;
+                continue;
             }
 
-            if (position + 4 > data.Length)
+            if (marker == ReservedMarker)
             {
                 return false;
             }
 
-            var segmentLength = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(position + 2, 2));
+            if (marker == SotMarker)
+            {
+                state.TilePartOffset = position;
+                return state.TryBuild(out layout);
+            }
 
-            if (segmentLength < 2 || position + 2 + segmentLength > data.Length)
+            if (marker is SodMarker or EocMarker)
+            {
+                return state.TryBuild(out layout);
+            }
+
+            if (marker == TemMarker || (marker >= 0xD0 && marker <= 0xD7))
+            {
+                position += 2;
+                continue;
+            }
+
+            if (!TryReadMainHeaderSegment(data, marker, ref position, state))
             {
                 return false;
             }
-
-            var segment = data.Slice(position + 4, segmentLength - 2);
-
-            if (marker == SizMarker)
-            {
-                if (!TryReadSiz(segment, out siz))
-                {
-                    return false;
-                }
-
-                sawSiz = true;
-            }
-            else if (marker == CodMarker)
-            {
-                if (!TryReadCod(segment, out cod))
-                {
-                    return false;
-                }
-
-                sawCod = true;
-            }
-            else if (marker == QcdMarker)
-            {
-                if (!TryReadQcd(segment, out qcd))
-                {
-                    return false;
-                }
-
-                sawQcd = true;
-            }
-            else if (marker is CocMarker or QccMarker or RgnMarker or PocMarker)
-            {
-                // The marker's segment is skipped here; its effect is per-component or per-order, which the
-                // sample decoder refuses rather than silently ignoring.
-                hasComponentOverrides = true;
-            }
-
-            position += 2 + segmentLength;
         }
 
         return false;
     }
 
-    /// <summary>Combines the markers' fields into the layout this type answers.</summary>
-    /// <param name="siz">The geometry <c>SIZ</c> stated.</param>
-    /// <param name="cod">The coding style <c>COD</c> stated.</param>
-    /// <param name="qcd">The quantization <c>QCD</c> stated, when it stated one.</param>
-    /// <param name="hasQuantization">Whether a <c>QCD</c> segment was read.</param>
-    /// <param name="offset">Where the codestream starts in the payload.</param>
-    /// <param name="length">The codestream's length in bytes.</param>
-    /// <param name="tilePartOffset">Where the first tile-part's <c>SOT</c> sits, or <c>-1</c> when none was read.</param>
-    /// <param name="isJp2">Whether the codestream came from a JP2 container.</param>
-    /// <param name="hasComponentOverrides">Whether a per-component or per-order marker was present.</param>
-    /// <param name="layout">The layout.</param>
-    /// <returns><see langword="true"/>, because the markers were already validated.</returns>
-    private static bool Build(
-        in SizFields siz,
-        in CodFields cod,
-        in QcdFields qcd,
-        bool hasQuantization,
-        int offset,
-        int length,
-        int tilePartOffset,
-        bool isJp2,
-        bool hasComponentOverrides,
-        [NotNullWhen(true)] out JpxLayout? layout)
+    private static bool TryReadMainHeaderSegment(
+        ReadOnlySpan<byte> data,
+        byte marker,
+        ref int position,
+        MainHeaderState state)
     {
-        var exponents = hasQuantization ? qcd.Exponents : [];
-        var mantissas = hasQuantization ? qcd.Mantissas : [];
-
-        if (hasQuantization && qcd.Style == 1 && cod.DecompositionLevels >= 0)
+        if (position + 4 > data.Length)
         {
-            var bandCount = 1 + (3 * cod.DecompositionLevels);
-            var derivedExponents = new int[bandCount];
-            var derivedMantissas = new int[bandCount];
-
-            for (var index = 0; index < bandCount; index++)
-            {
-                derivedExponents[index] = index == 0
-                    ? qcd.Exponents[0]
-                    : Math.Max(qcd.Exponents[0] - ((index - 1) / 3), 0);
-                derivedMantissas[index] = qcd.Mantissas[0];
-            }
-
-            exponents = derivedExponents;
-            mantissas = derivedMantissas;
+            return false;
         }
 
-        layout = new JpxLayout(
-            offset,
-            length,
-            tilePartOffset,
-            siz.Width,
-            siz.Height,
-            siz.OriginX,
-            siz.OriginY,
-            siz.TileWidth,
-            siz.TileHeight,
-            siz.TileOriginX,
-            siz.TileOriginY,
-            siz.Components,
-            cod.CodingStyle,
-            cod.ProgressionOrder,
-            cod.Layers,
-            cod.DecompositionLevels,
-            cod.CodeBlockWidthExponent,
-            cod.CodeBlockHeightExponent,
-            cod.CodeBlockStyle,
-            cod.Reversible,
-            cod.ComponentTransform,
-            hasQuantization ? qcd.Style : -1,
-            qcd.GuardBits,
-            exponents,
-            mantissas,
-            isJp2,
-            hasComponentOverrides);
+        var segmentLength = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(position + 2, 2));
+
+        if (segmentLength < 2 || position + 2 + segmentLength > data.Length)
+        {
+            return false;
+        }
+
+        var segment = data.Slice(position + 4, segmentLength - 2);
+
+        if (!ApplyMainHeaderSegment(marker, segment, state))
+        {
+            return false;
+        }
+
+        position += 2 + segmentLength;
+        return true;
+    }
+
+    private static bool ApplyMainHeaderSegment(
+        byte marker,
+        ReadOnlySpan<byte> segment,
+        MainHeaderState state)
+    {
+        if (marker == SizMarker)
+        {
+            if (!TryReadSiz(segment, out var siz))
+            {
+                return false;
+            }
+
+            state.Siz = siz;
+            state.SawSiz = true;
+            return true;
+        }
+
+        if (marker == CodMarker)
+        {
+            if (!TryReadCod(segment, out var cod))
+            {
+                return false;
+            }
+
+            state.Cod = cod;
+            state.SawCod = true;
+            return true;
+        }
+
+        if (marker == QcdMarker)
+        {
+            if (!TryReadQcd(segment, out var qcd))
+            {
+                return false;
+            }
+
+            state.Qcd = qcd;
+            state.SawQcd = true;
+            return true;
+        }
+
+        if (marker is CocMarker or QccMarker or RgnMarker or PocMarker)
+        {
+            // The marker's segment is skipped here; its effect is per-component or per-order, which the
+            // sample decoder refuses rather than silently ignoring.
+            state.HasComponentOverrides = true;
+        }
 
         return true;
     }
@@ -726,6 +692,98 @@ internal static class JpxCodestream
         }
 
         return true;
+    }
+
+    private sealed class MainHeaderState
+    {
+        public required int Offset { get; init; }
+
+        public required int Length { get; init; }
+
+        public required bool IsJp2 { get; init; }
+
+        public SizFields Siz { get; set; }
+
+        public CodFields Cod { get; set; }
+
+        public QcdFields Qcd { get; set; }
+
+        public bool SawSiz { get; set; }
+
+        public bool SawCod { get; set; }
+
+        public bool SawQcd { get; set; }
+
+        public bool HasComponentOverrides { get; set; }
+
+        public int TilePartOffset { get; set; } = -1;
+
+        public bool TryBuild([NotNullWhen(true)] out JpxLayout? layout)
+        {
+            if (!SawSiz || !SawCod)
+            {
+                layout = null;
+                return false;
+            }
+
+            return Build(out layout);
+        }
+
+        private bool Build([NotNullWhen(true)] out JpxLayout? layout)
+        {
+            var qcd = Qcd;
+            var exponents = SawQcd ? qcd.Exponents : [];
+            var mantissas = SawQcd ? qcd.Mantissas : [];
+
+            if (SawQcd && qcd.Style == 1 && Cod.DecompositionLevels >= 0)
+            {
+                var bandCount = 1 + (3 * Cod.DecompositionLevels);
+                var derivedExponents = new int[bandCount];
+                var derivedMantissas = new int[bandCount];
+
+                for (var index = 0; index < bandCount; index++)
+                {
+                    derivedExponents[index] = index == 0
+                        ? qcd.Exponents[0]
+                        : Math.Max(qcd.Exponents[0] - ((index - 1) / 3), 0);
+                    derivedMantissas[index] = qcd.Mantissas[0];
+                }
+
+                exponents = derivedExponents;
+                mantissas = derivedMantissas;
+            }
+
+            layout = new JpxLayout(
+                Offset,
+                Length,
+                TilePartOffset,
+                Siz.Width,
+                Siz.Height,
+                Siz.OriginX,
+                Siz.OriginY,
+                Siz.TileWidth,
+                Siz.TileHeight,
+                Siz.TileOriginX,
+                Siz.TileOriginY,
+                Siz.Components,
+                Cod.CodingStyle,
+                Cod.ProgressionOrder,
+                Cod.Layers,
+                Cod.DecompositionLevels,
+                Cod.CodeBlockWidthExponent,
+                Cod.CodeBlockHeightExponent,
+                Cod.CodeBlockStyle,
+                Cod.Reversible,
+                Cod.ComponentTransform,
+                SawQcd ? qcd.Style : -1,
+                qcd.GuardBits,
+                exponents,
+                mantissas,
+                IsJp2,
+                HasComponentOverrides);
+
+            return true;
+        }
     }
 
     /// <summary>The fields a <c>SIZ</c> segment carries that this type answers with.</summary>
