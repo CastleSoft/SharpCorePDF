@@ -183,68 +183,90 @@ internal sealed partial class PdfReportPlanner
 
         for (var rowIndex = 0; rowIndex < grid.Rows.Count; rowIndex++)
         {
-            var row = grid.Rows[rowIndex];
-            var cells = grid.RowCells[rowIndex];
-            var metrics = new List<PdfReportVisualCellMetrics>(cells.Count);
-            var maxLines = 0;
-            var maxLineHeight = 0d;
-            var maxPaddingVertical = 0d;
+            heights[rowIndex] = ComputeVisualRowHeight(grid, rowIndex, spans);
+        }
 
-            foreach (var cell in cells)
+        spans.Sort(CompareSpanHeights);
+        ApplyRowSpanMinimums(heights, spans);
+        return heights;
+    }
+
+    private static double ComputeVisualRowHeight(
+        PdfReportVisualTable grid,
+        int rowIndex,
+        List<(int EndRow, int Row, int Column, double Required)> spans)
+    {
+        var cells = grid.RowCells[rowIndex];
+        var metrics = new List<PdfReportVisualCellMetrics>(cells.Count);
+        var maxLines = 0;
+        var maxLineHeight = 0d;
+        var maxPaddingVertical = 0d;
+
+        foreach (var cell in cells)
+        {
+            var metric = grid.MeasureCell(cell, includeLayout: false);
+            metrics.Add(metric);
+            maxPaddingVertical = Math.Max(maxPaddingVertical, cell.Padding.Vertical);
+
+            if (cell.IsText)
             {
-                var metric = grid.MeasureCell(cell, includeLayout: false);
-                metrics.Add(metric);
-                maxPaddingVertical = Math.Max(maxPaddingVertical, cell.Padding.Vertical);
-
-                if (cell.IsText)
-                {
-                    maxLines = Math.Max(maxLines, metric.LineCount);
-                    maxLineHeight = Math.Max(maxLineHeight, metric.LineHeight);
-                }
-
-                if (cell.RowSpan > 1)
-                {
-                    var preferred = metric.PreferredHeight <= 0d ? 1d : metric.PreferredHeight;
-                    spans.Add((rowIndex + cell.RowSpan, rowIndex, cell.ColumnIndex, cell.Padding.Vertical + preferred));
-                }
+                maxLines = Math.Max(maxLines, metric.LineCount);
+                maxLineHeight = Math.Max(maxLineHeight, metric.LineHeight);
             }
 
-            var minimumHeight = Math.Max(row.MinHeight, grid.Options.MinRowHeight);
-
-            if (!grid.RowIsAtomic[rowIndex] && cells.Count > 0)
+            if (cell.RowSpan > 1)
             {
-                heights[rowIndex] = Math.Max(minimumHeight, (maxLines * maxLineHeight) + maxPaddingVertical);
-            }
-            else
-            {
-                var height = minimumHeight;
-
-                foreach (var metric in metrics)
-                {
-                    if (metric.Cell.RowSpan == 1)
-                    {
-                        var preferred = metric.PreferredHeight <= 0d ? 1d : metric.PreferredHeight;
-                        height = Math.Max(height, metric.Cell.Padding.Vertical + preferred);
-                    }
-                }
-
-                heights[rowIndex] = height;
+                spans.Add((rowIndex + cell.RowSpan, rowIndex, cell.ColumnIndex, cell.Padding.Vertical + PreferredRowSpanHeight(metric)));
             }
         }
 
-        spans.Sort((left, right) =>
+        var minimumHeight = Math.Max(grid.Rows[rowIndex].MinHeight, grid.Options.MinRowHeight);
+
+        if (!grid.RowIsAtomic[rowIndex] && cells.Count > 0)
         {
-            var compare = left.EndRow.CompareTo(right.EndRow);
+            return Math.Max(minimumHeight, (maxLines * maxLineHeight) + maxPaddingVertical);
+        }
 
-            if (compare != 0)
+        return ComputeAtomicRowHeight(minimumHeight, metrics);
+    }
+
+    private static double PreferredRowSpanHeight(PdfReportVisualCellMetrics metric) =>
+        metric.PreferredHeight <= 0d ? 1d : metric.PreferredHeight;
+
+    private static double ComputeAtomicRowHeight(double minimumHeight, List<PdfReportVisualCellMetrics> metrics)
+    {
+        var height = minimumHeight;
+
+        foreach (var metric in metrics)
+        {
+            if (metric.Cell.RowSpan == 1)
             {
-                return compare;
+                height = Math.Max(height, metric.Cell.Padding.Vertical + PreferredRowSpanHeight(metric));
             }
+        }
 
-            compare = left.Row.CompareTo(right.Row);
-            return compare != 0 ? compare : left.Column.CompareTo(right.Column);
-        });
+        return height;
+    }
 
+    private static int CompareSpanHeights(
+        (int EndRow, int Row, int Column, double Required) left,
+        (int EndRow, int Row, int Column, double Required) right)
+    {
+        var compare = left.EndRow.CompareTo(right.EndRow);
+
+        if (compare != 0)
+        {
+            return compare;
+        }
+
+        compare = left.Row.CompareTo(right.Row);
+        return compare != 0 ? compare : left.Column.CompareTo(right.Column);
+    }
+
+    private static void ApplyRowSpanMinimums(
+        double[] heights,
+        List<(int EndRow, int Row, int Column, double Required)> spans)
+    {
         foreach (var span in spans)
         {
             var available = 0d;
@@ -259,8 +281,6 @@ internal sealed partial class PdfReportPlanner
                 heights[span.EndRow - 1] += span.Required - available;
             }
         }
-
-        return heights;
     }
 
     private void AddVisualRows(
