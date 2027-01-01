@@ -69,10 +69,8 @@ internal static class JpxWavelet
             return true;
         }
 
-        var line = new float[Math.Max(width, height)];
-        var output = new float[Math.Max(width, height)];
-        var work = new float[Math.Max(width, height)];
-        var levels = decompositionLevels + 1;
+        var workspace = new FloatWorkspace(Math.Max(width, height));
+        var geometry = new LevelGeometry(width, height, originX, originY);
         var previousWidth = ResolutionExtent(originX, width, decompositionLevels);
         var previousHeight = ResolutionExtent(originY, height, decompositionLevels);
 
@@ -81,55 +79,86 @@ internal static class JpxWavelet
             return false;
         }
 
-        for (var resolution = 1; resolution < levels; resolution++)
+        for (var resolution = 1; resolution <= decompositionLevels; resolution++)
         {
             var levelNo = decompositionLevels - resolution;
-            var left = CeilDivPow2(originX, levelNo);
-            var top = CeilDivPow2(originY, levelNo);
-            var resolutionWidth = ResolutionExtent(originX, width, levelNo);
-            var resolutionHeight = ResolutionExtent(originY, height, levelNo);
 
-            if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+            if (!TryTransformLevel97(samples, geometry, levelNo, workspace, ref previousWidth, ref previousHeight))
             {
                 return false;
             }
-
-            var horizontalCas = left & 1;
-            var horizontalSn = previousWidth;
-            var horizontalDn = resolutionWidth - previousWidth;
-
-            for (var row = 0; row < resolutionHeight; row++)
-            {
-                var span = samples.AsSpan(row * width, resolutionWidth);
-
-                Inverse97Line(span, output, work, horizontalSn, horizontalDn, horizontalCas);
-                output.AsSpan(0, resolutionWidth).CopyTo(span);
-            }
-
-            var verticalCas = top & 1;
-            var verticalSn = previousHeight;
-            var verticalDn = resolutionHeight - previousHeight;
-
-            for (var column = 0; column < resolutionWidth; column++)
-            {
-                for (var row = 0; row < resolutionHeight; row++)
-                {
-                    line[row] = samples[(row * width) + column];
-                }
-
-                Inverse97Line(line, output, work, verticalSn, verticalDn, verticalCas);
-
-                for (var row = 0; row < resolutionHeight; row++)
-                {
-                    samples[(row * width) + column] = output[row];
-                }
-            }
-
-            previousWidth = resolutionWidth;
-            previousHeight = resolutionHeight;
         }
 
         return true;
+    }
+
+    private static bool TryTransformLevel97(
+        float[] samples,
+        LevelGeometry geometry,
+        int levelNo,
+        FloatWorkspace workspace,
+        ref int previousWidth,
+        ref int previousHeight)
+    {
+        var left = CeilDivPow2(geometry.OriginX, levelNo);
+        var top = CeilDivPow2(geometry.OriginY, levelNo);
+        var resolutionWidth = ResolutionExtent(geometry.OriginX, geometry.Width, levelNo);
+        var resolutionHeight = ResolutionExtent(geometry.OriginY, geometry.Height, levelNo);
+
+        if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+        {
+            return false;
+        }
+
+        var horizontal = new LinePass(
+            geometry.Width,
+            resolutionWidth,
+            resolutionHeight,
+            previousWidth,
+            resolutionWidth - previousWidth,
+            left & 1);
+        TransformRows97(samples, horizontal, workspace);
+
+        var vertical = horizontal with
+        {
+            Sn = previousHeight,
+            Dn = resolutionHeight - previousHeight,
+            Cas = top & 1,
+        };
+        TransformColumns97(samples, vertical, workspace);
+
+        previousWidth = resolutionWidth;
+        previousHeight = resolutionHeight;
+        return true;
+    }
+
+    private static void TransformRows97(float[] samples, LinePass pass, FloatWorkspace workspace)
+    {
+        for (var row = 0; row < pass.ResolutionHeight; row++)
+        {
+            var span = samples.AsSpan(row * pass.Width, pass.ResolutionWidth);
+
+            Inverse97Line(span, workspace.Output, workspace.Work, pass.Sn, pass.Dn, pass.Cas);
+            workspace.Output.AsSpan(0, pass.ResolutionWidth).CopyTo(span);
+        }
+    }
+
+    private static void TransformColumns97(float[] samples, LinePass pass, FloatWorkspace workspace)
+    {
+        for (var column = 0; column < pass.ResolutionWidth; column++)
+        {
+            for (var row = 0; row < pass.ResolutionHeight; row++)
+            {
+                workspace.Line[row] = samples[(row * pass.Width) + column];
+            }
+
+            Inverse97Line(workspace.Line, workspace.Output, workspace.Work, pass.Sn, pass.Dn, pass.Cas);
+
+            for (var row = 0; row < pass.ResolutionHeight; row++)
+            {
+                samples[(row * pass.Width) + column] = workspace.Output[row];
+            }
+        }
     }
 
     /// <summary>Applies the inverse 5/3 lifting to every resolution level above the lowest.</summary>
@@ -163,10 +192,8 @@ internal static class JpxWavelet
             return true;
         }
 
-        var line = new int[Math.Max(width, height)];
-        var output = new int[Math.Max(width, height)];
-        var work = new int[Math.Max(width, height)];
-        var levels = decompositionLevels + 1;
+        var workspace = new IntWorkspace(Math.Max(width, height));
+        var geometry = new LevelGeometry(width, height, originX, originY);
         var previousWidth = ResolutionExtent(originX, width, decompositionLevels);
         var previousHeight = ResolutionExtent(originY, height, decompositionLevels);
 
@@ -175,55 +202,86 @@ internal static class JpxWavelet
             return false;
         }
 
-        for (var resolution = 1; resolution < levels; resolution++)
+        for (var resolution = 1; resolution <= decompositionLevels; resolution++)
         {
             var levelNo = decompositionLevels - resolution;
-            var left = CeilDivPow2(originX, levelNo);
-            var top = CeilDivPow2(originY, levelNo);
-            var resolutionWidth = ResolutionExtent(originX, width, levelNo);
-            var resolutionHeight = ResolutionExtent(originY, height, levelNo);
 
-            if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+            if (!TryTransformLevel53(samples, geometry, levelNo, workspace, ref previousWidth, ref previousHeight))
             {
                 return false;
             }
-
-            var horizontalCas = left & 1;
-            var horizontalSn = previousWidth;
-            var horizontalDn = resolutionWidth - previousWidth;
-
-            for (var row = 0; row < resolutionHeight; row++)
-            {
-                var span = samples.AsSpan(row * width, resolutionWidth);
-
-                Inverse53Line(span, output, work, horizontalSn, horizontalDn, horizontalCas);
-                output.AsSpan(0, resolutionWidth).CopyTo(span);
-            }
-
-            var verticalCas = top & 1;
-            var verticalSn = previousHeight;
-            var verticalDn = resolutionHeight - previousHeight;
-
-            for (var column = 0; column < resolutionWidth; column++)
-            {
-                for (var row = 0; row < resolutionHeight; row++)
-                {
-                    line[row] = samples[(row * width) + column];
-                }
-
-                Inverse53Line(line, output, work, verticalSn, verticalDn, verticalCas);
-
-                for (var row = 0; row < resolutionHeight; row++)
-                {
-                    samples[(row * width) + column] = output[row];
-                }
-            }
-
-            previousWidth = resolutionWidth;
-            previousHeight = resolutionHeight;
         }
 
         return true;
+    }
+
+    private static bool TryTransformLevel53(
+        int[] samples,
+        LevelGeometry geometry,
+        int levelNo,
+        IntWorkspace workspace,
+        ref int previousWidth,
+        ref int previousHeight)
+    {
+        var left = CeilDivPow2(geometry.OriginX, levelNo);
+        var top = CeilDivPow2(geometry.OriginY, levelNo);
+        var resolutionWidth = ResolutionExtent(geometry.OriginX, geometry.Width, levelNo);
+        var resolutionHeight = ResolutionExtent(geometry.OriginY, geometry.Height, levelNo);
+
+        if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+        {
+            return false;
+        }
+
+        var horizontal = new LinePass(
+            geometry.Width,
+            resolutionWidth,
+            resolutionHeight,
+            previousWidth,
+            resolutionWidth - previousWidth,
+            left & 1);
+        TransformRows53(samples, horizontal, workspace);
+
+        var vertical = horizontal with
+        {
+            Sn = previousHeight,
+            Dn = resolutionHeight - previousHeight,
+            Cas = top & 1,
+        };
+        TransformColumns53(samples, vertical, workspace);
+
+        previousWidth = resolutionWidth;
+        previousHeight = resolutionHeight;
+        return true;
+    }
+
+    private static void TransformRows53(int[] samples, LinePass pass, IntWorkspace workspace)
+    {
+        for (var row = 0; row < pass.ResolutionHeight; row++)
+        {
+            var span = samples.AsSpan(row * pass.Width, pass.ResolutionWidth);
+
+            Inverse53Line(span, workspace.Output, workspace.Work, pass.Sn, pass.Dn, pass.Cas);
+            workspace.Output.AsSpan(0, pass.ResolutionWidth).CopyTo(span);
+        }
+    }
+
+    private static void TransformColumns53(int[] samples, LinePass pass, IntWorkspace workspace)
+    {
+        for (var column = 0; column < pass.ResolutionWidth; column++)
+        {
+            for (var row = 0; row < pass.ResolutionHeight; row++)
+            {
+                workspace.Line[row] = samples[(row * pass.Width) + column];
+            }
+
+            Inverse53Line(workspace.Line, workspace.Output, workspace.Work, pass.Sn, pass.Dn, pass.Cas);
+
+            for (var row = 0; row < pass.ResolutionHeight; row++)
+            {
+                samples[(row * pass.Width) + column] = workspace.Output[row];
+            }
+        }
     }
 
     /// <summary>The width or height of a resolution level, from the tile component's extent and origin.</summary>
@@ -251,6 +309,39 @@ internal static class JpxWavelet
     {
         var length = sn + dn;
 
+        Interleave53(source, interleaved, sn, dn, cas);
+
+        if (cas == 0)
+        {
+            if (dn > 0 || sn > 1)
+            {
+                Predict53Even(interleaved, sn, dn);
+                Update53Even(interleaved, sn, dn);
+            }
+        }
+        else if (sn == 0 && dn == 1)
+        {
+            interleaved[0] /= 2;
+        }
+        else
+        {
+            Predict53Odd(interleaved, sn, dn);
+            Update53Odd(interleaved, sn, dn);
+        }
+
+        for (var index = 0; index < length; index++)
+        {
+            destination[index] = interleaved[index];
+        }
+    }
+
+    private static void Interleave53(
+        ReadOnlySpan<int> source,
+        Span<int> interleaved,
+        int sn,
+        int dn,
+        int cas)
+    {
         for (var index = 0; index < sn; index++)
         {
             interleaved[cas + (index << 1)] = source[index];
@@ -260,50 +351,45 @@ internal static class JpxWavelet
         {
             interleaved[1 - cas + (index << 1)] = source[sn + index];
         }
+    }
 
-        if (cas == 0)
+    private static void Predict53Even(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < sn; index++)
         {
-            if (dn > 0 || sn > 1)
-            {
-                for (var index = 0; index < sn; index++)
-                {
-                    var previous = interleaved[1 + (Clamp(index - 1, dn) << 1)];
-                    var current = interleaved[1 + (Clamp(index, dn) << 1)];
-                    interleaved[index << 1] -= (previous + current + 2) >> 2;
-                }
-
-                for (var index = 0; index < dn; index++)
-                {
-                    var current = interleaved[Clamp(index, sn) << 1];
-                    var next = interleaved[Clamp(index + 1, sn) << 1];
-                    interleaved[1 + (index << 1)] += (current + next) >> 1;
-                }
-            }
+            var previous = interleaved[1 + (Clamp(index - 1, dn) << 1)];
+            var current = interleaved[1 + (Clamp(index, dn) << 1)];
+            interleaved[index << 1] -= (previous + current + 2) >> 2;
         }
-        else if (sn == 0 && dn == 1)
-        {
-            interleaved[0] /= 2;
-        }
-        else
-        {
-            for (var index = 0; index < sn; index++)
-            {
-                var first = interleaved[Clamp(index, dn) << 1];
-                var second = interleaved[Clamp(index + 1, dn) << 1];
-                interleaved[1 + (index << 1)] -= (first + second + 2) >> 2;
-            }
+    }
 
-            for (var index = 0; index < dn; index++)
-            {
-                var current = interleaved[1 + (Clamp(index, sn) << 1)];
-                var previous = interleaved[1 + (Clamp(index - 1, sn) << 1)];
-                interleaved[index << 1] += (current + previous) >> 1;
-            }
-        }
-
-        for (var index = 0; index < length; index++)
+    private static void Update53Even(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < dn; index++)
         {
-            destination[index] = interleaved[index];
+            var current = interleaved[Clamp(index, sn) << 1];
+            var next = interleaved[Clamp(index + 1, sn) << 1];
+            interleaved[1 + (index << 1)] += (current + next) >> 1;
+        }
+    }
+
+    private static void Predict53Odd(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < sn; index++)
+        {
+            var first = interleaved[Clamp(index, dn) << 1];
+            var second = interleaved[Clamp(index + 1, dn) << 1];
+            interleaved[1 + (index << 1)] -= (first + second + 2) >> 2;
+        }
+    }
+
+    private static void Update53Odd(Span<int> interleaved, int sn, int dn)
+    {
+        for (var index = 0; index < dn; index++)
+        {
+            var current = interleaved[1 + (Clamp(index, sn) << 1)];
+            var previous = interleaved[1 + (Clamp(index - 1, sn) << 1)];
+            interleaved[index << 1] += (current + previous) >> 1;
         }
     }
 
@@ -439,4 +525,46 @@ internal static class JpxWavelet
     /// <returns>The ceiling of the quotient.</returns>
     private static int CeilDivPow2(long value, int power) =>
         (int)((value + (1L << power) - 1) >> power);
+
+    private sealed class FloatWorkspace
+    {
+        public FloatWorkspace(int capacity)
+        {
+            Line = new float[capacity];
+            Output = new float[capacity];
+            Work = new float[capacity];
+        }
+
+        public float[] Line { get; }
+
+        public float[] Output { get; }
+
+        public float[] Work { get; }
+    }
+
+    private sealed class IntWorkspace
+    {
+        public IntWorkspace(int capacity)
+        {
+            Line = new int[capacity];
+            Output = new int[capacity];
+            Work = new int[capacity];
+        }
+
+        public int[] Line { get; }
+
+        public int[] Output { get; }
+
+        public int[] Work { get; }
+    }
+
+    private readonly record struct LevelGeometry(int Width, int Height, int OriginX, int OriginY);
+
+    private readonly record struct LinePass(
+        int Width,
+        int ResolutionWidth,
+        int ResolutionHeight,
+        int Sn,
+        int Dn,
+        int Cas);
 }

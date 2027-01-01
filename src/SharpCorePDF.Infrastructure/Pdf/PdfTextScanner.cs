@@ -122,9 +122,6 @@ internal static class PdfTextScanner
     {
         var index = 0;
         var operation = new PdfTextOperation();
-        var numbers = operation.Numbers;
-        var strings = operation.Strings;
-        var names = operation.Names;
         List<TjItem>? items = null;
 
         while (index < data.Length)
@@ -138,48 +135,13 @@ internal static class PdfTextScanner
 
             var current = data[index];
 
-            switch (current)
+            if (TryConsumeTextDelimited(current, data, ref index, operation, ref items))
             {
-                case (byte)'/':
-                    names.Add(ReadName(data, ref index));
-                    continue;
-
-                case (byte)'(':
-                    strings.Add(ReadLiteralString(data, ref index));
-                    continue;
-
-                case (byte)'<':
-                    if (index + 1 < data.Length && data[index + 1] == (byte)'<')
-                    {
-                        SkipDictionary(data, ref index);
-                    }
-                    else
-                    {
-                        strings.Add(ReadHexString(data, ref index));
-                    }
-
-                    continue;
-
-                case (byte)'[':
-                    items = ReadArray(data, ref index);
-                    continue;
-
-                case (byte)']' or (byte)'>' or (byte)'{' or (byte)'}' or (byte)')':
-                    index++;
-                    continue;
+                continue;
             }
 
-            if (IsNumberStart(current))
+            if (TryConsumeTextNumber(current, data, ref index, operation))
             {
-                if (TryReadNumber(data, ref index, out var number))
-                {
-                    numbers.Add(number);
-                }
-                else
-                {
-                    index++;
-                }
-
                 continue;
             }
 
@@ -199,12 +161,7 @@ internal static class PdfTextScanner
             if (keyword == "BI")
             {
                 SkipInlineImage(data, ref index);
-
-                numbers.Clear();
-                strings.Clear();
-                names.Clear();
-                items = null;
-
+                ResetOperation(operation, ref items);
                 continue;
             }
 
@@ -213,12 +170,82 @@ internal static class PdfTextScanner
 
             yield return operation;
 
-            numbers.Clear();
-            strings.Clear();
-            names.Clear();
-            items = null;
-            operation.Items = null;
+            ResetOperation(operation, ref items);
         }
+    }
+
+    private static bool TryConsumeTextDelimited(
+        byte current,
+        byte[] data,
+        ref int index,
+        PdfTextOperation operation,
+        ref List<TjItem>? items)
+    {
+        switch (current)
+        {
+            case (byte)'/':
+                operation.Names.Add(ReadName(data, ref index));
+                return true;
+
+            case (byte)'(':
+                operation.Strings.Add(ReadLiteralString(data, ref index));
+                return true;
+
+            case (byte)'<':
+                if (index + 1 < data.Length && data[index + 1] == (byte)'<')
+                {
+                    SkipDictionary(data, ref index);
+                }
+                else
+                {
+                    operation.Strings.Add(ReadHexString(data, ref index));
+                }
+
+                return true;
+
+            case (byte)'[':
+                items = ReadArray(data, ref index);
+                return true;
+
+            case (byte)']' or (byte)'>' or (byte)'{' or (byte)'}' or (byte)')':
+                index++;
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryConsumeTextNumber(
+        byte current,
+        byte[] data,
+        ref int index,
+        PdfTextOperation operation)
+    {
+        if (!IsNumberStart(current))
+        {
+            return false;
+        }
+
+        if (TryReadNumber(data, ref index, out var number))
+        {
+            operation.Numbers.Add(number);
+        }
+        else
+        {
+            index++;
+        }
+
+        return true;
+    }
+
+    private static void ResetOperation(PdfTextOperation operation, ref List<TjItem>? items)
+    {
+        operation.Numbers.Clear();
+        operation.Strings.Clear();
+        operation.Names.Clear();
+        items = null;
+        operation.Items = null;
     }
 
     private static void SkipWhitespaceAndComments(byte[] data, ref int index)
@@ -363,45 +390,12 @@ internal static class PdfTextScanner
 
         index = start;
 
-        while (index < data.Length)
+        while (index < data.Length && depth > 0)
         {
             var current = data[index++];
 
-            if (current == (byte)'\\')
+            if (TryConsumeEscapedStringByte(data, ref index, current, bytes, ref depth))
             {
-                ReadEscape(data, ref index, bytes);
-                continue;
-            }
-
-            if (current == (byte)'(')
-            {
-                depth++;
-                bytes.WriteByte(current);
-                continue;
-            }
-
-            if (current == (byte)')')
-            {
-                depth--;
-
-                if (depth == 0)
-                {
-                    break;
-                }
-
-                bytes.WriteByte(current);
-                continue;
-            }
-
-            if (current == (byte)'\r')
-            {
-                // An unescaped end of line inside a string is a single line feed.
-                if (index < data.Length && data[index] == (byte)'\n')
-                {
-                    index++;
-                }
-
-                bytes.WriteByte((byte)'\n');
                 continue;
             }
 
@@ -409,6 +403,53 @@ internal static class PdfTextScanner
         }
 
         return bytes.ToExactArray();
+    }
+
+    private static bool TryConsumeEscapedStringByte(
+        byte[] data,
+        ref int index,
+        byte current,
+        PooledByteBuffer bytes,
+        ref int depth)
+    {
+        if (current == (byte)'\\')
+        {
+            ReadEscape(data, ref index, bytes);
+            return true;
+        }
+
+        if (current == (byte)'(')
+        {
+            depth++;
+            bytes.WriteByte(current);
+            return true;
+        }
+
+        if (current == (byte)')')
+        {
+            depth--;
+
+            if (depth != 0)
+            {
+                bytes.WriteByte(current);
+            }
+
+            return true;
+        }
+
+        if (current == (byte)'\r')
+        {
+            // An unescaped end of line inside a string is a single line feed.
+            if (index < data.Length && data[index] == (byte)'\n')
+            {
+                index++;
+            }
+
+            bytes.WriteByte((byte)'\n');
+            return true;
+        }
+
+        return false;
     }
 
     private static void ReadEscape(byte[] data, ref int index, PooledByteBuffer bytes)
@@ -584,49 +625,8 @@ internal static class PdfTextScanner
                 break;
             }
 
-            if (current == (byte)'(')
+            if (TryReadArrayItem(current, data, ref index, items))
             {
-                items.Add(TjItem.FromString(ReadLiteralString(data, ref index)));
-                continue;
-            }
-
-            if (current == (byte)'<')
-            {
-                if (index + 1 < data.Length && data[index + 1] == (byte)'<')
-                {
-                    SkipDictionary(data, ref index);
-                }
-                else
-                {
-                    items.Add(TjItem.FromString(ReadHexString(data, ref index)));
-                }
-
-                continue;
-            }
-
-            if (IsNumberStart(current))
-            {
-                if (TryReadNumber(data, ref index, out var number))
-                {
-                    items.Add(TjItem.FromNumber(number));
-                }
-                else
-                {
-                    index++;
-                }
-
-                continue;
-            }
-
-            if (current == (byte)'/')
-            {
-                _ = ReadName(data, ref index);
-                continue;
-            }
-
-            if (current == (byte)'[')
-            {
-                _ = ReadArray(data, ref index);
                 continue;
             }
 
@@ -634,6 +634,57 @@ internal static class PdfTextScanner
         }
 
         return items;
+    }
+
+    private static bool TryReadArrayItem(byte current, byte[] data, ref int index, List<TjItem> items)
+    {
+        if (current == (byte)'(')
+        {
+            items.Add(TjItem.FromString(ReadLiteralString(data, ref index)));
+            return true;
+        }
+
+        if (current == (byte)'<')
+        {
+            if (index + 1 < data.Length && data[index + 1] == (byte)'<')
+            {
+                SkipDictionary(data, ref index);
+            }
+            else
+            {
+                items.Add(TjItem.FromString(ReadHexString(data, ref index)));
+            }
+
+            return true;
+        }
+
+        if (IsNumberStart(current))
+        {
+            if (TryReadNumber(data, ref index, out var number))
+            {
+                items.Add(TjItem.FromNumber(number));
+            }
+            else
+            {
+                index++;
+            }
+
+            return true;
+        }
+
+        if (current == (byte)'/')
+        {
+            _ = ReadName(data, ref index);
+            return true;
+        }
+
+        if (current == (byte)'[')
+        {
+            _ = ReadArray(data, ref index);
+            return true;
+        }
+
+        return false;
     }
 
     private static void SkipDictionary(byte[] data, ref int index)
@@ -683,50 +734,32 @@ internal static class PdfTextScanner
     /// </remarks>
     private static void SkipInlineImage(byte[] data, ref int index)
     {
+        if (!TrySkipInlineImageHeader(data, ref index))
+        {
+            index = data.Length;
+            return;
+        }
+
+        // One whitespace byte separates ID from the data and is not part of it.
+        index = Math.Min(data.Length, index + 1);
+        SkipInlineImageData(data, ref index);
+    }
+
+    private static bool TrySkipInlineImageHeader(byte[] data, ref int index)
+    {
         while (index < data.Length)
         {
             SkipWhitespaceAndComments(data, ref index);
 
             if (index >= data.Length)
             {
-                return;
+                return false;
             }
 
             var current = data[index];
 
-            if (current == (byte)'/')
+            if (TrySkipInlineImageHeaderToken(current, data, ref index))
             {
-                _ = ReadName(data, ref index);
-                continue;
-            }
-
-            if (current == (byte)'<')
-            {
-                if (index + 1 < data.Length && data[index + 1] == (byte)'<')
-                {
-                    SkipDictionary(data, ref index);
-                }
-                else
-                {
-                    _ = ReadHexString(data, ref index);
-                }
-
-                continue;
-            }
-
-            if (current == (byte)'[')
-            {
-                _ = ReadArray(data, ref index);
-                continue;
-            }
-
-            if (IsNumberStart(current))
-            {
-                if (!TryReadNumber(data, ref index, out _))
-                {
-                    index++;
-                }
-
                 continue;
             }
 
@@ -734,7 +767,7 @@ internal static class PdfTextScanner
 
             if (keyword == "ID")
             {
-                break;
+                return true;
             }
 
             if (keyword.Length == 0)
@@ -743,12 +776,52 @@ internal static class PdfTextScanner
             }
         }
 
-        // One whitespace byte separates ID from the data and is not part of it.
-        if (index < data.Length)
+        return false;
+    }
+
+    private static bool TrySkipInlineImageHeaderToken(byte current, byte[] data, ref int index)
+    {
+        if (current == (byte)'/')
         {
-            index++;
+            _ = ReadName(data, ref index);
+            return true;
         }
 
+        if (current == (byte)'<')
+        {
+            if (index + 1 < data.Length && data[index + 1] == (byte)'<')
+            {
+                SkipDictionary(data, ref index);
+            }
+            else
+            {
+                _ = ReadHexString(data, ref index);
+            }
+
+            return true;
+        }
+
+        if (current == (byte)'[')
+        {
+            _ = ReadArray(data, ref index);
+            return true;
+        }
+
+        if (IsNumberStart(current))
+        {
+            if (!TryReadNumber(data, ref index, out _))
+            {
+                index++;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void SkipInlineImageData(byte[] data, ref int index)
+    {
         // The data between ID and EI can be hundreds of kilobytes, so the search for the E of EI is a
         // vector one: see the note on the same search in PdfContentScanner.
         while (index + 1 < data.Length)
@@ -762,9 +835,7 @@ internal static class PdfTextScanner
 
             index += found;
 
-            if (index + 1 < data.Length && data[index + 1] == (byte)'I'
-                && index > 0 && PdfLexer.IsWhitespace(data[index - 1])
-                && (index + 2 >= data.Length || PdfLexer.IsWhitespaceOrDelimiter(data[index + 2])))
+            if (IsInlineImageEnd(data, index))
             {
                 index += 2;
                 return;
@@ -774,5 +845,14 @@ internal static class PdfTextScanner
         }
 
         index = data.Length;
+    }
+
+    private static bool IsInlineImageEnd(byte[] data, int index)
+    {
+        return index + 1 < data.Length
+            && data[index + 1] == (byte)'I'
+            && index > 0
+            && PdfLexer.IsWhitespace(data[index - 1])
+            && (index + 2 >= data.Length || PdfLexer.IsWhitespaceOrDelimiter(data[index + 2]));
     }
 }

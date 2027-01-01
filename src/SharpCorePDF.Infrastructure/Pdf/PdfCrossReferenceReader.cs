@@ -58,6 +58,16 @@ internal sealed partial class PdfCrossReferenceReader
             pending.Enqueue((start, true, null));
         }
 
+        DrainPendingSections(pending, visited);
+        EnsureTableUsable();
+
+        return table;
+    }
+
+    private void DrainPendingSections(
+        Queue<(long Offset, bool IsNewest, HashSet<long>? FreedByTable)> pending,
+        HashSet<long> visited)
+    {
         while (pending.Count > 0)
         {
             var (offset, isNewest, freedByTable) = pending.Dequeue();
@@ -72,17 +82,34 @@ internal sealed partial class PdfCrossReferenceReader
             // ISO 32000-1 7.5.8.4 gives the order a lookup follows: the section's table, the stream its
             // trailer names in /XRefStm, and only then the revision /Prev points at. The table keeps the
             // entry it meets first, so the stream is queued ahead of the older revision.
-            if (hybrid is { } hybridOffset && hybridOffset > 0 && hybridOffset < data.Length)
-            {
-                pending.Enqueue((hybridOffset, false, freed ?? []));
-            }
-
-            if (previous is { } previousOffset && previousOffset > 0 && previousOffset < data.Length)
-            {
-                pending.Enqueue((previousOffset, false, null));
-            }
+            EnqueueHybridSection(pending, hybrid, freed);
+            EnqueuePreviousSection(pending, previous);
         }
+    }
 
+    private void EnqueueHybridSection(
+        Queue<(long Offset, bool IsNewest, HashSet<long>? FreedByTable)> pending,
+        long? hybrid,
+        HashSet<long>? freed)
+    {
+        if (hybrid is { } hybridOffset && hybridOffset > 0 && hybridOffset < data.Length)
+        {
+            pending.Enqueue((hybridOffset, false, freed ?? []));
+        }
+    }
+
+    private void EnqueuePreviousSection(
+        Queue<(long Offset, bool IsNewest, HashSet<long>? FreedByTable)> pending,
+        long? previous)
+    {
+        if (previous is { } previousOffset && previousOffset > 0 && previousOffset < data.Length)
+        {
+            pending.Enqueue((previousOffset, false, null));
+        }
+    }
+
+    private void EnsureTableUsable()
+    {
         // A table that reads cleanly can still be wrong: bytes inserted or removed after it was written — a
         // converted line ending, a prepended byte order mark — move every object, and each offset then lands
         // in the middle of something else. Such a table is rebuilt like a table that did not parse.
@@ -106,8 +133,6 @@ internal sealed partial class PdfCrossReferenceReader
                 sourceName,
                 "the document has no document catalog, so it has no pages to merge.");
         }
-
-        return table;
     }
 
     /// <summary>

@@ -88,21 +88,8 @@ internal static class PdfPageTree
         /// <param name="depth">The depth of the node.</param>
         public void Visit(PdfObject nodeValue, PdfDictionary? inherited, int depth)
         {
-            if (depth > maxDepth)
+            if (!TryEnterNode(nodeValue, depth, out var objectNumber))
             {
-                warnings.Add(new(
-                    PdfWarningKind.PageTreeTooDeep,
-                    $"'{reader.SourceName}': the page tree is deeper than {maxDepth} levels and was cut off."));
-                return;
-            }
-
-            var objectNumber = nodeValue is PdfReference reference ? reference.ObjectNumber : (long?)null;
-
-            if (objectNumber is { } number && !visited.Add(number))
-            {
-                warnings.Add(new(
-                    PdfWarningKind.PageTreeCycle,
-                    $"'{reader.SourceName}': the page tree contains a cycle at object {number}; the branch was skipped."));
                 return;
             }
 
@@ -120,56 +107,94 @@ internal static class PdfPageTree
 
             if (node.Get("Kids") is PdfArray kids)
             {
-                if (node.GetName("Type") is not null and not "Pages")
-                {
-                    warnings.Add(new(
-                        PdfWarningKind.PageTreeChildNotANode,
-                        $"'{reader.SourceName}': object {Format(objectNumber)} has children but is not typed as a page tree node."));
-                }
-
-                if (objectNumber is { } nodeNumber)
-                {
-                    result.NodeObjectNumbers.Add(nodeNumber);
-                }
-
-                foreach (var kid in kids.Items)
-                {
-                    Visit(kid, effective, depth + 1);
-                }
-
+                VisitKids(node, kids, objectNumber, effective, depth);
                 return;
             }
 
             if (objectNumber is { } pageNumber)
             {
-                var maxPages = reader.Options.MaxPagesPerSource;
-
-                if (maxPages > 0 && result.Pages.Count >= maxPages)
-                {
-                    throw PdfLimitInfo.Attach(
-                        new PdfSourceFormatException(
-                            reader.SourceName,
-                            $"the document has more than {maxPages} page(s), the limit PdfEngineOptions.MaxPagesPerSource sets."),
-                        new PdfLimitInfo
-                        {
-                            LimitName = PdfLimitNames.MaxPagesPerSource,
-                            Stage = PdfLimitStages.ReadPages,
-                            Operation = "walk page tree",
-                            SourceName = reader.SourceName,
-                            ActualValue = result.Pages.Count + 1L,
-                            ConfiguredLimit = maxPages,
-                            Unit = "pages",
-                            Remedy = "Raise PdfEngineOptions.MaxPagesPerSource or split the document.",
-                        });
-                }
-
-                result.Pages.Add(new SourcePage(pageNumber, result.Pages.Count, node, effective ?? new PdfDictionary()));
+                AddPage(node, pageNumber, effective);
                 return;
             }
 
             warnings.Add(new(
                 PdfWarningKind.InlinePageSkipped,
                 $"'{reader.SourceName}': a page stored inline in the page tree cannot be referenced and was skipped."));
+        }
+
+        private bool TryEnterNode(PdfObject nodeValue, int depth, out long? objectNumber)
+        {
+            if (depth > maxDepth)
+            {
+                warnings.Add(new(
+                    PdfWarningKind.PageTreeTooDeep,
+                    $"'{reader.SourceName}': the page tree is deeper than {maxDepth} levels and was cut off."));
+                objectNumber = null;
+                return false;
+            }
+
+            objectNumber = nodeValue is PdfReference reference ? reference.ObjectNumber : (long?)null;
+
+            if (objectNumber is { } number && !visited.Add(number))
+            {
+                warnings.Add(new(
+                    PdfWarningKind.PageTreeCycle,
+                    $"'{reader.SourceName}': the page tree contains a cycle at object {number}; the branch was skipped."));
+                return false;
+            }
+
+            return true;
+        }
+
+        private void VisitKids(
+            PdfDictionary node,
+            PdfArray kids,
+            long? objectNumber,
+            PdfDictionary? effective,
+            int depth)
+        {
+            if (node.GetName("Type") is not null and not "Pages")
+            {
+                warnings.Add(new(
+                    PdfWarningKind.PageTreeChildNotANode,
+                    $"'{reader.SourceName}': object {Format(objectNumber)} has children but is not typed as a page tree node."));
+            }
+
+            if (objectNumber is { } nodeNumber)
+            {
+                result.NodeObjectNumbers.Add(nodeNumber);
+            }
+
+            foreach (var kid in kids.Items)
+            {
+                Visit(kid, effective, depth + 1);
+            }
+        }
+
+        private void AddPage(PdfDictionary node, long pageNumber, PdfDictionary? effective)
+        {
+            var maxPages = reader.Options.MaxPagesPerSource;
+
+            if (maxPages > 0 && result.Pages.Count >= maxPages)
+            {
+                throw PdfLimitInfo.Attach(
+                    new PdfSourceFormatException(
+                        reader.SourceName,
+                        $"the document has more than {maxPages} page(s), the limit PdfEngineOptions.MaxPagesPerSource sets."),
+                    new PdfLimitInfo
+                    {
+                        LimitName = PdfLimitNames.MaxPagesPerSource,
+                        Stage = PdfLimitStages.ReadPages,
+                        Operation = "walk page tree",
+                        SourceName = reader.SourceName,
+                        ActualValue = result.Pages.Count + 1L,
+                        ConfiguredLimit = maxPages,
+                        Unit = "pages",
+                        Remedy = "Raise PdfEngineOptions.MaxPagesPerSource or split the document.",
+                    });
+            }
+
+            result.Pages.Add(new SourcePage(pageNumber, result.Pages.Count, node, effective ?? new PdfDictionary()));
         }
 
         private static string Format(long? objectNumber) => objectNumber is { } number

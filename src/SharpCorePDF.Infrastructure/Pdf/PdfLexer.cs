@@ -201,11 +201,22 @@ internal sealed partial class PdfLexer
         var start = Position;
         var limit = (int)Math.Min((long)source.Length, (long)start + maxLookahead);
 
+        if (!TrySkipBoundedWhitespaceAndComments(limit) || !MatchesKeywordAtPosition(keyword))
+        {
+            Position = start;
+            return false;
+        }
+
+        Position += keyword.Length;
+        return true;
+    }
+
+    private bool TrySkipBoundedWhitespaceAndComments(int limit)
+    {
         while (true)
         {
             if (Position >= limit)
             {
-                Position = start;
                 return false;
             }
 
@@ -229,12 +240,14 @@ internal sealed partial class PdfLexer
                 continue;
             }
 
-            break;
+            return true;
         }
+    }
 
+    private bool MatchesKeywordAtPosition(string keyword)
+    {
         if (Position + keyword.Length > source.Length)
         {
-            Position = start;
             return false;
         }
 
@@ -242,21 +255,13 @@ internal sealed partial class PdfLexer
         {
             if (GetByte(Position + index) != (byte)keyword[index])
             {
-                Position = start;
                 return false;
             }
         }
 
         var end = Position + keyword.Length;
 
-        if (end < source.Length && !IsWhitespaceOrDelimiter(GetByte(end)))
-        {
-            Position = start;
-            return false;
-        }
-
-        Position = end;
-        return true;
+        return end >= source.Length || IsWhitespaceOrDelimiter(GetByte(end));
     }
 
     /// <summary>Determines whether a keyword is next without consuming it.</summary>

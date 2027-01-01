@@ -80,86 +80,20 @@ internal static class Jbig2GenericArith
     {
         var width = image.Width;
         var height = image.Height;
-        var stride = image.Stride;
-        var pixels = image.Data;
 
         for (var y = 0; y < height; y++)
         {
-            uint outByte = 0;
-            var outBits = 8;
-            uint pd = 0;
-            uint ppd = 0;
-            var d = stride * y;
-            var pline = -1;
-            var ppline = -1;
-
-            if (y >= 1)
-            {
-                pline = stride * (y - 1);
-                pd = (uint)pixels[pline] << 8;
-                pline++;
-
-                if (width > 8)
-                {
-                    pd |= pixels[pline];
-                    pline++;
-                }
-            }
-
-            if (y >= 2)
-            {
-                ppline = stride * (y - 2);
-                ppd = (uint)pixels[ppline] << 8;
-                ppline++;
-
-                if (width > 8)
-                {
-                    ppd |= pixels[ppline];
-                    ppline++;
-                }
-            }
+            var row = new RowState(image, y);
+            InitializeReferenceLines(ref row, includeSecondPrevious: true);
 
             for (var x = 0; x < width; x++)
             {
-                var context = (int)(outByte & 0x000F);
-                context |= image.GetPixel(x + gbat[0], y + gbat[1]) << 4;
-                context |= (int)((pd >> 8) & 0x03E0);
-                context |= image.GetPixel(x + gbat[2], y + gbat[3]) << 10;
-                context |= image.GetPixel(x + gbat[4], y + gbat[5]) << 11;
-                context |= (int)((ppd >> 2) & 0x7000);
-                context |= image.GetPixel(x + gbat[6], y + gbat[7]) << 15;
-
+                var context = Template0Context(image, ref row, gbat, x);
                 var bit = contexts.Decode(decoder, context);
-
-                pd <<= 1;
-                ppd <<= 1;
-                outByte = unchecked((outByte << 1) | (uint)bit);
-                outBits--;
-                pixels[d] = (byte)(outByte << outBits);
-
-                if (outBits == 0)
-                {
-                    outBits = 8;
-                    d++;
-
-                    if (x + 9 < width && pline >= 0)
-                    {
-                        pd |= pixels[pline];
-                        pline++;
-
-                        if (ppline >= 0)
-                        {
-                            ppd |= pixels[ppline];
-                            ppline++;
-                        }
-                    }
-                }
+                WriteDecodedBit(ref row, bit, x, writeEveryBit: true);
             }
 
-            if (outBits != 8)
-            {
-                pixels[d] = (byte)(outByte << outBits);
-            }
+            FinishRow(ref row);
         }
     }
 
@@ -192,77 +126,17 @@ internal static class Jbig2GenericArith
                 continue;
             }
 
-            uint outByte = 0;
-            var outBits = 8;
-            uint pd = 0;
-            uint ppd = 0;
-            var d = stride * y;
-            var pline = -1;
-            var ppline = -1;
-
-            if (y > 0)
-            {
-                pline = stride * (y - 1);
-                pd = (uint)pixels[pline] << 8;
-                pline++;
-
-                if (width > 8)
-                {
-                    pd |= pixels[pline];
-                    pline++;
-                }
-
-                if (y > 1)
-                {
-                    ppline = stride * (y - 2);
-                    ppd = (uint)pixels[ppline] << 8;
-                    ppline++;
-
-                    if (width > 8)
-                    {
-                        ppd |= pixels[ppline];
-                        ppline++;
-                    }
-                }
-            }
+            var row = new RowState(image, y);
+            InitializeReferenceLines(ref row, includeSecondPrevious: true);
 
             for (var x = 0; x < width; x++)
             {
-                var context = (int)(outByte & 0x00F);
-                context |= (int)((pd >> 8) & 0x7F0);
-                context |= (int)((ppd >> 2) & 0xF800);
-
+                var context = Template0TpgdContext(ref row);
                 var bit = contexts.Decode(decoder, context);
-
-                pd <<= 1;
-                ppd <<= 1;
-                outByte = unchecked((outByte << 1) | (uint)bit);
-                outBits--;
-
-                if (outBits == 0)
-                {
-                    outBits = 8;
-                    pixels[d] = (byte)outByte;
-                    d++;
-
-                    if (x + 9 < width && y > 0 && pline >= 0)
-                    {
-                        pd |= pixels[pline];
-                        pline++;
-
-                        if (y > 1 && ppline >= 0)
-                        {
-                            ppd |= pixels[ppline];
-                            ppline++;
-                        }
-                    }
-                }
+                WriteDecodedBit(ref row, bit, x, writeEveryBit: false);
             }
 
-            if (outBits != 8)
-            {
-                pixels[d] = (byte)(outByte << outBits);
-            }
+            FinishRow(ref row);
         }
     }
 
@@ -300,82 +174,175 @@ internal static class Jbig2GenericArith
                 }
             }
 
-            uint outByte = 0;
-            var outBits = 8;
-            uint pd = 0;
-            uint ppd = 0;
-            var d = stride * y;
-            var pline = -1;
-            var ppline = -1;
-
-            if (y >= 1)
-            {
-                pline = stride * (y - 1);
-                pd = (uint)pixels[pline] << 8;
-                pline++;
-
-                if (width > 8)
-                {
-                    pd |= pixels[pline];
-                    pline++;
-                }
-            }
-
-            if (template <= 2 && y >= 2)
-            {
-                ppline = stride * (y - 2);
-                ppd = (uint)pixels[ppline] << 8;
-                ppline++;
-
-                if (width > 8)
-                {
-                    ppd |= pixels[ppline];
-                    ppline++;
-                }
-            }
+            var row = new RowState(image, y);
+            InitializeReferenceLines(ref row, includeSecondPrevious: template <= 2);
 
             for (var x = 0; x < width; x++)
             {
                 var at = image.GetPixel(x + adaptiveX, y + adaptiveY);
-                var context = template switch
-                {
-                    1 => (int)(outByte & 0x07) | (at << 3) | (int)((pd >> 9) & 0x1F0) | (int)((ppd >> 4) & 0x1E00),
-                    2 => (int)(outByte & 0x03) | (at << 2) | (int)((pd >> 11) & 0x078) | (int)((ppd >> 7) & 0x380),
-                    _ => (int)(outByte & 0x0F) | (at << 4) | (int)((pd >> 9) & 0x3E0),
-                };
-
+                var context = SmallContext(template, ref row, at);
                 var bit = contexts.Decode(decoder, context);
-
-                pd <<= 1;
-                ppd <<= 1;
-                outByte = unchecked((outByte << 1) | (uint)bit);
-                outBits--;
-                pixels[d] = (byte)(outByte << outBits);
-
-                if (outBits == 0)
-                {
-                    outBits = 8;
-                    d++;
-
-                    if (x + 9 < width && pline >= 0)
-                    {
-                        pd |= pixels[pline];
-                        pline++;
-
-                        if (ppline >= 0)
-                        {
-                            ppd |= pixels[ppline];
-                            ppline++;
-                        }
-                    }
-                }
+                WriteDecodedBit(ref row, bit, x, writeEveryBit: true);
             }
 
-            if (outBits != 8)
+            FinishRow(ref row);
+        }
+    }
+
+    private static void InitializeReferenceLines(ref RowState row, bool includeSecondPrevious)
+    {
+        var y = row.Y;
+        var width = row.Width;
+        var stride = row.Stride;
+        var pixels = row.Pixels;
+
+        if (y >= 1)
+        {
+            row.Pline = stride * (y - 1);
+            row.Pd = (uint)pixels[row.Pline] << 8;
+            row.Pline++;
+
+            if (width > 8)
             {
-                pixels[d] = (byte)(outByte << outBits);
+                row.Pd |= pixels[row.Pline];
+                row.Pline++;
+            }
+        }
+
+        if (includeSecondPrevious && y >= 2)
+        {
+            row.Ppline = stride * (y - 2);
+            row.Ppd = (uint)pixels[row.Ppline] << 8;
+            row.Ppline++;
+
+            if (width > 8)
+            {
+                row.Ppd |= pixels[row.Ppline];
+                row.Ppline++;
             }
         }
     }
 
+    private static int Template0Context(Jbig2Bitmap image, ref RowState row, int[] gbat, int x)
+    {
+        var context = (int)(row.OutByte & 0x000F);
+        context |= image.GetPixel(x + gbat[0], row.Y + gbat[1]) << 4;
+        context |= (int)((row.Pd >> 8) & 0x03E0);
+        context |= image.GetPixel(x + gbat[2], row.Y + gbat[3]) << 10;
+        context |= image.GetPixel(x + gbat[4], row.Y + gbat[5]) << 11;
+        context |= (int)((row.Ppd >> 2) & 0x7000);
+        context |= image.GetPixel(x + gbat[6], row.Y + gbat[7]) << 15;
+        return context;
+    }
+
+    private static int Template0TpgdContext(ref RowState row)
+    {
+        var context = (int)(row.OutByte & 0x00F);
+        context |= (int)((row.Pd >> 8) & 0x7F0);
+        context |= (int)((row.Ppd >> 2) & 0xF800);
+        return context;
+    }
+
+    private static int SmallContext(int template, ref RowState row, int at) => template switch
+    {
+        1 => (int)(row.OutByte & 0x07) | (at << 3) | (int)((row.Pd >> 9) & 0x1F0) | (int)((row.Ppd >> 4) & 0x1E00),
+        2 => (int)(row.OutByte & 0x03) | (at << 2) | (int)((row.Pd >> 11) & 0x078) | (int)((row.Ppd >> 7) & 0x380),
+        _ => (int)(row.OutByte & 0x0F) | (at << 4) | (int)((row.Pd >> 9) & 0x3E0),
+    };
+
+    private static void WriteDecodedBit(ref RowState row, int bit, int x, bool writeEveryBit)
+    {
+        unchecked
+        {
+            row.Pd <<= 1;
+            row.Ppd <<= 1;
+            row.OutByte = (row.OutByte << 1) | (uint)bit;
+            row.OutBits--;
+
+            if (writeEveryBit)
+            {
+                row.Pixels[row.D] = (byte)(row.OutByte << row.OutBits);
+            }
+
+            if (row.OutBits != 0)
+            {
+                return;
+            }
+
+            row.OutBits = 8;
+
+            if (!writeEveryBit)
+            {
+                row.Pixels[row.D] = (byte)row.OutByte;
+            }
+
+            row.D++;
+            RefillLineBuffers(ref row, x);
+        }
+    }
+
+    private static void RefillLineBuffers(ref RowState row, int x)
+    {
+        if (x + 9 >= row.Width || row.Pline < 0)
+        {
+            return;
+        }
+
+        row.Pd |= row.Pixels[row.Pline];
+        row.Pline++;
+
+        if (row.Ppline >= 0)
+        {
+            row.Ppd |= row.Pixels[row.Ppline];
+            row.Ppline++;
+        }
+    }
+
+    private static void FinishRow(ref RowState row)
+    {
+        if (row.OutBits != 8)
+        {
+            row.Pixels[row.D] = (byte)(row.OutByte << row.OutBits);
+        }
+    }
+
+    private ref struct RowState
+    {
+        public RowState(Jbig2Bitmap image, int y)
+        {
+            Image = image;
+            Y = y;
+            D = image.Stride * y;
+            OutByte = 0;
+            OutBits = 8;
+            Pd = 0;
+            Ppd = 0;
+            Pline = -1;
+            Ppline = -1;
+        }
+
+        public Jbig2Bitmap Image { get; }
+
+        public int Y { get; }
+
+        public byte[] Pixels => Image.Data;
+
+        public int Width => Image.Width;
+
+        public int Stride => Image.Stride;
+
+        public int D;
+
+        public uint OutByte;
+
+        public int OutBits;
+
+        public uint Pd;
+
+        public uint Ppd;
+
+        public int Pline;
+
+        public int Ppline;
+    }
 }

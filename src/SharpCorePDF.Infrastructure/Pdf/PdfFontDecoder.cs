@@ -29,44 +29,58 @@ internal sealed class PdfFont
     /// of hashing every code it decodes.</summary>
     private readonly double[]? widthTable;
 
-    /// <summary>Initializes a new instance of the <see cref="PdfFont"/> class.</summary>
-    /// <param name="resourceName">The name the resources give the font, without the leading slash.</param>
-    /// <param name="baseFont">The base font the font dictionary states.</param>
-    /// <param name="isComposite">Whether the font is a composite (<c>Type0</c>) font.</param>
-    /// <param name="codeLength">The number of bytes one code takes.</param>
-    /// <param name="defaultWidth">The width of a code the font states no width for, in ems.</param>
-    /// <param name="toUnicode">The <c>/ToUnicode</c> map, when the font states one.</param>
-    /// <param name="encoding">The encoding table of a simple font, when it has one.</param>
-    /// <param name="widths">The widths the font states, in ems, keyed by code.</param>
-    /// <param name="failureReason">
-    /// Why the font cannot be read, or <see langword="null"/> when it can. The text is a clause the
-    /// caller puts in a warning, so it reads as prose: \"carries no /ToUnicode map\".
-    /// </param>
-    public PdfFont(
-        string resourceName,
-        string? baseFont,
-        bool isComposite,
-        int codeLength,
-        double defaultWidth,
-        PdfToUnicodeCMap? toUnicode,
-        string?[]? encoding,
-        Dictionary<int, double> widths,
-        string? failureReason)
+    /// <summary>The properties a <see cref="PdfFont"/> is created from.</summary>
+    internal sealed class Definition
     {
-        ResourceName = resourceName;
-        BaseFont = baseFont;
-        IsComposite = isComposite;
-        CodeLength = codeLength;
-        DefaultWidth = defaultWidth;
-        ToUnicode = toUnicode;
-        Encoding = encoding;
-        this.widths = widths;
-        FailureReason = failureReason;
+        /// <summary>Gets the name the resources give the font, without the leading slash.</summary>
+        public required string ResourceName { get; init; }
 
-        if (codeLength == 1 && widths.Count > 0)
+        /// <summary>Gets the base font the font dictionary states.</summary>
+        public required string? BaseFont { get; init; }
+
+        /// <summary>Gets a value indicating whether the font is a composite (<c>Type0</c>) font.</summary>
+        public required bool IsComposite { get; init; }
+
+        /// <summary>Gets the number of bytes one code takes.</summary>
+        public required int CodeLength { get; init; }
+
+        /// <summary>Gets the width of a code the font states no width for, in ems.</summary>
+        public required double DefaultWidth { get; init; }
+
+        /// <summary>Gets the <c>/ToUnicode</c> map, when the font states one.</summary>
+        public required PdfToUnicodeCMap? ToUnicode { get; init; }
+
+        /// <summary>Gets the encoding table of a simple font, when it has one.</summary>
+        public required string?[]? Encoding { get; init; }
+
+        /// <summary>Gets the widths the font states, in ems, keyed by code.</summary>
+        public required Dictionary<int, double> Widths { get; init; }
+
+        /// <summary>
+        /// Gets why the font cannot be read, or <see langword="null"/> when it can. The text is a clause the
+        /// caller puts in a warning, so it reads as prose: \"carries no /ToUnicode map\".
+        /// </summary>
+        public required string? FailureReason { get; init; }
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PdfFont"/> class.</summary>
+    /// <param name="definition">The properties the font is created from.</param>
+    public PdfFont(Definition definition)
+    {
+        ResourceName = definition.ResourceName;
+        BaseFont = definition.BaseFont;
+        IsComposite = definition.IsComposite;
+        CodeLength = definition.CodeLength;
+        DefaultWidth = definition.DefaultWidth;
+        ToUnicode = definition.ToUnicode;
+        Encoding = definition.Encoding;
+        widths = definition.Widths;
+        FailureReason = definition.FailureReason;
+
+        if (CodeLength == 1 && widths.Count > 0)
         {
             var table = new double[256];
-            Array.Fill(table, defaultWidth);
+            Array.Fill(table, DefaultWidth);
 
             foreach (var (code, width) in widths)
             {
@@ -274,16 +288,18 @@ internal static class PdfFontDecoder
             ? ReadCompositeWidths(reader, dictionary, out var defaultWidth)
             : ReadSimpleWidths(reader, dictionary, out defaultWidth);
 
-        return new PdfFont(
-            resourceName,
-            dictionary.GetName("BaseFont"),
-            isComposite,
-            isComposite ? toUnicode?.CodeLength ?? 2 : 1,
-            defaultWidth,
-            toUnicode,
-            encoding,
-            widths,
-            failure);
+        return new PdfFont(new PdfFont.Definition
+        {
+            ResourceName = resourceName,
+            BaseFont = dictionary.GetName("BaseFont"),
+            IsComposite = isComposite,
+            CodeLength = isComposite ? toUnicode?.CodeLength ?? 2 : 1,
+            DefaultWidth = defaultWidth,
+            ToUnicode = toUnicode,
+            Encoding = encoding,
+            Widths = widths,
+            FailureReason = failure,
+        });
     }
 
 

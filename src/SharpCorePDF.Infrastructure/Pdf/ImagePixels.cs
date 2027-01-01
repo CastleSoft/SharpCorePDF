@@ -32,7 +32,7 @@ internal static class ImagePixels
     /// <param name="data">The decoded payload, or <see langword="null"/> when it was not buffered.</param>
     /// <param name="cap">The largest number of pixel bytes that may be produced.</param>
     /// <returns>The format and the pixels, or two <see langword="null"/> values.</returns>
-    public static (string? Format, ReadOnlyMemory<byte>? Pixels) Of(
+    public static (string? Format, ReadOnlyMemory<byte>? Pixels) Of( // NOSONAR S107: callers outside the Pdf folder pass the eight independent descriptors of one payload
         bool decoded,
         string? filter,
         PdfSampleSpace colorSpace,

@@ -41,16 +41,14 @@ internal static class Jbig2TextCodec
         var height = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
         var regionFlags = data[16];
 
-        if (width == 0 || height == 0 || width > MaxDimension || height > MaxDimension || (regionFlags & 8) != 0)
+        if (!IsValidRegionSize(width, height, regionFlags))
         {
             return Jbig2CodecStatus.Failed;
         }
 
         var flags = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(17));
-        var huffman = (flags & 0x0001) != 0;
-        var refinement = (flags & 0x0002) != 0;
 
-        if (huffman || refinement)
+        if ((flags & 0x0003) != 0)
         {
             return Jbig2CodecStatus.Variant;
         }
@@ -70,51 +68,37 @@ internal static class Jbig2TextCodec
             return Jbig2CodecStatus.Failed;
         }
 
-        var glyphs = new List<Jbig2Bitmap>();
+        var glyphStatus = CollectGlyphs(segment, registry, cache, active, out var glyphs);
 
-        foreach (var referred in segment.Referred)
+        if (glyphStatus != Jbig2CodecStatus.Decoded)
         {
-            if (!registry.TryGetValue(referred, out var candidate) || candidate.Type != 0)
-            {
-                continue;
-            }
-
-            var status = Jbig2SymbolCodec.TryDecodeSymbolDictionary(candidate, registry, cache, active, out var dictionary);
-
-            if (status != Jbig2CodecStatus.Decoded || dictionary is null)
-            {
-                return status == Jbig2CodecStatus.Failed ? Jbig2CodecStatus.Failed : Jbig2CodecStatus.Variant;
-            }
-
-            glyphs.AddRange(dictionary.Glyphs);
+            return glyphStatus;
         }
 
-        if (glyphs.Count == 0)
-        {
-            // A text region that draws nothing cannot be reconstructed: it is the form the slice names,
-            // not damage.
-            return Jbig2CodecStatus.Variant;
-        }
-
-        var codeLength = 0;
-
-        while ((1 << codeLength) < glyphs.Count)
-        {
-            codeLength++;
-        }
-
+        var codeLength = CalculateCodeLength(glyphs.Count);
         var region = new Jbig2Bitmap((int)width, (int)height);
         region.Clear(defaultPixel ? 1 : 0);
 
-        var decoder = new Jbig2ArithDecoder(data.AsSpan(23));
-        var iadt = new Jbig2ContextModel(512);
-        var iafs = new Jbig2ContextModel(512);
-        var iads = new Jbig2ContextModel(512);
-        var iait = new Jbig2ContextModel(512);
-        var iaid = new Jbig2ContextModel(1 << codeLength);
-        var decodeStatus = DecodeInstances(
-            decoder, iadt, iafs, iads, iait, iaid, codeLength, glyphs, region,
-            strips, referenceCorner, transposed, combine, stripOffset, (int)instanceCount);
+        var decoder = new TextRegionDecoder
+        {
+            Arithmetic = new Jbig2ArithDecoder(data.AsSpan(23)),
+            Iadt = new Jbig2ContextModel(512),
+            Iafs = new Jbig2ContextModel(512),
+            Iads = new Jbig2ContextModel(512),
+            Iait = new Jbig2ContextModel(512),
+            Iaid = new Jbig2ContextModel(1 << codeLength),
+            CodeLength = codeLength,
+            Glyphs = glyphs,
+            Region = region,
+            Strips = strips,
+            ReferenceCorner = referenceCorner,
+            Transposed = transposed,
+            Combine = combine,
+            StripOffset = stripOffset,
+            InstanceCount = (int)instanceCount,
+        };
+
+        var decodeStatus = decoder.Decode();
 
         if (decodeStatus == Jbig2CodecStatus.Decoded)
         {
@@ -124,154 +108,302 @@ internal static class Jbig2TextCodec
         return decodeStatus;
     }
 
-    private static Jbig2CodecStatus DecodeInstances(
-        Jbig2ArithDecoder decoder,
-        Jbig2ContextModel iadt,
-        Jbig2ContextModel iafs,
-        Jbig2ContextModel iads,
-        Jbig2ContextModel iait,
-        Jbig2ContextModel iaid,
-        int codeLength,
-        List<Jbig2Bitmap> glyphs,
-        Jbig2Bitmap region,
-        int strips,
-        int referenceCorner,
-        bool transposed,
-        int combine,
-        int stripOffset,
-        int instanceCount)
+    private static bool IsValidRegionSize(uint width, uint height, int regionFlags) =>
+        width != 0 && height != 0
+        && width <= MaxDimension && height <= MaxDimension
+        && (regionFlags & 8) == 0;
+
+    private static int CalculateCodeLength(int glyphCount)
     {
-        if (Jbig2ArithInt.Decode(decoder, iadt, out var initialStrip) != 0)
+        var codeLength = 0;
+
+        while ((1 << codeLength) < glyphCount)
         {
-            return Jbig2CodecStatus.Failed;
+            codeLength++;
         }
 
-        var stripT = initialStrip * -strips;
-        var firstS = 0;
-        var cursorS = 0;
-        var instances = 0;
-        var steps = 0;
-        var stepLimit = (instanceCount * 8) + 64;
+        return codeLength;
+    }
 
-        while (instances < instanceCount)
+    private static Jbig2CodecStatus CollectGlyphs(
+        Jbig2RawSegment segment,
+        IReadOnlyDictionary<uint, Jbig2RawSegment> registry,
+        Dictionary<uint, Jbig2SymbolDictionary> cache,
+        HashSet<uint> active,
+        out List<Jbig2Bitmap> glyphs)
+    {
+        glyphs = [];
+
+        foreach (var referred in segment.Referred)
         {
-            if (Jbig2ArithInt.Decode(decoder, iadt, out var deltaT) != 0)
+            if (!registry.TryGetValue(referred, out var candidate) || candidate.Type != 0)
+            {
+                continue;
+            }
+
+            var status = Jbig2SymbolCodec.TryDecodeSymbolDictionary(
+                candidate,
+                registry,
+                cache,
+                active,
+                out var dictionary);
+
+            if (status != Jbig2CodecStatus.Decoded || dictionary is null)
+            {
+                return status == Jbig2CodecStatus.Failed ? Jbig2CodecStatus.Failed : Jbig2CodecStatus.Variant;
+            }
+
+            glyphs.AddRange(dictionary.Glyphs);
+        }
+
+        // A text region that draws nothing cannot be reconstructed: it is the form the slice names,
+        // not damage.
+        return glyphs.Count == 0 ? Jbig2CodecStatus.Variant : Jbig2CodecStatus.Decoded;
+    }
+
+    private sealed class TextRegionDecoder
+    {
+        private int stripT;
+        private int firstS;
+        private int cursorS;
+        private int instances;
+        private int steps;
+        private int stepLimit;
+
+        public required Jbig2ArithDecoder Arithmetic { get; init; }
+
+        public required Jbig2ContextModel Iadt { get; init; }
+
+        public required Jbig2ContextModel Iafs { get; init; }
+
+        public required Jbig2ContextModel Iads { get; init; }
+
+        public required Jbig2ContextModel Iait { get; init; }
+
+        public required Jbig2ContextModel Iaid { get; init; }
+
+        public required int CodeLength { get; init; }
+
+        public required List<Jbig2Bitmap> Glyphs { get; init; }
+
+        public required Jbig2Bitmap Region { get; init; }
+
+        public required int Strips { get; init; }
+
+        public required int ReferenceCorner { get; init; }
+
+        public required bool Transposed { get; init; }
+
+        public required int Combine { get; init; }
+
+        public required int StripOffset { get; init; }
+
+        public required int InstanceCount { get; init; }
+
+        public Jbig2CodecStatus Decode()
+        {
+            stepLimit = (InstanceCount * 8) + 64;
+
+            if (Jbig2ArithInt.Decode(Arithmetic, Iadt, out var initialStrip) != 0)
             {
                 return Jbig2CodecStatus.Failed;
             }
 
-            stripT += deltaT * strips;
+            stripT = initialStrip * -Strips;
+
+            while (instances < InstanceCount)
+            {
+                if (Jbig2ArithInt.Decode(Arithmetic, Iadt, out var deltaT) != 0)
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+
+                stripT += deltaT * Strips;
+
+                if (!DecodeStrip())
+                {
+                    return Jbig2CodecStatus.Failed;
+                }
+            }
+
+            return Jbig2CodecStatus.Decoded;
+        }
+
+        private bool DecodeStrip()
+        {
             var firstSymbol = true;
 
             for (;;)
             {
                 if (++steps > stepLimit)
                 {
-                    return Jbig2CodecStatus.Failed;
+                    return false;
                 }
 
                 if (firstSymbol)
                 {
-                    if (Jbig2ArithInt.Decode(decoder, iafs, out var firstDelta) != 0)
+                    if (!DecodeFirstCursor())
                     {
-                        return Jbig2CodecStatus.Failed;
+                        return false;
                     }
 
-                    firstS += firstDelta;
-                    cursorS = firstS;
                     firstSymbol = false;
                 }
                 else
                 {
-                    if (instances > instanceCount)
+                    var next = ReadNextCursor();
+
+                    if (next > 0)
                     {
                         break;
                     }
 
-                    var cursorCode = Jbig2ArithInt.Decode(decoder, iads, out var deltaS);
-
-                    if (cursorCode > 0)
+                    if (next < 0)
                     {
-                        break;
-                    }
-
-                    if (cursorCode < 0)
-                    {
-                        return Jbig2CodecStatus.Failed;
-                    }
-
-                    cursorS += deltaS + stripOffset;
-                }
-
-                var cursorT = 0;
-
-                if (strips != 1)
-                {
-                    var tCode = Jbig2ArithInt.Decode(decoder, iait, out cursorT);
-
-                    if (tCode != 0)
-                    {
-                        return Jbig2CodecStatus.Failed;
+                        return false;
                     }
                 }
 
-                var t = stripT + cursorT;
-                var id = Jbig2ArithIaid.Decode(decoder, iaid, codeLength);
-                var glyph = id >= 0 && id < glyphs.Count ? glyphs[id] : null;
-
-                if ((!transposed && referenceCorner > 1 && glyph is not null)
-                    || (transposed && (referenceCorner & 1) == 0 && glyph is not null))
+                if (!DecodeSymbol())
                 {
-                    cursorS += (transposed ? glyph.Height : glyph.Width) - 1;
+                    return false;
                 }
+            }
 
-                var s = cursorS;
-                var (x, y) = Place(glyph, s, t, referenceCorner, transposed);
+            return true;
+        }
 
-                if (glyph is not null)
+        private bool DecodeFirstCursor()
+        {
+            if (Jbig2ArithInt.Decode(Arithmetic, Iafs, out var firstDelta) != 0)
+            {
+                return false;
+            }
+
+            firstS += firstDelta;
+            cursorS = firstS;
+            return true;
+        }
+
+        private int ReadNextCursor()
+        {
+            if (instances > InstanceCount)
+            {
+                return 1;
+            }
+
+            var cursorCode = Jbig2ArithInt.Decode(Arithmetic, Iads, out var deltaS);
+
+            if (cursorCode > 0)
+            {
+                return 1;
+            }
+
+            if (cursorCode < 0)
+            {
+                return -1;
+            }
+
+            cursorS += deltaS + StripOffset;
+            return 0;
+        }
+
+        private bool DecodeSymbol()
+        {
+            if (!TryReadT(out var t))
+            {
+                return false;
+            }
+
+            var id = Jbig2ArithIaid.Decode(Arithmetic, Iaid, CodeLength);
+            var glyph = id >= 0 && id < Glyphs.Count ? Glyphs[id] : null;
+
+            ApplyLeadingOffset(glyph);
+            var (x, y) = Place(glyph, cursorS, t, ReferenceCorner, Transposed);
+
+            if (glyph is not null)
+            {
+                Region.Compose(glyph, x, y, Combine);
+            }
+
+            ApplyTrailingOffset(glyph);
+            instances++;
+            return true;
+        }
+
+        private bool TryReadT(out int t)
+        {
+            var cursorT = 0;
+
+            if (Strips != 1)
+            {
+                var tCode = Jbig2ArithInt.Decode(Arithmetic, Iait, out cursorT);
+
+                if (tCode != 0)
                 {
-                    region.Compose(glyph, x, y, combine);
+                    t = 0;
+                    return false;
                 }
+            }
 
-                if ((!transposed && referenceCorner < 2 && glyph is not null)
-                    || (transposed && (referenceCorner & 1) != 0 && glyph is not null))
-                {
-                    cursorS += (transposed ? glyph.Height : glyph.Width) - 1;
-                }
+            t = stripT + cursorT;
+            return true;
+        }
 
-                instances++;
+        private void ApplyLeadingOffset(Jbig2Bitmap? glyph)
+        {
+            if (glyph is null)
+            {
+                return;
+            }
+
+            var leading = Transposed ? (ReferenceCorner & 1) == 0 : ReferenceCorner > 1;
+
+            if (leading)
+            {
+                cursorS += (Transposed ? glyph.Height : glyph.Width) - 1;
             }
         }
 
-        return Jbig2CodecStatus.Decoded;
-    }
-
-    private static (int X, int Y) Place(
-        Jbig2Bitmap? glyph,
-        int s,
-        int t,
-        int referenceCorner,
-        bool transposed)
-    {
-        if (!transposed)
+        private void ApplyTrailingOffset(Jbig2Bitmap? glyph)
         {
-            return referenceCorner switch
+            if (glyph is null)
             {
-                1 => (s, t),
-                3 => (glyph is null ? s + 1 : s - glyph.Width + 1, t),
-                0 => (s, glyph is null ? t + 1 : t - glyph.Height + 1),
-                _ => (glyph is null ? s + 1 : s - glyph.Width + 1,
-                    glyph is null ? t + 1 : t - glyph.Height + 1),
-            };
+                return;
+            }
+
+            var trailing = Transposed ? (ReferenceCorner & 1) != 0 : ReferenceCorner < 2;
+
+            if (trailing)
+            {
+                cursorS += (Transposed ? glyph.Height : glyph.Width) - 1;
+            }
         }
 
-        return referenceCorner switch
+        private static (int X, int Y) Place(
+            Jbig2Bitmap? glyph,
+            int s,
+            int t,
+            int referenceCorner,
+            bool transposed)
         {
-            1 => (t, s),
-            3 => (glyph is null ? t + 1 : t - glyph.Width + 1, s),
-            0 => (t, glyph is null ? s + 1 : s - glyph.Height + 1),
-            _ => (glyph is null ? t + 1 : t - glyph.Width + 1,
-                glyph is null ? s + 1 : s - glyph.Height + 1),
-        };
+            var horizontal = transposed ? t : s;
+            var vertical = transposed ? s : t;
+
+            if (referenceCorner is 2 or 3)
+            {
+                horizontal = Anchored(horizontal, glyph?.Width);
+            }
+
+            if (referenceCorner is 0 or 2)
+            {
+                vertical = Anchored(vertical, glyph?.Height);
+            }
+
+            return (horizontal, vertical);
+        }
+
+        private static int Anchored(int coordinate, int? extent) =>
+            extent is { } value ? coordinate - value + 1 : coordinate + 1;
     }
 }

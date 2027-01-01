@@ -45,46 +45,54 @@ internal static class JpxTier1
 
     /// <summary>Decodes one code-block's coding passes into its reconstructed coefficients.</summary>
     /// <param name="codeBlock">The code-block's bytes, without any packet header.</param>
-    /// <param name="width">The code-block's width in coefficients.</param>
-    /// <param name="height">The code-block's height in coefficients.</param>
-    /// <param name="orientation">The sub-band orientation: <c>0</c> LL, <c>1</c> HL, <c>2</c> LH, <c>3</c> HH.</param>
-    /// <param name="bitPlanes">The number of bit-planes the code-block states.</param>
-    /// <param name="passes">The number of coding passes the packets delivered.</param>
-    /// <param name="style">The code-block style the coding style marker states.</param>
+    /// <param name="parameters">The code-block's geometry, coding passes and style.</param>
     /// <param name="coefficients">The reconstructed values, row-major, in the doubled domain.</param>
     /// <returns><see langword="true"/> when the block was decoded within the boundary this type states.</returns>
     public static bool TryDecode(
         ReadOnlySpan<byte> codeBlock,
-        int width,
-        int height,
-        int orientation,
-        int bitPlanes,
-        int passes,
-        int style,
+        Parameters parameters,
         out int[] coefficients)
     {
         coefficients = [];
 
-        if (width <= 0 || height <= 0 || width > MaximumEdge || height > MaximumEdge)
+        if (parameters.Width <= 0 || parameters.Height <= 0
+            || parameters.Width > MaximumEdge || parameters.Height > MaximumEdge)
         {
             return false;
         }
 
-        if (orientation is < 0 or > 3 || bitPlanes is < 1 or > MaximumBitPlanes || passes < 0)
+        if (parameters.Orientation is < 0 or > 3
+            || parameters.BitPlanes is < 1 or > MaximumBitPlanes
+            || parameters.Passes < 0)
         {
             return false;
         }
 
-        if (style != 0)
+        if (parameters.Style != 0)
         {
             return false;
         }
 
-        var decoder = new Decoder(codeBlock, width, height, orientation);
-        decoder.Run(passes, bitPlanes);
+        var decoder = new Decoder(codeBlock, parameters.Width, parameters.Height, parameters.Orientation);
+        decoder.Run(parameters.Passes, parameters.BitPlanes);
         coefficients = decoder.Coefficients;
         return true;
     }
+
+    /// <summary>One code-block's geometry and coding parameters.</summary>
+    /// <param name="Width">The code-block's width in coefficients.</param>
+    /// <param name="Height">The code-block's height in coefficients.</param>
+    /// <param name="Orientation">The sub-band orientation: <c>0</c> LL, <c>1</c> HL, <c>2</c> LH, <c>3</c> HH.</param>
+    /// <param name="BitPlanes">The number of bit-planes the code-block states.</param>
+    /// <param name="Passes">The number of coding passes the packets delivered.</param>
+    /// <param name="Style">The code-block style the coding style marker states.</param>
+    internal readonly record struct Parameters(
+        int Width,
+        int Height,
+        int Orientation,
+        int BitPlanes,
+        int Passes,
+        int Style);
 
     /// <summary>One code-block's coefficient state and the three passes that read it out of the coder.</summary>
     private sealed class Decoder
@@ -217,24 +225,26 @@ internal static class JpxTier1
                     {
                         var y = stripe + row;
                         var index = (y * width) + x;
-                        var flag = flags[index];
 
-                        if ((flag & (Significant | Visited)) != Significant)
+                        if ((flags[index] & (Significant | Visited)) == Significant)
                         {
-                            continue;
+                            RefineCoefficient(x, y, index, half);
                         }
-
-                        var context = JpxContextLabels.MagnitudeContext(
-                            HasSignificantNeighbour(x, y),
-                            (flag & Refined) != 0);
-
-                        var bit = mq.Decode(context);
-                        var negative = values[index] < 0 ? 1 : 0;
-                        values[index] += (bit ^ negative) != 0 ? half : -half;
-                        flags[index] |= Refined;
                     }
                 }
             }
+        }
+
+        private void RefineCoefficient(int x, int y, int index, int half)
+        {
+            var context = JpxContextLabels.MagnitudeContext(
+                HasSignificantNeighbour(x, y),
+                (flags[index] & Refined) != 0);
+
+            var bit = mq.Decode(context);
+            var negative = values[index] < 0 ? 1 : 0;
+            values[index] += (bit ^ negative) != 0 ? half : -half;
+            flags[index] |= Refined;
         }
 
         /// <summary>The cleanup pass: every remaining coefficient codes its significance, four at a time where it can.</summary>
@@ -249,36 +259,41 @@ internal static class JpxTier1
 
                 for (var x = 0; x < width; x++)
                 {
-                    if (rows == 4 && IsGroupClean(stripe, x))
-                    {
-                        // One aggregation bit decides whether all four coefficients of the stripe are
-                        // insignificant; when one is not, a two-bit index names the first that is not.
-                        if (mq.Decode(AggregationContext) == 0)
-                        {
-                            continue;
-                        }
-
-                        var runLength = (mq.Decode(UniformContext) << 1) | mq.Decode(UniformContext);
-                        DecodeSign(x, stripe + runLength, onePlusHalf);
-
-                        for (var row = runLength + 1; row < 4; row++)
-                        {
-                            CleanupStep(x, stripe + row, onePlusHalf);
-                        }
-                    }
-                    else
-                    {
-                        for (var row = 0; row < rows; row++)
-                        {
-                            CleanupStep(x, stripe + row, onePlusHalf);
-                        }
-                    }
-
-                    for (var row = 0; row < rows; row++)
-                    {
-                        flags[((stripe + row) * width) + x] &= WithoutVisited;
-                    }
+                    CleanupColumn(stripe, rows, x, onePlusHalf);
                 }
+            }
+        }
+
+        private void CleanupColumn(int stripe, int rows, int x, int onePlusHalf)
+        {
+            if (rows == 4 && IsGroupClean(stripe, x))
+            {
+                // One aggregation bit decides whether all four coefficients of the stripe are
+                // insignificant; when one is not, a two-bit index names the first that is not.
+                if (mq.Decode(AggregationContext) == 0)
+                {
+                    return;
+                }
+
+                var runLength = (mq.Decode(UniformContext) << 1) | mq.Decode(UniformContext);
+                DecodeSign(x, stripe + runLength, onePlusHalf);
+
+                for (var row = runLength + 1; row < 4; row++)
+                {
+                    CleanupStep(x, stripe + row, onePlusHalf);
+                }
+            }
+            else
+            {
+                for (var row = 0; row < rows; row++)
+                {
+                    CleanupStep(x, stripe + row, onePlusHalf);
+                }
+            }
+
+            for (var row = 0; row < rows; row++)
+            {
+                flags[((stripe + row) * width) + x] &= WithoutVisited;
             }
         }
 

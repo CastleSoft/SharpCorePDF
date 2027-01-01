@@ -33,25 +33,13 @@ internal static class PdfCMapTokens
 
             if (current == (byte)'%')
             {
-                while (position < data.Length && data[position] is not ((byte)'\n' or (byte)'\r'))
-                {
-                    position++;
-                }
-
+                SkipComment(data, ref position);
                 continue;
             }
 
             if (current == (byte)'<')
             {
-                var start = position++;
-
-                while (position < data.Length && data[position] != (byte)'>')
-                {
-                    position++;
-                }
-
-                position++;
-                tokens.Add(Encoding.Latin1.GetString(data, start, Math.Min(position, data.Length) - start));
+                tokens.Add(ReadHexStringToken(data, ref position));
                 continue;
             }
 
@@ -64,27 +52,58 @@ internal static class PdfCMapTokens
 
             if (current is (byte)'(' or (byte)')')
             {
-                while (position < data.Length && data[position] is not ((byte)'(' or (byte)')'))
-                {
-                    position++;
-                }
-
-                position++;
+                SkipParenthesisToken(data, ref position);
                 continue;
             }
 
-            var word = position;
-
-            while (position < data.Length
-                && data[position] > 32
-                && data[position] is not ((byte)'<' or (byte)'>' or (byte)'[' or (byte)']' or (byte)'(' or (byte)')'))
-            {
-                position++;
-            }
-
-            tokens.Add(Encoding.Latin1.GetString(data, word, position - word));
+            tokens.Add(ReadWordToken(data, ref position));
         }
 
         return tokens;
+    }
+
+    private static void SkipComment(byte[] data, ref int position)
+    {
+        while (position < data.Length && data[position] is not ((byte)'\n' or (byte)'\r'))
+        {
+            position++;
+        }
+    }
+
+    private static string ReadHexStringToken(byte[] data, ref int position)
+    {
+        var start = position++;
+
+        while (position < data.Length && data[position] != (byte)'>')
+        {
+            position++;
+        }
+
+        position++;
+        return Encoding.Latin1.GetString(data, start, Math.Min(position, data.Length) - start);
+    }
+
+    private static void SkipParenthesisToken(byte[] data, ref int position)
+    {
+        while (position < data.Length && data[position] is not ((byte)'(' or (byte)')'))
+        {
+            position++;
+        }
+
+        position++;
+    }
+
+    private static string ReadWordToken(byte[] data, ref int position)
+    {
+        var word = position;
+
+        while (position < data.Length
+            && data[position] > 32
+            && data[position] is not ((byte)'<' or (byte)'>' or (byte)'[' or (byte)']' or (byte)'(' or (byte)')'))
+        {
+            position++;
+        }
+
+        return Encoding.Latin1.GetString(data, word, position - word);
     }
 }

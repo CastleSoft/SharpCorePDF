@@ -92,77 +92,109 @@ internal sealed class Jbig2ArithDecoder
 
             if (b == 0xFF)
             {
-                if (nextWordBytes <= 1)
-                {
-                    nextWordBytes = GetWord(offset, out nextWord);
-
-                    if (nextWordBytes == 0)
-                    {
-                        nextWord = 0xFF900000;
-                        nextWordBytes = 2;
-                        c += 0xFF00;
-                        ct = 8;
-                        return;
-                    }
-
-                    offset += nextWordBytes;
-                    var b1 = (byte)(nextWord >> 24);
-
-                    if (b1 > 0x8F)
-                    {
-                        ct = 8;
-                        nextWord = 0xFF000000 | (nextWord >> 8);
-                        nextWordBytes = 2;
-                        offset -= 1;
-                    }
-                    else
-                    {
-                        c += 0xFE00 - ((uint)b1 << 9);
-                        ct = 7;
-                    }
-                }
-                else
-                {
-                    var b1 = (byte)(nextWord >> 16);
-
-                    if (b1 > 0x8F)
-                    {
-                        ct = 8;
-                    }
-                    else
-                    {
-                        nextWordBytes--;
-                        nextWord <<= 8;
-                        c += 0xFE00 - ((uint)b1 << 9);
-                        ct = 7;
-                    }
-                }
-
+                HandleMarkerByte();
                 return;
             }
 
-            nextWord <<= 8;
-            nextWordBytes--;
-
-            if (nextWordBytes == 0)
+            if (AdvanceNonMarkerByte())
             {
-                nextWordBytes = GetWord(offset, out nextWord);
-
-                if (nextWordBytes == 0)
-                {
-                    nextWord = 0xFF900000;
-                    nextWordBytes = 2;
-                    c += 0xFF00;
-                    ct = 8;
-                    return;
-                }
-
-                offset += nextWordBytes;
+                return;
             }
 
             b = (byte)(nextWord >> 24);
             c += 0xFF00 - ((uint)b << 8);
             ct = 8;
+        }
+    }
+
+    private bool AdvanceNonMarkerByte()
+    {
+        nextWord <<= 8;
+        nextWordBytes--;
+
+        if (nextWordBytes != 0)
+        {
+            return false;
+        }
+
+        nextWordBytes = GetWord(offset, out nextWord);
+
+        if (nextWordBytes == 0)
+        {
+            HandleEndOfData();
+            return true;
+        }
+
+        offset += nextWordBytes;
+        return false;
+    }
+
+    private void HandleEndOfData()
+    {
+        unchecked
+        {
+            nextWord = 0xFF900000;
+            nextWordBytes = 2;
+            c += 0xFF00;
+            ct = 8;
+        }
+    }
+
+    private void HandleMarkerByte()
+    {
+        if (nextWordBytes <= 1)
+        {
+            RefillMarkerByte();
+            return;
+        }
+
+        var b1 = (byte)(nextWord >> 16);
+
+        if (b1 > 0x8F)
+        {
+            ct = 8;
+            return;
+        }
+
+        unchecked
+        {
+            nextWordBytes--;
+            nextWord <<= 8;
+            c += 0xFE00 - ((uint)b1 << 9);
+            ct = 7;
+        }
+    }
+
+    private void RefillMarkerByte()
+    {
+        nextWordBytes = GetWord(offset, out nextWord);
+
+        if (nextWordBytes == 0)
+        {
+            HandleEndOfData();
+            return;
+        }
+
+        offset += nextWordBytes;
+        var b1 = (byte)(nextWord >> 24);
+
+        if (b1 > 0x8F)
+        {
+            unchecked
+            {
+                ct = 8;
+                nextWord = 0xFF000000 | (nextWord >> 8);
+                nextWordBytes = 2;
+                offset -= 1;
+            }
+
+            return;
+        }
+
+        unchecked
+        {
+            c += 0xFE00 - ((uint)b1 << 9);
+            ct = 7;
         }
     }
 
@@ -210,31 +242,48 @@ internal sealed class Jbig2ArithDecoder
 
             a -= qe;
 
-            if ((c >> 16) < a)
-            {
-                if ((a & 0x8000) == 0)
-                {
-                    if (a < qe)
-                    {
-                        states[context] = NextLps[index];
+            return (c >> 16) < a
+                ? DecodeBelowInterval(states, mostProbable, context, index, symbol, qe)
+                : DecodeAtOrAboveInterval(states, mostProbable, context, index, symbol, qe);
+        }
+    }
 
-                        if (SwitchMps[index])
-                        {
-                            mostProbable[context] = !symbol;
-                        }
+    private int DecodeBelowInterval(
+        byte[] states,
+        bool[] mostProbable,
+        int context,
+        int index,
+        bool symbol,
+        ushort qe)
+    {
+        if ((a & 0x8000) != 0)
+        {
+            return symbol ? 1 : 0;
+        }
 
-                        Renorm();
-                        return symbol ? 0 : 1;
-                    }
+        if (a < qe)
+        {
+            states[context] = NextLps[index];
+            SwitchMostProbable(mostProbable, context, index, symbol);
+            Renorm();
+            return symbol ? 0 : 1;
+        }
 
-                    states[context] = NextMps[index];
-                    Renorm();
-                    return symbol ? 1 : 0;
-                }
+        states[context] = NextMps[index];
+        Renorm();
+        return symbol ? 1 : 0;
+    }
 
-                return symbol ? 1 : 0;
-            }
-
+    private int DecodeAtOrAboveInterval(
+        byte[] states,
+        bool[] mostProbable,
+        int context,
+        int index,
+        bool symbol,
+        ushort qe)
+    {
+        unchecked
+        {
             c -= a << 16;
 
             if (a < qe)
@@ -247,14 +296,17 @@ internal sealed class Jbig2ArithDecoder
 
             a = qe;
             states[context] = NextLps[index];
-
-            if (SwitchMps[index])
-            {
-                mostProbable[context] = !symbol;
-            }
-
+            SwitchMostProbable(mostProbable, context, index, symbol);
             Renorm();
             return symbol ? 0 : 1;
+        }
+    }
+
+    private static void SwitchMostProbable(bool[] mostProbable, int context, int index, bool symbol)
+    {
+        if (SwitchMps[index])
+        {
+            mostProbable[context] = !symbol;
         }
     }
 }

@@ -118,3 +118,9 @@ dotnet_diagnostic.S107.severity = none
 # and PublicAPI.Shipped snapshot.
 [**/ValueObjects/PdfStroke.cs]
 dotnet_diagnostic.S107.severity = none
+
+# S107: ImagePixels.Of takes eight independent descriptors of one decoded image payload. Its callers
+# live outside the Pdf folder (PdfPageContentReader.Images and the LZW filter tests), so bundling them
+# into a parameter object would change the internal call surface beyond this refactor's scope.
+[**/Pdf/ImagePixels.cs]
+dotnet_diagnostic.S107.severity = none
