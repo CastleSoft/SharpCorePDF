@@ -472,6 +472,33 @@ internal static class JpxSamples
         PlaneBounds[] bounds,
         JpxPlane[] planes)
     {
+        if (!TryBuildTileComponents(layout, tileIndex, tilesAcross, planes.Length, out var tiles))
+        {
+            return false;
+        }
+
+        var position = 0;
+
+        if (!DecodePackets(data, layout, tiles, ref position) || position != data.Length)
+        {
+            return false;
+        }
+
+        if (!LiftTiles(tiles) || !ApplyInverseIct(layout, tiles) || !WriteTiles(tiles, bounds, planes))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryBuildTileComponents(
+        JpxLayout layout,
+        int tileIndex,
+        int tilesAcross,
+        int componentCount,
+        out TileComponent?[] tiles)
+    {
         var tileX = tileIndex % tilesAcross;
         var tileY = tileIndex / tilesAcross;
 
@@ -482,9 +509,9 @@ internal static class JpxSamples
         var tileTop = Math.Max(layout.TileOriginY + ((long)tileY * layout.TileHeight), layout.OriginY);
         var tileBottom = Math.Min(layout.TileOriginY + ((long)(tileY + 1) * layout.TileHeight), imageBottom);
 
-        var tiles = new TileComponent?[planes.Length];
+        tiles = new TileComponent?[componentCount];
 
-        for (var index = 0; index < planes.Length; index++)
+        for (var index = 0; index < componentCount; index++)
         {
             var component = layout.Components[index];
             var x0 = CeilDiv(tileLeft, component.HorizontalSubsampling);
@@ -507,8 +534,15 @@ internal static class JpxSamples
             tiles[index] = BuildTileComponent(layout, component, x0, y0, x1, y1);
         }
 
-        var position = 0;
+        return true;
+    }
 
+    private static bool DecodePackets(
+        ReadOnlySpan<byte> data,
+        JpxLayout layout,
+        TileComponent?[] tiles,
+        ref int position)
+    {
         for (var layer = 0; layer < layout.Layers; layer++)
         {
             // LRCP: layer, resolution, component, position. With one precinct per band the position is fixed,
@@ -526,11 +560,11 @@ internal static class JpxSamples
             }
         }
 
-        if (position != data.Length)
-        {
-            return false;
-        }
+        return true;
+    }
 
+    private static bool LiftTiles(TileComponent?[] tiles)
+    {
         for (var index = 0; index < tiles.Length; index++)
         {
             if (tiles[index] is { } tile && !LiftTile(tile))
@@ -539,14 +573,25 @@ internal static class JpxSamples
             }
         }
 
-        if (layout.ComponentTransform && !layout.Reversible)
+        return true;
+    }
+
+    private static bool ApplyInverseIct(JpxLayout layout, TileComponent?[] tiles)
+    {
+        if (!layout.ComponentTransform || layout.Reversible)
         {
-            _ = JpxColourTransform.InverseIct(
-                tiles[0]!.FloatSamples,
-                tiles[1]!.FloatSamples,
-                tiles[2]!.FloatSamples);
+            return true;
         }
 
+        _ = JpxColourTransform.InverseIct(
+            tiles[0]!.FloatSamples,
+            tiles[1]!.FloatSamples,
+            tiles[2]!.FloatSamples);
+        return true;
+    }
+
+    private static bool WriteTiles(TileComponent?[] tiles, PlaneBounds[] bounds, JpxPlane[] planes)
+    {
         for (var index = 0; index < tiles.Length; index++)
         {
             if (tiles[index] is { } tile && !WriteTile(tile, bounds[index], planes[index]))
