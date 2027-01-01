@@ -51,6 +51,19 @@ Streaming memory is treated as a feature contract, not a benchmark note:
 - **Budgets are allocation-first.** Wall time is recorded as evidence but is not a brittle gate on
   shared runners; deterministic bytes, independent validation and quotas remain part of the evidence
   so allocation gains cannot come from doing less work.
+- **A scheduled gate enforces the ceilings.** `tools/SharpCorePDF.Measure -- --memory-budgets --json <path>`
+  runs release-mode scenarios for text streaming (None/Flate), two-pass text report streaming (1,000/2,000
+  pages), compact navigation (None/Flate), styled visual tables (100/1,000/2,000 pages), mixed rich flow
+  (1,000/2,000 pages), template/composition reporting and the in-memory baselines (statement None/Flate,
+  report layout and `SaveAsync`). Each scenario captures and validates one render, then measures a
+  counting+hash render and requires identical bytes/hash, readable output with the expected page/text and
+  image/outline/link counts, minimum output size, a full allocation ceiling and a live-after-GC ceiling.
+  `docs/tools/check-memory-budgets.py` applies the reviewed ceilings (allocation first; wall time is
+  recorded but not gated). `.github/workflows/perf.yml` runs this weekly and on dispatch as the
+  `streaming-memory-budgets` job and uploads `perf-streaming-memory`; it is kept off pull requests and adds
+  no package or runtime dependency. Raising or tightening a ceiling requires a reviewed change to the
+  script's `BUDGETS` table, this ADR, `docs/measurements.md` section 22, `docs/competitive-scoreboard.md`
+  and the matching unit-test budgets together.
 
 ## Consequences
 
@@ -70,4 +83,7 @@ drops from 94,167 KB to 34,686 KB (uncompressed) and 60,462 KB to 14,931 KB (Fla
 statement, and from 71,584 KB to 40,092 KB for the 42-line report layout, with byte-identical fixed-identity
 output, unchanged live-after-GC figures and no wall-time regression on this machine; it still retains all
 pages by design, so streaming remains the bounded-memory choice. Raising any ceiling is a reviewed change
-that must update `docs/measurements.md`, this record and the regression tests together.
+that must update `docs/measurements.md` section 22, this record, the gate script and the regression tests
+together. The scheduled gate was verified to pass on the recorded main readings and to fail when its
+ceilings are tightened (`--budget-factor 0.5` reported 14 failed gates), proving the comparison path is
+live rather than advisory.

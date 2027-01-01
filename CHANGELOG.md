@@ -48,6 +48,20 @@ What changed, from the point of view of someone who has to decide whether to ins
   bounded; streaming remains recommended for large reports. See `docs/measurements.md` section 14 update
   and ADR-0013.
 
+- **Streaming memory budget scenarios and scheduled CI regression gate (epic #71, issue #81).**
+  `tools/SharpCorePDF.Measure -- --memory-budgets --json <path>` now runs 16 release-mode scenarios covering
+  text streaming (None/Flate), two-pass text report streaming (1,000/2,000 pages), compact navigation
+  (None/Flate), styled visual tables (100/1,000/2,000 pages), mixed rich flow (1,000/2,000 pages),
+  template/composition reporting and the in-memory baselines (statement None/Flate, report layout and
+  `SaveAsync`). Each scenario records environment/package/GC metadata, allocation, wall time, output size,
+  SHA-256, live heap, determinism (capture vs measured hash) and in-process validation status.
+  `docs/tools/check-memory-budgets.py` enforces the agreed ceilings plus live/output/determinism/validation
+  checks, with `--budget-factor` for controlled failure proof (0.5 reports 14 failed gates). The scheduled
+  `perf.yml` workflow runs the gate weekly and on dispatch as `streaming-memory-budgets`, uploads
+  `perf-streaming-memory`, stays off pull requests and adds no package/runtime dependency. ADR-0013,
+  `docs/measurements.md` section 22, the scoreboard and `docs/workflows.md` document ceilings, caveats and
+  the reviewed update process; no public API changes.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

@@ -199,7 +199,9 @@ internal static class ReportVisualScenarios
         return PdfReportTable.FromRows(columns, rows);
     }
 
-    private static PdfReportLayout StyledTable(int pages, PdfTypeface face, PdfTextStyle style, PdfImage image)
+    internal static PdfImage Logo() => PdfImage.Open(Convert.FromBase64String(LogoPngBase64));
+
+    internal static PdfReportLayout StyledTable(int pages, PdfTypeface face, PdfTextStyle style, PdfImage image)
     {
         var table = StyledTableModel(pages, face, style, image);
         var options = new PdfReportTableOptions(new PdfTextStyle(face, 8, PdfColor.White, 10), style, cellPadding: 1)

@@ -1511,3 +1511,85 @@ own verifier, qpdf (`1067` decoded streams, 0 failed), pypdf strict (148 pages) 
 278 TOC entries); fontTools/OTS reports Chrome's Segoe UI Light subset width table mismatch in the manual,
 a pre-existing browser-print caveat unrelated to the library's embedded report fonts.
 
+## 22. Streaming memory budget scenarios and scheduled regression gate (issue #81)
+
+Issue #81 turns the epic #71 budgets into one reproducible release-mode measurement and a scheduled
+allocation-first gate. `tools/SharpCorePDF.Measure -- --memory-budgets --json <path>` runs 16 scenarios
+and records, for each scenario, the framework/runtime, OS/architecture, processor count, GC mode and
+latency mode, Release configuration, package informational version, UTC timestamp, handler allocation,
+wall time (evidence only), output bytes, SHA-256, live heap after GC, deterministic-output status and
+in-process validation status. Each scenario first renders to a `MemoryStream` (warming the path and
+capturing the bytes), validates that capture, then measures a second render on `CountingHashStream`
+(a 64 KiB-buffered counting+SHA-256 destination that retains no document bytes) and asserts the captured
+and measured hashes and byte counts match. Validation checks `PdfInspectorService` readability, page
+count, zero warnings, expected text tokens on first and last pages, and for visual/navigation scenarios
+the image or link-annotation counts and outline count. The scenario JSON is written only by the harness;
+`docs/tools/check-memory-budgets.py` applies the reviewed ceilings.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --memory-budgets --json artifacts/perf/streaming-memory.json
+python3 docs/tools/check-memory-budgets.py artifacts/perf/streaming-memory.json
+```
+
+The scheduled workflow `.github/workflows/perf.yml` has a separate `streaming-memory-budgets` job that runs
+those two commands on `ubuntu-latest` (weekly Mondays and `workflow_dispatch`) and uploads
+`perf-streaming-memory` with `if: always()`. It adds no runtime or package dependency (only the existing
+.NET SDK action and the runner's Python 3 standard library) and does not run on pull requests, so PR
+checks stay fast and allocate-wall noise cannot make them flaky. Wall time is recorded for diagnosis and
+is not gated; allocations are deterministic on a given runtime and the approved ceilings leave headroom.
+
+### Ceilings and latest measurement (2027-01-01, .NET 11.0.1, Arm64, 18 logical cores, workstation GC)
+
+| Scenario id | Allocation ceiling | Latest allocated | Live-after-GC ceiling | Latest live | Output | Validation |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `text-streaming-none` | 2 MiB (2,097,152 B) | 241,736 B | 16 MiB | 0.48 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+| `text-streaming-flate` | 2 MiB | 456,664 B | 16 MiB | 0.59 MB | 715,315 B | 1,000 pages, 4 text checks |
+| `report-streaming-text-flate-1000` | 1,536 KiB (1,572,864 B) | 1,223,520 B | 24 MiB | 4.84 MB | 741,626 B | 1,000 pages, 5 text checks |
+| `report-streaming-text-flate-2000` | 2,560 KiB (2,621,440 B) | 2,328,016 B | 32 MiB | 9.18 MB | 1,482,644 B | 2,000 pages, 5 text checks |
+| `navigation-none` | 1,536,000 B total, 512 KiB delta | 499,576 B (delta 276,152 B) | 48 MiB | 22.26 MB | 11,272,407 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
+| `navigation-flate` | 1,536,000 B total, 512 KiB delta | 748,592 B (delta 292,440 B) | 48 MiB | 2.13 MB | 958,714 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
+| `composition-report-1000` | 2 MiB | 1,236,248 B | 24 MiB | 3.82 MB | 753,981 B | 1,001 pages, 5 text checks |
+| `visual-table-100` | 100 KiB/page (10,240,000 B) | 8,452,320 B | 32 MiB | 6.18 MB | 295,360 B | 100 pages, 5 text checks, 1 image |
+| `visual-table-1000` | 100 KiB/page (102,400,000 B) | 69,588,848 B | 64 MiB | 23.09 MB | 2,907,041 B | 1,000 pages, 5 text checks, 1 image |
+| `visual-table-2000` | 100 KiB/page (204,800,000 B) | 138,954,424 B | 96 MiB | 45.34 MB | 5,813,342 B | 2,000 pages, 5 text checks, 1 image |
+| `rich-flow-1000` | 10 MiB (10,485,760 B) | 9,210,976 B | 32 MiB | 5.75 MB | 1,417,702 B | 1,000 pages, 6 text checks, 1,000 outlines |
+| `rich-flow-2000` | 20 MiB (20,971,520 B) | 18,308,080 B | 48 MiB | 10.39 MB | 2,839,166 B | 2,000 pages, 6 text checks, 2,000 outlines |
+| `in-memory-statement-none-1000` | 40 MiB | 35,541,800 B (147.0x streaming) | 64 MiB | 31.43 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+| `in-memory-statement-flate-1000` | 24 MiB | 15,314,128 B (33.5x streaming) | 64 MiB | 11.76 MB | 715,315 B | 1,000 pages, 4 text checks |
+| `in-memory-report-layout-1000` | 48 MiB | 41,078,136 B (33.6x streaming) | 64 MiB | 25.37 MB | 5,665,299 B | 1,000 pages, 5 text checks |
+| `in-memory-saveasync-1000` | 16 MiB | 14,274,944 B (59.1x streaming) | 64 MiB | 14.61 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+
+All 16 scenarios reported `deterministic: true` and `validated: true`, and every gate held
+(`python docs/tools/check-memory-budgets.py <json>` exited 0). The text/navigation/rich-flow/visual/
+in-memory ceilings are the agreed ones from issues #77–#80 and ADR-0013; the report-streaming and
+composition-text ceilings encode the existing 2 MiB target (the 1,000-page Flate report row is ratcheted
+to 1.5 MiB and its 2,000-page control to 2.5 MiB from the measured current-main values 1,195 KB / 2,273 KB;
+the earlier §16 2026-12-31 rows were measured on an older tree, and output bytes remain unchanged). The
+in-memory rows explicitly compare retained-page working sets against the streaming rows: in-memory mode
+uses 33–147x the allocations of the bounded streaming paths and is not a low-memory choice.
+
+The gate script also validates the document schema, every scenario's environment/package/GC fields,
+duplicate or missing ids, SHA-256 format, positive finite wall time, page count, navigation-baseline delta
+arithmetic and minimum output sizes so a scenario cannot pass by producing less work. To prove the gate
+fails on a regression, run it with a tightened ceiling factor against the same reading:
+
+```powershell
+python docs/tools/check-memory-budgets.py artifacts/perf/streaming-memory.json --budget-factor 0.5
+# exits 1 with 14 FAIL lines (allocation ceilings exceeded), e.g.
+# FAIL rich-flow-1000: allocated 9210976 B > ceiling 5242880 B
+```
+
+### Environment caveats and updating a ceiling
+
+Allocations are process-wide `GC.GetTotalAllocatedBytes(precise: true)` around the second render, after a
+full collection; the capture render is outside the measured window. Live-after-GC is
+`GC.GetTotalMemory(forceFullCollection: true)` and includes caller-prepared models/fonts/images and the
+last captured array during validation; it is a generous ceiling intended to catch leaked retention, not a
+tight memory measurement. Absolute wall times and exact byte counts on shared CI runners are not compared
+across machines; output minimums and validation ensure the workload shape, and deterministic hashes are
+compared between the capture and measured render in the same run. Raising or tightening a ceiling is a
+deliberate reviewed change: update `BUDGETS` in `docs/tools/check-memory-budgets.py`, ADR-0013, this table,
+`docs/competitive-scoreboard.md` and the matching unit-test budget in `PdfReport*Tests` /
+`PdfDocumentBuilderTests.Memory.cs` together, then rerun the commands above on a quiet machine. Do not edit
+an artifact or loosen a ceiling to hide an unexplained regression; record the profile and reason first.
+

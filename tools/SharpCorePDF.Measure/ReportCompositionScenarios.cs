@@ -91,7 +91,7 @@ internal static class ReportCompositionScenarios
         return destination.Written;
     }
 
-    private static PdfReportLayout Statement(int pages, PdfTypeface face, PdfTextStyle style)
+    internal static PdfReportLayout Statement(int pages, PdfTypeface face, PdfTextStyle style)
     {
         var bandStyle = new PdfTextStyle(face, 8, leading: 12);
         var options = new PdfReportLayoutOptions

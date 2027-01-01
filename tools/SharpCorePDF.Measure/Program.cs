@@ -120,6 +120,16 @@ if (args.Contains("--report-visual"))
     return;
 }
 
+// The release-mode memory-budget scenarios record allocation, wall, output, live heap, determinism and
+// validation for the epic #71 workloads. docs/tools/check-memory-budgets.py checks the ceilings:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --memory-budgets --json artifacts/perf/streaming-memory.json
+if (args.Contains("--memory-budgets"))
+{
+    await MemoryBudgetScenarios.RunAsync(jsonTarget);
+    return;
+}
+
 // The creator and editor rows are the Release 1.1 acceptance shapes. They are recorded before the
 // implementation so that the first passing phase already has a baseline to be judged against:
 //

@@ -231,7 +231,11 @@ of a 1,000-page statement the handler allocated 285 KB uncompressed and 512 KB w
 against 34,686 KB and 14,931 KB for the in-memory builder after issue #80 (baseline 94,167 KB and
 60,462 KB on this branch; `SaveAsync` avoids the final output array). In-memory mode is not bounded: it
 retains every page canvas and its operations until the document is written, so use the streaming writer
-for large reports; see `docs/measurements.md` section 14 update and ADR-0013.
+for large reports; see `docs/measurements.md` section 14 update and ADR-0013. The allocation ceilings for
+text streaming, two-pass report streaming, navigation, visual tables, rich flow, composition and the
+in-memory baseline are enforced by the scheduled `perf.yml` gate via
+`tools/SharpCorePDF.Measure -- --memory-budgets --json ...` and `docs/tools/check-memory-budgets.py`
+(`docs/measurements.md` section 22).
 
 `LeaveOpen` defaults to `false`, so disposing the writer disposes the destination unless the caller sets
 it to `true`. The streaming writer writes fixed-position drawn pages, link annotations, bookmarks,

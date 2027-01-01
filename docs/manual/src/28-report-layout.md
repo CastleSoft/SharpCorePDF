@@ -576,7 +576,10 @@ What remains is the caller's prebuilt row model and writer bookkeeping (live aft
 two normalized grid builds per two-pass render (about 27 KiB/page), and bounded transient row metrics;
 the hard regression budget is 100 KiB per page (102,400 bytes/page) at 100, 1,000 and 2,000 pages, and the
 100-page test also asserts builder/streaming byte parity. The counting pass allocates no page operations
-and never invokes custom cell painters.
+and never invokes custom cell painters. All of these workload budgets, together with text/report streaming,
+navigation, composition and in-memory ceilings, are checked by the scheduled `perf.yml` job running
+`tools/SharpCorePDF.Measure -- --memory-budgets --json ...` and `docs/tools/check-memory-budgets.py`; see
+`docs/measurements.md` section 22 and ADR-0013 for the ceilings and the reviewed update process.
 
 The page-template and composition profile is byte-identical between the builder and streaming backends,
 uncompressed and Flate compressed, and repeats deterministically. The 1,000-page templated statement with

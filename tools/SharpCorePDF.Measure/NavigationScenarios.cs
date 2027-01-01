@@ -17,7 +17,7 @@ namespace SharpCorePDF.Measure;
 internal static class NavigationScenarios
 {
     private const int Rounds = 5;
-    private const string NavigationPacket = """
+    internal const string NavigationPacket = """
         <?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
         <x:xmpmeta xmlns:x="adobe:ns:meta/">
          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">

@@ -540,21 +540,29 @@ competitor ratio:
 
 | Workload | Budget gate | Latest measured | Reference |
 | --- | ---: | ---: | --- |
-| 1,000-page statement + 1,000 links + 11 bookmarks + XMP | 1,536,000 B total, 512 KiB navigation delta | 541–769 KiB total (navigation delta 266,736–276,480 B) | `docs/measurements.md` §17 update |
-| 1,000-page mixed rich-flow report (two-pass, Flate) | 10 MiB (10,485,760 B) | 9,571 KB (~9.35 MiB) | `docs/measurements.md` §18 update |
-| 2,000-page mixed rich-flow scaling control | 20 MiB (20,971,520 B) | 19,004 KB (~18.56 MiB) | `docs/measurements.md` §18 update |
-| 100-page styled visual table (two-pass, Flate) | 100 KiB/page (10,240,000 B) | 7,071 KB `--report-tables`; 8,253 KB `--report-visual` | `docs/measurements.md` §19 update |
-| 1,000-page styled visual table (two-pass, Flate) | 100 KiB/page (102,400,000 B) | 67,957 KB (~66.4 KiB/page) | `docs/measurements.md` §19 update, §21 |
-| 2,000-page styled visual table scaling control | 100 KiB/page (204,800,000 B) | 135,698 KB (~66.3 KiB/page) | `docs/measurements.md` §19 update, §21 |
-| 1,000-page in-memory statement, uncompressed (not bounded; streaming recommended) | 40 MiB (41,943,040 B) | 34,686 KB | `docs/measurements.md` §14 update |
-| 1,000-page in-memory statement, Flate (not bounded; streaming recommended) | 24 MiB (25,165,824 B) | 14,931 KB | `docs/measurements.md` §14 update |
-| 1,000-page in-memory report layout (42 lines/page, not bounded) | 48 MiB (50,331,648 B) | 40,092 KB | `docs/measurements.md` §14 update |
-| `SaveAsync` prebuilt 1,000-page in-memory statement | 16 MiB (16,777,216 B) | 13,939 KB | `docs/measurements.md` §14 update |
+| 1,000-page text streaming, uncompressed / Flate | 2 MiB (2,097,152 B) each | 236 / 446 KB | `docs/measurements.md` §14, §22 |
+| 1,000-page two-pass text report streaming, Flate | 1,536 KiB (1,572,864 B) | 1,195 KB | `docs/measurements.md` §22 |
+| 2,000-page two-pass text report streaming, Flate | 2,560 KiB (2,621,440 B) | 2,273 KB | `docs/measurements.md` §22 |
+| 1,000-page statement + 1,000 links + 11 bookmarks + XMP (None/Flate) | 1,536,000 B total, 512 KiB navigation delta | 488 / 731 KB total (navigation delta 276,152 / 292,440 B) | `docs/measurements.md` §22 (issue #77 ceilings) |
+| 1,000-page mixed rich-flow report (two-pass, Flate) | 10 MiB (10,485,760 B) | 8,995 KB | `docs/measurements.md` §18 update, §22 |
+| 2,000-page mixed rich-flow scaling control | 20 MiB (20,971,520 B) | 17,879 KB | `docs/measurements.md` §18 update, §22 |
+| 100-page styled visual table (two-pass, Flate) | 100 KiB/page (10,240,000 B) | 8,254 KB gate (`7,071 KB` `--report-tables`) | `docs/measurements.md` §19 update, §22 |
+| 1,000-page styled visual table (two-pass, Flate) | 100 KiB/page (102,400,000 B) | 67,958 KB (~66.4 KiB/page) | `docs/measurements.md` §19 update, §21, §22 |
+| 2,000-page styled visual table scaling control | 100 KiB/page (204,800,000 B) | 135,698 KB (~66.3 KiB/page) | `docs/measurements.md` §19 update, §21, §22 |
+| 1,000-page templated composition report (Flate) | 2 MiB (2,097,152 B) | 1,207 KB | `docs/measurements.md` §20, §22 |
+| 1,000-page in-memory statement, uncompressed (not bounded; streaming recommended) | 40 MiB (41,943,040 B) | 34,709 KB (147x streaming) | `docs/measurements.md` §14 update, §22 |
+| 1,000-page in-memory statement, Flate (not bounded; streaming recommended) | 24 MiB (25,165,824 B) | 14,955 KB (33.5x streaming) | `docs/measurements.md` §14 update, §22 |
+| 1,000-page in-memory report layout (42 lines/page, not bounded) | 48 MiB (50,331,648 B) | 40,115 KB (33.6x streaming) | `docs/measurements.md` §14 update, §22 |
+| `SaveAsync` prebuilt 1,000-page in-memory statement | 16 MiB (16,777,216 B) | 13,940 KB (59.1x streaming) | `docs/measurements.md` §14 update, §22 |
 
-The values are reproduced with `--author`, `--report-navigation`, `--report-flow`, `--report-tables` and
-`--report-visual`; deterministic output hashes, validator results and profile notes stay in
-`docs/measurements.md`. Later epic #71 tasks extend this table for CI ratchet gates. In-memory rows are
-retained-page budgets, not bounded-memory claims: use streaming for large reports.
+The values are reproduced with `--author`, `--report-navigation`, `--report-flow`, `--report-tables`,
+`--report-visual` and the unified `--memory-budgets --json` gate; deterministic output hashes, validator
+results and profile notes stay in `docs/measurements.md`. All rows are enforced by the scheduled
+`perf.yml` job `streaming-memory-budgets` through `docs/tools/check-memory-budgets.py` (weekly and
+dispatch; off pull requests; allocation first with live/output/determinism/validation checks; artifact
+`perf-streaming-memory`). The ceilings, environment caveats and the reviewed update process are in ADR-0013
+and `docs/measurements.md` §22. In-memory rows are retained-page budgets, not bounded-memory claims: use
+streaming for large reports.
 
 ## Next measurements to add (from the 2026-11 baseline)
 

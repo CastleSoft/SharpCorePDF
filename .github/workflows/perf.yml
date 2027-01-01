@@ -1,18 +1,22 @@
-# The merge budgets of docs/measurements.md, checked on a schedule instead of read by hand.
+# The merge and streaming-memory budgets of docs/measurements.md, checked on a schedule instead of read by hand.
 #
-# The harness prints its own gate line and docs/measurements.md reads it into a table; neither fails a run.
-# Here the same measurements are taken weekly and docs/tools/check-perf-budget.py answers on the two gates
-# docs/measurements.md restated (per-source overhead at most 1 ms, allocations at most 2.5x the input bytes on
-# the large rows) plus the throughput budget, from the JSON the harness writes.
+# The merge job reproduces the existing merge gates: docs/tools/check-perf-budget.py answers on the two
+# restated gates (per-source overhead at most 1 ms, allocations at most 2.5x the input bytes on the large
+# rows) plus the throughput budget. The streaming-memory job runs the epic #71 release-mode scenarios and
+# docs/tools/check-memory-budgets.py enforces their allocation-first ceilings (plus live-after-GC, output
+# size, determinism and in-process validation). Nothing here runs on pull requests.
 #
 # Weekly, not per pull request, for the reason mutation.yml records: the numbers are wall-clock on a shared
-# runner, so a gate that runs on every push would be a coin toss that blocks work. A failure here is a number
+# runner, so a gate that runs on every push would be a coin toss that blocks work. The memory gate is
+# allocation-first; wall time is recorded in the artifact as evidence, not gated. A failure here is a number
 # to look at rather than a verdict - the spread this harness shows is recorded in docs/measurements.md.
 #
 # Actions are pinned to commit hashes for the reason ci.yml records: a tag is a moving reference.
 #
 #   dotnet run -c Release --project ./tools/SharpCorePDF.Measure -- --json artifacts/perf/merge.json
 #   python3 docs/tools/check-perf-budget.py artifacts/perf/merge.json
+#   dotnet run -c Release --project ./tools/SharpCorePDF.Measure -- --memory-budgets --json artifacts/perf/streaming-memory.json
+#   python3 docs/tools/check-memory-budgets.py artifacts/perf/streaming-memory.json
 
 name: perf
 
@@ -55,6 +59,34 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-merge
+          path: artifacts/perf/
+          if-no-files-found: warn
+          retention-days: 14
+
+  streaming-memory-budgets:
+    name: Streaming memory budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install the .NET SDKs
+        uses: ./.github/actions/dotnet-sdks
+
+      - name: Measure the memory-budget scenarios
+        run: dotnet run -c Release --project ./tools/SharpCorePDF.Measure -- --memory-budgets --json artifacts/perf/streaming-memory.json
+
+      - name: Check the memory budgets
+        run: python3 docs/tools/check-memory-budgets.py artifacts/perf/streaming-memory.json
+
+      # Kept whether or not the gate holds: a failed scenario is read from its JSON row and validation status.
+      - name: Upload the reading
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-streaming-memory
           path: artifacts/perf/
           if-no-files-found: warn
           retention-days: 14
