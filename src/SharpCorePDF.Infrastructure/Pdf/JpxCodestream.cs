@@ -622,8 +622,24 @@ internal static class JpxCodestream
         // five bits and a zero mantissa below them.
         var style = segment[0] & 0x1F;
         var guardBits = (segment[0] >> 5) & 0x07;
-        int[] exponents = [];
-        int[] mantissas = [];
+
+        if (!TryReadQuantizationTables(segment, style, out var exponents, out var mantissas))
+        {
+            return false;
+        }
+
+        qcd = new QcdFields(style, guardBits, exponents, mantissas);
+        return true;
+    }
+
+    private static bool TryReadQuantizationTables(
+        ReadOnlySpan<byte> segment,
+        int style,
+        out int[] exponents,
+        out int[] mantissas)
+    {
+        exponents = [];
+        mantissas = [];
 
         if (style == 0)
         {
@@ -634,41 +650,50 @@ internal static class JpxCodestream
             {
                 exponents[index] = segment[index + 1] >> 3;
             }
+
+            return true;
         }
-        else if (style is 1 or 2)
+
+        if (style == 1)
         {
-            if (style == 1)
+            if (segment.Length != 3)
             {
-                if (segment.Length != 3)
-                {
-                    return false;
-                }
-
-                var value = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(1, 2));
-                exponents = [value >> 11];
-                mantissas = [value & 0x7FF];
+                return false;
             }
-            else
-            {
-                if ((segment.Length - 1) % 2 != 0 || segment.Length < 3)
-                {
-                    return false;
-                }
 
-                var count = (segment.Length - 1) / 2;
-                exponents = new int[count];
-                mantissas = new int[count];
-
-                for (var index = 0; index < count; index++)
-                {
-                    var value = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(1 + (2 * index), 2));
-                    exponents[index] = value >> 11;
-                    mantissas[index] = value & 0x7FF;
-                }
-            }
+            var value = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(1, 2));
+            exponents = [value >> 11];
+            mantissas = [value & 0x7FF];
+            return true;
         }
 
-        qcd = new QcdFields(style, guardBits, exponents, mantissas);
+        return style != 2 || TryReadExpoundedTables(segment, out exponents, out mantissas);
+    }
+
+    private static bool TryReadExpoundedTables(
+        ReadOnlySpan<byte> segment,
+        out int[] exponents,
+        out int[] mantissas)
+    {
+        exponents = [];
+        mantissas = [];
+
+        if ((segment.Length - 1) % 2 != 0 || segment.Length < 3)
+        {
+            return false;
+        }
+
+        var count = (segment.Length - 1) / 2;
+        exponents = new int[count];
+        mantissas = new int[count];
+
+        for (var index = 0; index < count; index++)
+        {
+            var value = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(1 + (2 * index), 2));
+            exponents[index] = value >> 11;
+            mantissas[index] = value & 0x7FF;
+        }
+
         return true;
     }
 
