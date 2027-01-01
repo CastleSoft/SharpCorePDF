@@ -33,50 +33,28 @@ internal sealed class PngImage : IEmbeddedImage
 {
     private const int SignatureLength = 8;
     private const int MaximumPaletteEntries = 256;
+    private const string DeviceRgb = "DeviceRGB";
 
     private static readonly byte[] Signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
-    private PngImage(
-        int width,
-        int height,
-        PdfObject colorSpace,
-        PdfImageColorSpace sourceColorSpace,
-        int colors,
-        byte[] colorData,
-        byte[]? alphaData,
-        IReadOnlyList<int>? colorKey,
-        double? widthPoints,
-        double? heightPoints,
-        IccColorProfile? iccProfile)
+    private PngImage()
     {
-        Width = width;
-        Height = height;
-        ColorSpace = colorSpace;
-        SourceColorSpace = sourceColorSpace;
-        Colors = colors;
-        ColorData = colorData;
-        AlphaData = alphaData;
-        ColorKey = colorKey;
-        DecodeParms = EmbeddedImage.Predictor(colors, width);
-        NaturalWidthPoints = widthPoints;
-        NaturalHeightPoints = heightPoints;
-        IccProfile = iccProfile;
     }
 
     /// <summary>Gets the width in samples.</summary>
-    public int Width { get; }
+    public int Width { get; private init; }
 
     /// <summary>Gets the height in samples.</summary>
-    public int Height { get; }
+    public int Height { get; private init; }
 
     /// <summary>Gets the colour space of the colour stream.</summary>
-    public PdfObject ColorSpace { get; }
+    public PdfObject ColorSpace { get; private init; } = null!;
 
     /// <summary>Gets the colour space the IHDR chunk and palette state.</summary>
-    public PdfImageColorSpace SourceColorSpace { get; }
+    public PdfImageColorSpace SourceColorSpace { get; private init; }
 
     /// <summary>Gets the number of colour components per sample: one for grey, three for RGB.</summary>
-    public int Colors { get; }
+    public int Colors { get; private init; }
 
     /// <summary>Gets the number of bits per sample, which is eight: other depths are refused.</summary>
     public int BitsPerComponent => 8;
@@ -85,16 +63,16 @@ internal sealed class PngImage : IEmbeddedImage
     public string Filter => "FlateDecode";
 
     /// <summary>Gets the compressed colour samples.</summary>
-    public byte[] ColorData { get; }
+    public byte[] ColorData { get; private init; } = null!;
 
     /// <summary>Gets the predictor parameters that describe the filtered rows of <see cref="ColorData"/>.</summary>
-    public PdfDictionary DecodeParms { get; }
+    public PdfDictionary DecodeParms { get; private init; } = null!;
 
     /// <summary>Gets the compressed alpha samples, or <see langword="null"/> when the image is opaque.</summary>
-    public byte[]? AlphaData { get; }
+    public byte[]? AlphaData { get; private init; }
 
     /// <summary>Gets the colour key of an image whose <c>tRNS</c> chunk names one transparent colour.</summary>
-    public IReadOnlyList<int>? ColorKey { get; }
+    public IReadOnlyList<int>? ColorKey { get; private init; }
 
     /// <summary>Gets the <c>/Decode</c> array, which a PNG never states: it is <see langword="null"/>.</summary>
     public IReadOnlyList<int>? Decode => null;
@@ -103,16 +81,66 @@ internal sealed class PngImage : IEmbeddedImage
     /// Gets the profile an <c>iCCP</c> chunk states, which colour-corrects the samples, or
     /// <see langword="null"/> when the file states none and the samples are device values.
     /// </summary>
-    public IccColorProfile? IccProfile { get; }
+    public IccColorProfile? IccProfile { get; private init; }
 
     /// <summary>Gets the width the <c>pHYs</c> chunk implies, in points, or <see langword="null"/>.</summary>
-    public double? NaturalWidthPoints { get; }
+    public double? NaturalWidthPoints { get; private init; }
 
     /// <summary>Gets the height the <c>pHYs</c> chunk implies, in points, or <see langword="null"/>.</summary>
-    public double? NaturalHeightPoints { get; }
+    public double? NaturalHeightPoints { get; private init; }
 
     /// <summary>Gets a value indicating whether the image carries transparency.</summary>
     public bool HasAlpha => AlphaData is not null;
+
+    /// <summary>The chunks of a PNG file that the reader keeps.</summary>
+    private sealed class PngChunks
+    {
+        /// <summary>Gets or sets the palette.</summary>
+        public byte[]? Palette { get; set; }
+
+        /// <summary>Gets or sets the transparency chunk.</summary>
+        public byte[]? Transparency { get; set; }
+
+        /// <summary>Gets or sets the compressed ICC profile chunk.</summary>
+        public byte[]? CompressedProfile { get; set; }
+
+        /// <summary>Gets the joined image data.</summary>
+        public MemoryStream Idat { get; } = new();
+
+        /// <summary>Gets or sets the horizontal pixels per meter.</summary>
+        public int PixelsPerMeterX { get; set; }
+
+        /// <summary>Gets or sets the vertical pixels per meter.</summary>
+        public int PixelsPerMeterY { get; set; }
+
+        /// <summary>Gets or sets the resolution unit.</summary>
+        public int PixelsPerMeterUnit { get; set; }
+
+        /// <summary>Gets or sets a value stating whether the end chunk was read.</summary>
+        public bool SeenEnd { get; set; }
+    }
+
+    /// <summary>The colour samples of a PNG image after any palette expansion.</summary>
+    private sealed class PngSamples
+    {
+        /// <summary>Gets or sets the colour space of the colour stream.</summary>
+        public required PdfObject ColorSpace { get; set; }
+
+        /// <summary>Gets or sets the source colour space.</summary>
+        public required PdfImageColorSpace SourceColorSpace { get; set; }
+
+        /// <summary>Gets or sets the number of colour components per sample.</summary>
+        public int Colors { get; set; }
+
+        /// <summary>Gets or sets the compressed colour samples.</summary>
+        public required byte[] ColorData { get; set; }
+
+        /// <summary>Gets or sets the compressed alpha samples.</summary>
+        public byte[]? AlphaData { get; set; }
+
+        /// <summary>Gets or sets the colour key.</summary>
+        public IReadOnlyList<int>? ColorKey { get; set; }
+    }
 
     /// <summary>Parses a PNG image.</summary>
     /// <param name="data">The bytes of the PNG file.</param>
@@ -127,17 +155,57 @@ internal sealed class PngImage : IEmbeddedImage
         }
 
         var header = ReadHeader(data);
-        var palette = default(byte[]);
-        var transparency = default(byte[]);
-        var compressedProfile = default(byte[]);
-        var idat = new MemoryStream();
-        var pixelsPerMeterX = 0;
-        var pixelsPerMeterY = 0;
-        var pixelsPerMeterUnit = 0;
-        var seenEnd = false;
+        var chunks = ReadChunks(data);
+
+        if (!chunks.SeenEnd || chunks.Idat.Length == 0)
+        {
+            throw new ArgumentException("The PNG has no IDAT chunk, or no IEND chunk.", nameof(data));
+        }
+
+        if (header.ColorType == 3 && chunks.Palette is null)
+        {
+            throw new ArgumentException("The PNG is indexed but states no PLTE palette.", nameof(data));
+        }
+
+        var samples = BuildSamples(header, chunks);
+        var scale = chunks.PixelsPerMeterUnit == 1 && chunks.PixelsPerMeterX > 0 && chunks.PixelsPerMeterY > 0
+            ? EmbeddedImage.PointsPerInch * 39.37007874015748d
+            : 0d;
+
+        // The profile is read last, because a palette is expanded to RGB before it is written: the
+        // profile has to describe the samples the document will hold, not the indices the file holds.
+        var iccProfile = chunks.CompressedProfile is null ? null : ReadProfile(chunks.CompressedProfile, samples.Colors);
+
+        if (iccProfile is not null)
+        {
+            // A file that states a profile does not leave its samples as device values: that is what
+            // PdfImage reports, and what the image dictionary says.
+            samples.SourceColorSpace = PdfImageColorSpace.IccBased;
+        }
+
+        return new PngImage
+        {
+            Width = header.Width,
+            Height = header.Height,
+            ColorSpace = samples.ColorSpace,
+            SourceColorSpace = samples.SourceColorSpace,
+            Colors = samples.Colors,
+            ColorData = samples.ColorData,
+            AlphaData = samples.AlphaData,
+            ColorKey = samples.ColorKey,
+            NaturalWidthPoints = scale > 0d ? header.Width * scale / chunks.PixelsPerMeterX : null,
+            NaturalHeightPoints = scale > 0d ? header.Height * scale / chunks.PixelsPerMeterY : null,
+            IccProfile = iccProfile,
+            DecodeParms = EmbeddedImage.Predictor(samples.Colors, header.Width),
+        };
+    }
+
+    private static PngChunks ReadChunks(ReadOnlyMemory<byte> data)
+    {
+        var chunks = new PngChunks();
         var position = SignatureLength;
 
-        while (position + 12 <= data.Length)
+        while (position + 12 <= data.Length && !chunks.SeenEnd)
         {
             var length = ReadInt32(data.Span, position);
 
@@ -146,145 +214,137 @@ internal sealed class PngImage : IEmbeddedImage
                 throw new ArgumentException("The PNG is truncated: a chunk states a length beyond the end of the file.", nameof(data));
             }
 
-            var type = System.Text.Encoding.ASCII.GetString(data.Span.Slice(position + 4, 4));
-            var body = data.Span.Slice(position + 8, length);
-
-            switch (type)
-            {
-                case "PLTE":
-                    if (length % 3 != 0 || length / 3 is < 1 or > MaximumPaletteEntries)
-                    {
-                        throw new ArgumentException("The PNG palette is not a list of 1 to 256 RGB triples.", nameof(data));
-                    }
-
-                    palette = body.ToArray();
-                    break;
-
-                case "tRNS":
-                    transparency = body.ToArray();
-                    break;
-
-                case "iCCP":
-                    compressedProfile = body.ToArray();
-                    break;
-
-                case "pHYs":
-                    if (length < 9)
-                    {
-                        throw new ArgumentException("The PNG pHYs chunk is shorter than nine bytes.", nameof(data));
-                    }
-
-                    pixelsPerMeterX = ReadInt32(body, 0);
-                    pixelsPerMeterY = ReadInt32(body, 4);
-                    pixelsPerMeterUnit = body[8];
-                    break;
-
-                case "IDAT":
-                    idat.Write(body);
-                    break;
-
-                case "IEND":
-                    seenEnd = true;
-                    break;
-            }
-
+            ReadChunk(data, position, length, chunks);
             position += 12 + length;
+        }
 
-            if (seenEnd)
-            {
+        return chunks;
+    }
+
+    private static void ReadChunk(ReadOnlyMemory<byte> data, int position, int length, PngChunks chunks)
+    {
+        var type = System.Text.Encoding.ASCII.GetString(data.Span.Slice(position + 4, 4));
+        var body = data.Span.Slice(position + 8, length);
+
+        switch (type)
+        {
+            case "PLTE":
+                ReadPaletteChunk(body, length, chunks, nameof(data));
                 break;
-            }
+
+            case "tRNS":
+                chunks.Transparency = body.ToArray();
+                break;
+
+            case "iCCP":
+                chunks.CompressedProfile = body.ToArray();
+                break;
+
+            case "pHYs":
+                ReadResolutionChunk(body, length, chunks, nameof(data));
+                break;
+
+            case "IDAT":
+                chunks.Idat.Write(body);
+                break;
+
+            case "IEND":
+                chunks.SeenEnd = true;
+                break;
+        }
+    }
+
+    private static void ReadPaletteChunk(ReadOnlySpan<byte> body, int length, PngChunks chunks, string parameterName)
+    {
+        if (length % 3 != 0 || length / 3 is < 1 or > MaximumPaletteEntries)
+        {
+            throw new ArgumentException("The PNG palette is not a list of 1 to 256 RGB triples.", parameterName);
         }
 
-        if (!seenEnd || idat.Length == 0)
+        chunks.Palette = body.ToArray();
+    }
+
+    private static void ReadResolutionChunk(ReadOnlySpan<byte> body, int length, PngChunks chunks, string parameterName)
+    {
+        if (length < 9)
         {
-            throw new ArgumentException("The PNG has no IDAT chunk, or no IEND chunk.", nameof(data));
+            throw new ArgumentException("The PNG pHYs chunk is shorter than nine bytes.", parameterName);
         }
 
-        if (header.ColorType == 3 && palette is null)
-        {
-            throw new ArgumentException("The PNG is indexed but states no PLTE palette.", nameof(data));
-        }
+        chunks.PixelsPerMeterX = ReadInt32(body, 0);
+        chunks.PixelsPerMeterY = ReadInt32(body, 4);
+        chunks.PixelsPerMeterUnit = body[8];
+    }
 
-        var colorSpace = BuildColorSpace(header.ColorType, palette, out var colors);
-        var sourceColorSpace = header.ColorType switch
+    private static PngSamples BuildSamples(PngHeader header, PngChunks chunks)
+    {
+        var colorSpace = BuildColorSpace(header.ColorType, chunks.Palette, out var colors);
+        var samples = new PngSamples
         {
-            0 or 4 => PdfImageColorSpace.Gray,
-            3 => PdfImageColorSpace.Indexed,
-            _ => PdfImageColorSpace.Rgb,
+            ColorSpace = colorSpace,
+            SourceColorSpace = header.ColorType switch
+            {
+                0 or 4 => PdfImageColorSpace.Gray,
+                3 => PdfImageColorSpace.Indexed,
+                _ => PdfImageColorSpace.Rgb,
+            },
+            Colors = colors,
+            ColorData = chunks.Idat.ToArray(),
         };
-
-        var colorData = idat.ToArray();
-        var alphaData = default(byte[]);
-        IReadOnlyList<int>? colorKey = null;
 
         if (header.ColorType is 4 or 6)
         {
-            var samples = UnfilterRows(colorData, header);
-            var channels = header.ColorType == 6 ? 4 : 2;
-            var pixelCount = header.Width * header.Height;
-            var colorChannels = channels - 1;
-            var rgb = new byte[pixelCount * colorChannels];
-            var alpha = new byte[pixelCount];
-
-            for (var pixel = 0; pixel < pixelCount; pixel++)
-            {
-                for (var channel = 0; channel < colorChannels; channel++)
-                {
-                    rgb[(pixel * colorChannels) + channel] = samples[(pixel * channels) + channel];
-                }
-
-                alpha[pixel] = samples[(pixel * channels) + colorChannels];
-            }
-
-            colorData = EmbeddedImage.CompressWithPredictor(rgb, header.Width, colorChannels);
-            alphaData = EmbeddedImage.CompressWithPredictor(alpha, header.Width, 1);
-            colors = colorChannels;
+            SplitAlphaSamples(samples, header);
         }
-        else if (header.ColorType == 3 && transparency is not null)
+        else if (header.ColorType == 3 && chunks.Transparency is not null)
         {
-            var samples = UnfilterRows(colorData, header);
-            ExpandPalette(samples, palette!, transparency, header.Width, out colorData, out alphaData);
-
-            // The palette has been expanded to RGB, so the stream is no longer indexed.
-            colorSpace = new PdfName("DeviceRGB");
-            colors = 3;
-            sourceColorSpace = PdfImageColorSpace.Rgb;
+            ExpandIndexedSamples(samples, header, chunks);
         }
-        else if (header.ColorType is 0 or 2 && transparency is not null)
+        else if (header.ColorType is 0 or 2 && chunks.Transparency is not null)
         {
             // A colour key is a mask, not an alpha channel: PDF states it in the image dictionary, so
             // the samples stay exactly as the PNG stored them.
-            colorKey = ReadColorKey(header.ColorType, transparency);
+            samples.ColorKey = ReadColorKey(header.ColorType, chunks.Transparency);
         }
 
-        var scale = pixelsPerMeterUnit == 1 && pixelsPerMeterX > 0 && pixelsPerMeterY > 0
-            ? EmbeddedImage.PointsPerInch * 39.37007874015748d
-            : 0d;
+        return samples;
+    }
 
-        // The profile is read last, because a palette is expanded to RGB before it is written: the
-        // profile has to describe the samples the document will hold, not the indices the file holds.
-        var iccProfile = compressedProfile is null ? null : ReadProfile(compressedProfile, colors);
+    private static void SplitAlphaSamples(PngSamples samples, PngHeader header)
+    {
+        var decoded = UnfilterRows(samples.ColorData, header);
+        var channels = header.ColorType == 6 ? 4 : 2;
+        var pixelCount = header.Width * header.Height;
+        var colorChannels = channels - 1;
+        var rgb = new byte[pixelCount * colorChannels];
+        var alpha = new byte[pixelCount];
 
-        if (iccProfile is not null)
+        for (var pixel = 0; pixel < pixelCount; pixel++)
         {
-            // A file that states a profile does not leave its samples as device values: that is what
-            // PdfImage reports, and what the image dictionary says.
-            sourceColorSpace = PdfImageColorSpace.IccBased;
+            for (var channel = 0; channel < colorChannels; channel++)
+            {
+                rgb[(pixel * colorChannels) + channel] = decoded[(pixel * channels) + channel];
+            }
+
+            alpha[pixel] = decoded[(pixel * channels) + colorChannels];
         }
 
-        return new PngImage(
-            header.Width,
-            header.Height,
-            colorSpace,
-            sourceColorSpace,
-            colors,
-            colorData,
-            alphaData,
-            colorKey,
-            scale > 0d ? header.Width * scale / pixelsPerMeterX : null,
-            scale > 0d ? header.Height * scale / pixelsPerMeterY : null,
-            iccProfile);
+        samples.ColorData = EmbeddedImage.CompressWithPredictor(rgb, header.Width, colorChannels);
+        samples.AlphaData = EmbeddedImage.CompressWithPredictor(alpha, header.Width, 1);
+        samples.Colors = colorChannels;
+    }
+
+    private static void ExpandIndexedSamples(PngSamples samples, PngHeader header, PngChunks chunks)
+    {
+        var decoded = UnfilterRows(samples.ColorData, header);
+        ExpandPalette(decoded, chunks.Palette!, chunks.Transparency!, header.Width, out var colorData, out var alphaData);
+        samples.ColorData = colorData;
+        samples.AlphaData = alphaData;
+
+        // The palette has been expanded to RGB, so the stream is no longer indexed.
+        samples.ColorSpace = new PdfName(DeviceRgb);
+        samples.Colors = 3;
+        samples.SourceColorSpace = PdfImageColorSpace.Rgb;
     }
 
     /// <summary>Reads and validates the IHDR chunk, which must be the first one.</summary>
@@ -357,14 +417,14 @@ internal sealed class PngImage : IEmbeddedImage
                 return new PdfArray(
                 [
                     new PdfName("Indexed"),
-                    new PdfName("DeviceRGB"),
+                    new PdfName(DeviceRgb),
                     new PdfInteger((palette!.Length / 3) - 1),
                     new PdfString(palette, isHexadecimal: true),
                 ]);
 
             default:
                 colors = 3;
-                return new PdfName("DeviceRGB");
+                return new PdfName(DeviceRgb);
         }
     }
 
@@ -526,7 +586,7 @@ internal sealed class PngImage : IEmbeddedImage
         var signature = System.Text.Encoding.ASCII.GetString(profile, 16, 4);
         var (components, alternate) = signature switch
         {
-            "RGB " => (3, "DeviceRGB"),
+            "RGB " => (3, DeviceRgb),
             "GRAY" => (1, "DeviceGray"),
             "CMYK" => (4, "DeviceCMYK"),
             _ => throw new NotSupportedException(

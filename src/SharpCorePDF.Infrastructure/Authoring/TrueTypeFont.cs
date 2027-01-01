@@ -169,6 +169,19 @@ internal sealed class TrueTypeFont
         }
 
         var tableCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4));
+        var directory = ReadTableDirectory(data, tableCount);
+        ValidateRequiredTables(directory, nameof(data));
+
+        var unitsPerEm = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(directory["head"].Offset + 18));
+        var glyphCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(directory["maxp"].Offset + 4));
+        var numberOfHMetrics = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(directory["hhea"].Offset + 34));
+        ValidateTableMetrics(data, directory, unitsPerEm, glyphCount, numberOfHMetrics);
+
+        return new TrueTypeFont(data, directory, unitsPerEm, glyphCount, numberOfHMetrics);
+    }
+
+    private static Dictionary<string, TableRecord> ReadTableDirectory(byte[] data, int tableCount)
+    {
         var directory = new Dictionary<string, TableRecord>(tableCount, StringComparer.Ordinal);
 
         for (var index = 0; index < tableCount; index++)
@@ -192,6 +205,11 @@ internal sealed class TrueTypeFont
             directory[tag] = new TableRecord(offset, length);
         }
 
+        return directory;
+    }
+
+    private static void ValidateRequiredTables(Dictionary<string, TableRecord> directory, string parameterName)
+    {
         var missing = RequiredTables.FirstOrDefault(tag => !directory.ContainsKey(tag));
 
         if (missing is not null)
@@ -204,13 +222,17 @@ internal sealed class TrueTypeFont
             || directory["hhea"].Length < 36
             || directory["maxp"].Length < 6)
         {
-            throw new ArgumentException("The font program states a table shorter than its own header requires.", nameof(data));
+            throw new ArgumentException("The font program states a table shorter than its own header requires.", parameterName);
         }
+    }
 
-        var unitsPerEm = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(directory["head"].Offset + 18));
-        var glyphCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(directory["maxp"].Offset + 4));
-        var numberOfHMetrics = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(directory["hhea"].Offset + 34));
-
+    private static void ValidateTableMetrics(
+        byte[] data,
+        Dictionary<string, TableRecord> directory,
+        int unitsPerEm,
+        int glyphCount,
+        int numberOfHMetrics)
+    {
         if (unitsPerEm == 0 || glyphCount == 0 || numberOfHMetrics == 0 || numberOfHMetrics > glyphCount)
         {
             throw new ArgumentException("The font program states no em size, glyphs or horizontal metrics.", nameof(data));
@@ -226,8 +248,6 @@ internal sealed class TrueTypeFont
         {
             throw new ArgumentException("The font program states a table shorter than its own header requires.", nameof(data));
         }
-
-        return new TrueTypeFont(data, directory, unitsPerEm, glyphCount, numberOfHMetrics);
     }
 
     /// <summary>Gets the bytes of one table, or an empty span when the font states none.</summary>

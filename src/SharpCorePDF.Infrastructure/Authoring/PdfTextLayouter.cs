@@ -66,6 +66,21 @@ public static class PdfTextLayouter
         var lineHeight = options.LineHeight
             ?? (style.Leading > 0d ? style.Leading : metrics.LineHeight(style.FontSize));
         var baseline = metrics.Ascent * style.FontSize / metrics.UnitsPerEm;
+        var lines = BuildLines(text, style, options, baseline, lineHeight);
+
+        var descent = metrics.Descent * style.FontSize / metrics.UnitsPerEm;
+        var height = lines.Count == 0 ? 0d : lines[^1].Baseline - descent;
+
+        return new PdfTextLayout(style, lines, new PdfRectangle(0d, 0d, options.MaxWidth, height), lineHeight);
+    }
+
+    private static List<PdfTextLine> BuildLines(
+        string text,
+        PdfTextStyle style,
+        PdfTextLayoutOptions options,
+        double baseline,
+        double lineHeight)
+    {
         var lines = new List<PdfTextLine>();
 
         foreach (var paragraph in Paragraphs(text))
@@ -80,10 +95,7 @@ public static class PdfTextLayouter
             }
         }
 
-        var descent = metrics.Descent * style.FontSize / metrics.UnitsPerEm;
-        var height = lines.Count == 0 ? 0d : lines[^1].Baseline - descent;
-
-        return new PdfTextLayout(style, lines, new PdfRectangle(0d, 0d, options.MaxWidth, height), lineHeight);
+        return lines;
     }
 
     /// <summary>Splits text into paragraphs at its line breaks, keeping empty paragraphs.</summary>
@@ -123,25 +135,7 @@ public static class PdfTextLayouter
 
             if (width > options.MaxWidth)
             {
-                if (current.Count > 0)
-                {
-                    lines.Add([.. current]);
-                    current.Clear();
-                    used = 0d;
-                }
-
-                var pieces = Piece(word, width, style, options);
-                for (var index = 0; index < pieces.Count - 1; index++)
-                {
-                    lines.Add([pieces[index]]);
-                }
-
-                if (pieces.Count > 0)
-                {
-                    current.Add(pieces[^1]);
-                    used = Advance(pieces[^1], style);
-                }
-
+                PlaceOversizedWord(word, width, style, options, lines, current, ref used);
                 continue;
             }
 
@@ -169,6 +163,35 @@ public static class PdfTextLayouter
         return lines.Count == 0 ? [[]] : lines;
     }
 
+    private static void PlaceOversizedWord(
+        string word,
+        double width,
+        PdfTextStyle style,
+        PdfTextLayoutOptions options,
+        List<string[]> lines,
+        List<string> current,
+        ref double used)
+    {
+        if (current.Count > 0)
+        {
+            lines.Add([.. current]);
+            current.Clear();
+            used = 0d;
+        }
+
+        var pieces = Piece(word, width, style, options);
+        for (var index = 0; index < pieces.Count - 1; index++)
+        {
+            lines.Add([pieces[index]]);
+        }
+
+        if (pieces.Count > 0)
+        {
+            current.Add(pieces[^1]);
+            used = Advance(pieces[^1], style);
+        }
+    }
+
     /// <summary>Decides what one word wider than the line becomes.</summary>
     /// <param name="word">The word, which is known not to fit.</param>
     /// <param name="width">The width of the word, in points.</param>
@@ -184,14 +207,7 @@ public static class PdfTextLayouter
     {
         if (!options.BreakWords)
         {
-            return options.Overflow switch
-            {
-                PdfTextOverflow.Refuse => throw new ArgumentException(
-                    $"The word '{word}' is {width:0.###} points wide, wider than the {options.MaxWidth:0.###} points a line may occupy, and the options do not allow breaking words.",
-                    nameof(options)),
-                PdfTextOverflow.Clip => [Fit(word, style, options.MaxWidth)],
-                _ => [word],
-            };
+            return UnbreakableWord(word, width, style, options);
         }
 
         var pieces = new List<string>();
@@ -202,40 +218,7 @@ public static class PdfTextLayouter
         {
             var character = rune.ToString();
             var characterWidth = Advance(character, style);
-
-            if (characterWidth > options.MaxWidth)
-            {
-                if (options.Overflow == PdfTextOverflow.Refuse)
-                {
-                    throw new ArgumentException(
-                        $"The character '{character}' of the word '{word}' is {characterWidth:0.###} points wide, wider than the {options.MaxWidth:0.###} points a line may occupy.",
-                        nameof(options));
-                }
-
-                if (buffer.Length > 0)
-                {
-                    pieces.Add(buffer.ToString());
-                    buffer.Clear();
-                    used = 0d;
-                }
-
-                if (options.Overflow == PdfTextOverflow.Continue)
-                {
-                    pieces.Add(character);
-                }
-
-                continue;
-            }
-
-            if (buffer.Length > 0 && used + characterWidth > options.MaxWidth)
-            {
-                pieces.Add(buffer.ToString());
-                buffer.Clear();
-                used = 0d;
-            }
-
-            buffer.Append(character);
-            used += characterWidth;
+            AddCharacterToPieces(character, characterWidth, word, options, pieces, buffer, ref used);
         }
 
         if (buffer.Length > 0)
@@ -244,6 +227,75 @@ public static class PdfTextLayouter
         }
 
         return pieces;
+    }
+
+    private static List<string> UnbreakableWord(
+        string word,
+        double width,
+        PdfTextStyle style,
+        PdfTextLayoutOptions options) =>
+        options.Overflow switch
+        {
+            PdfTextOverflow.Refuse => throw new ArgumentException(
+                $"The word '{word}' is {width:0.###} points wide, wider than the {options.MaxWidth:0.###} points a line may occupy, and the options do not allow breaking words.",
+                nameof(options)),
+            PdfTextOverflow.Clip => [Fit(word, style, options.MaxWidth)],
+            _ => [word],
+        };
+
+    private static void AddCharacterToPieces(
+        string character,
+        double characterWidth,
+        string word,
+        PdfTextLayoutOptions options,
+        List<string> pieces,
+        StringBuilder buffer,
+        ref double used)
+    {
+        if (characterWidth > options.MaxWidth)
+        {
+            AddOverflowingCharacter(character, characterWidth, word, options, pieces, buffer, ref used);
+            return;
+        }
+
+        if (buffer.Length > 0 && used + characterWidth > options.MaxWidth)
+        {
+            pieces.Add(buffer.ToString());
+            buffer.Clear();
+            used = 0d;
+        }
+
+        buffer.Append(character);
+        used += characterWidth;
+    }
+
+    private static void AddOverflowingCharacter(
+        string character,
+        double characterWidth,
+        string word,
+        PdfTextLayoutOptions options,
+        List<string> pieces,
+        StringBuilder buffer,
+        ref double used)
+    {
+        if (options.Overflow == PdfTextOverflow.Refuse)
+        {
+            throw new ArgumentException(
+                $"The character '{character}' of the word '{word}' is {characterWidth:0.###} points wide, wider than the {options.MaxWidth:0.###} points a line may occupy.",
+                nameof(options));
+        }
+
+        if (buffer.Length > 0)
+        {
+            pieces.Add(buffer.ToString());
+            buffer.Clear();
+            used = 0d;
+        }
+
+        if (options.Overflow == PdfTextOverflow.Continue)
+        {
+            pieces.Add(character);
+        }
     }
 
     /// <summary>Takes the leading part of a word that fits the width.</summary>

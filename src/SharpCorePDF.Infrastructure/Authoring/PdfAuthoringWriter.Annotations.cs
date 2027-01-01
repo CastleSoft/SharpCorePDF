@@ -31,48 +31,53 @@ internal static partial class PdfAuthoringWriter
 
             foreach (var annotation in annotations)
             {
-                var problems = annotation.Validate();
-
-                if (problems.Count > 0)
-                {
-                    throw new ArgumentException(
-                        $"A report link annotation is not valid: {string.Join(" ", problems)}",
-                        nameof(pages));
-                }
-
-                if (annotation.Kind != PdfAnnotationKind.Link || annotation.Destination is not { } destination)
-                {
-                    throw new NotSupportedException(
-                        "The authored report pages write link annotations only.");
-                }
-
-                if (destination.FileName is { } file)
-                {
-                    throw new ArgumentException(
-                        $"A report link annotation points at the external file '{file}'; link to a URL or a page of this document.",
-                        nameof(pages));
-                }
-
-                if (destination.NamedDestination is { } name)
-                {
-                    throw new ArgumentException(
-                        $"A report link annotation points at the named destination '{name}', which this writer does not define.",
-                        nameof(pages));
-                }
-
-                if (destination.PageNumber is { } target && (target < 1 || target > pages.Count))
-                {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(pages),
-                        target,
-                        string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"A report link annotation points at page {target}, but the document has {pages.Count} page(s)."));
-                }
+                ValidateReportAnnotation(annotation, pages.Count, nameof(pages));
             }
         }
 
         return pending;
+    }
+
+    private static void ValidateReportAnnotation(PdfAnnotation annotation, int pageCount, string parameterName)
+    {
+        var problems = annotation.Validate();
+
+        if (problems.Count > 0)
+        {
+            throw new ArgumentException(
+                $"A report link annotation is not valid: {string.Join(" ", problems)}",
+                parameterName);
+        }
+
+        if (annotation.Kind != PdfAnnotationKind.Link || annotation.Destination is not { } destination)
+        {
+            throw new NotSupportedException(
+                "The authored report pages write link annotations only.");
+        }
+
+        if (destination.FileName is { } file)
+        {
+            throw new ArgumentException(
+                $"A report link annotation points at the external file '{file}'; link to a URL or a page of this document.",
+                parameterName);
+        }
+
+        if (destination.NamedDestination is { } name)
+        {
+            throw new ArgumentException(
+                $"A report link annotation points at the named destination '{name}', which this writer does not define.",
+                parameterName);
+        }
+
+        if (destination.PageNumber is { } target && (target < 1 || target > pageCount))
+        {
+            throw new ArgumentOutOfRangeException(
+                parameterName,
+                target,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"A report link annotation points at page {target}, but the document has {pageCount} page(s)."));
+        }
     }
 
     /// <summary>Writes the annotation arrays and link annotation dictionaries of report pages.</summary>

@@ -7,38 +7,28 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 internal static partial class PdfARequirements
 {
     /// <summary>Checks one or more streams: their filters, their masks and their resources.</summary>
-    /// <param name="reader">The source document.</param>
+    /// <param name="check">The state of the requirements walk.</param>
     /// <param name="value">The stream, an array of streams, or a reference to either.</param>
     /// <param name="where">The description of the stream, used in the report.</param>
-    /// <param name="profile">The profile the document would be written for.</param>
-    /// <param name="fonts">The fonts found so far, with whether each is embedded.</param>
-    /// <param name="filterProblems">The list that receives the filters the profile forbids.</param>
-    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
-    /// <param name="visited">The objects already inspected.</param>
     /// <param name="depth">The depth of the form XObjects above this one.</param>
     private static void CheckStreams(
-        PdfFileReader reader,
+        RequirementCheck check,
         PdfObject? value,
         string where,
-        PdfAProfile profile,
-        Dictionary<string, bool> fonts,
-        HashSet<string> filterProblems,
-        List<string> unsatisfied,
-        HashSet<long> visited,
         int depth = 0)
     {
-        switch (reader.Resolve(value))
+        switch (check.Reader.Resolve(value))
         {
             case PdfArray array:
                 foreach (var item in array.Items)
                 {
-                    CheckStreams(reader, item, where, profile, fonts, filterProblems, unsatisfied, visited, depth);
+                    CheckStreams(check, item, where, depth);
                 }
 
                 return;
 
             case PdfStream stream:
-                CheckStream(reader, stream, where, profile, fonts, filterProblems, unsatisfied, visited, depth);
+                CheckStream(check, stream, where, depth);
                 return;
 
             default:
@@ -47,49 +37,57 @@ internal static partial class PdfARequirements
     }
 
     /// <summary>Checks the dictionary and the resources of one stream.</summary>
-    /// <param name="reader">The source document.</param>
+    /// <param name="check">The state of the requirements walk.</param>
     /// <param name="stream">The stream.</param>
     /// <param name="where">The description of the stream, used in the report.</param>
-    /// <param name="profile">The profile the document would be written for.</param>
-    /// <param name="fonts">The fonts found so far, with whether each is embedded.</param>
-    /// <param name="filterProblems">The list that receives the filters the profile forbids.</param>
-    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
-    /// <param name="visited">The objects already inspected.</param>
     /// <param name="depth">The depth of the form XObjects above this one.</param>
     private static void CheckStream(
-        PdfFileReader reader,
+        RequirementCheck check,
         PdfStream stream,
         string where,
-        PdfAProfile profile,
-        Dictionary<string, bool> fonts,
-        HashSet<string> filterProblems,
-        List<string> unsatisfied,
-        HashSet<long> visited,
         int depth)
     {
         var dictionary = stream.Dictionary;
-        var profileName = PdfAProfileRules.Name(profile);
-        var subtype = dictionary.GetName("Subtype");
+        var profileName = check.ProfileName;
+        var subtype = dictionary.GetName(SubtypeEntry);
+
+        CheckStreamHeader(check, stream, subtype, where, profileName);
+        CheckStreamFilters(check, dictionary, subtype, where, profileName);
+
+        if (depth <= MaxFormDepth && check.Reader.ResolveDictionary(dictionary.Get("Resources")) is { } nested)
+        {
+            CheckResources(check, nested, where, depth);
+        }
+    }
+
+    private static void CheckStreamHeader(
+        RequirementCheck check,
+        PdfStream stream,
+        string? subtype,
+        string where,
+        string profileName)
+    {
+        var dictionary = stream.Dictionary;
 
         if (dictionary.Get("Ref") is not null)
         {
-            unsatisfied.Add($"'{where}' is a reference XObject, which {profileName} forbids.");
+            check.Unsatisfied.Add($"'{where}' is a reference XObject, which {profileName} forbids.");
         }
 
         if (string.Equals(subtype, "PS", StringComparison.Ordinal))
         {
-            unsatisfied.Add($"'{where}' is a PostScript XObject, which {profileName} forbids.");
+            check.Unsatisfied.Add($"'{where}' is a PostScript XObject, which {profileName} forbids.");
         }
 
         if (string.Equals(subtype, "Image", StringComparison.Ordinal))
         {
-            CheckImageDictionary(dictionary, where, profileName, unsatisfied);
-            CheckJpxHeader(reader, stream, where, profile, unsatisfied);
+            CheckImageDictionary(dictionary, where, profileName, check.Unsatisfied);
+            CheckJpxHeader(check.Reader, stream, where, check.Profile, check.Unsatisfied);
         }
 
         if (string.Equals(subtype, "Form", StringComparison.Ordinal) && dictionary.Get("OPI") is not null)
         {
-            unsatisfied.Add($"'{where}' is a form XObject with an /OPI entry, which {profileName} forbids.");
+            check.Unsatisfied.Add($"'{where}' is a form XObject with an /OPI entry, which {profileName} forbids.");
         }
 
         // A form XObject that states /Subtype2 /PS or /PS is refused where content paints it, not where a
@@ -98,39 +96,42 @@ internal static partial class PdfARequirements
         // the Do operator, which is where the painted form is known.
         if (dictionary.Get("F") is not null)
         {
-            unsatisfied.Add($"'{where}' takes its bytes from an external file, which {profileName} forbids.");
+            check.Unsatisfied.Add($"'{where}' takes its bytes from an external file, which {profileName} forbids.");
         }
+    }
 
-        if (PdfAProfileRules.ForbidsTransparency(profile))
+    private static void CheckStreamFilters(
+        RequirementCheck check,
+        PdfDictionary dictionary,
+        string? subtype,
+        string where,
+        string profileName)
+    {
+        if (PdfAProfileRules.ForbidsTransparency(check.Profile))
         {
-            foreach (var filter in ReadFilters(reader, dictionary.Get("Filter"))
+            foreach (var filter in ReadFilters(check.Reader, dictionary.Get("Filter"))
                 .Where(filter => filter is "LZWDecode" or "JPXDecode"))
             {
-                filterProblems.Add($"'{where}' uses the {filter} filter, which {profileName} forbids.");
+                check.FilterProblems.Add($"'{where}' uses the {filter} filter, which {profileName} forbids.");
             }
 
-            if (string.Equals(dictionary.GetName("Subtype"), "Image", StringComparison.Ordinal)
+            if (string.Equals(subtype, "Image", StringComparison.Ordinal)
                 && dictionary.Get("SMask") is not null)
             {
-                unsatisfied.Add($"'{where}' carries a soft mask, which {profileName} forbids.");
+                check.Unsatisfied.Add($"'{where}' carries a soft mask, which {profileName} forbids.");
             }
 
-            CheckTransparencyGroup(reader, dictionary, $"'{where}'", unsatisfied);
+            CheckTransparencyGroup(check.Reader, dictionary, $"'{where}'", check.Unsatisfied);
         }
 
         // Part 4's 6.1.6.2-1 states the filters a stream may use as a list, and LZWDecode is not one of them.
-        if (profile == PdfAProfile.PdfA4)
+        if (check.Profile == PdfAProfile.PdfA4)
         {
-            foreach (var filter in ReadFilters(reader, dictionary.Get("Filter"))
+            foreach (var filter in ReadFilters(check.Reader, dictionary.Get("Filter"))
                 .Where(filter => !Part4Filters.Contains(filter)))
             {
-                filterProblems.Add($"'{where}' uses the {filter} filter, which {profileName} does not permit.");
+                check.FilterProblems.Add($"'{where}' uses the {filter} filter, which {profileName} does not permit.");
             }
-        }
-
-        if (depth <= MaxFormDepth && reader.ResolveDictionary(dictionary.Get("Resources")) is { } nested)
-        {
-            CheckResources(reader, nested, where, profile, fonts, filterProblems, unsatisfied, visited, depth);
         }
     }
 

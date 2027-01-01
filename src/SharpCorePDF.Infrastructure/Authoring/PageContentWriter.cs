@@ -137,7 +137,7 @@ internal static class PageContentWriter
     /// <param name="width">The width of the image in points.</param>
     /// <param name="height">The height of the image in points.</param>
     /// <param name="resources">The resources of the page.</param>
-    internal static void WriteImage(
+    internal static void WriteImage( // NOSONAR S107: internal streaming writer contract shared with PdfStreamingPage; grouping would change that call site
         ContentStreamBuilder destination,
         double pageHeight,
         IEmbeddedImage image,

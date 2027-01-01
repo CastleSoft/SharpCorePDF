@@ -71,6 +71,27 @@ internal static partial class PdfAContentChecks
         List<string> unsatisfied,
         Stack<OverprintState> states)
     {
+        if (ApplyOverprintStateChange(reader, resources, operation, states))
+        {
+            return;
+        }
+
+        var state = states.Peek();
+
+        if (state.Mode != 1)
+        {
+            return;
+        }
+
+        CheckOverprintPainting(state, operation.Operator, where, profile, unsatisfied);
+    }
+
+    private static bool ApplyOverprintStateChange(
+        PdfFileReader reader,
+        PdfDictionary? resources,
+        PdfContentOperation operation,
+        Stack<OverprintState> states)
+    {
         var state = states.Peek();
         var name = operation.Operator;
 
@@ -78,7 +99,7 @@ internal static partial class PdfAContentChecks
         {
             case "q":
                 states.Push(state.Copy());
-                return;
+                return true;
 
             case "Q":
                 if (states.Count > 1)
@@ -86,11 +107,11 @@ internal static partial class PdfAContentChecks
                     states.Pop();
                 }
 
-                return;
+                return true;
 
             case "gs" when operation.Names.Count > 0:
                 ApplyExtGState(reader, resources, operation.Names[^1], state);
-                return;
+                return true;
 
             case "cs" or "CS" when operation.Names.Count > 0:
                 var colour = IsIccBasedCmyk(reader, resources, operation.Names[^1]);
@@ -104,7 +125,7 @@ internal static partial class PdfAContentChecks
                     state.FillIccCmyk = colour;
                 }
 
-                return;
+                return true;
 
             case "k" or "K":
                 if (name == "K")
@@ -116,14 +137,20 @@ internal static partial class PdfAContentChecks
                     state.FillIccCmyk = false;
                 }
 
-                return;
-        }
+                return true;
 
-        if (state.Mode != 1)
-        {
-            return;
+            default:
+                return false;
         }
+    }
 
+    private static void CheckOverprintPainting(
+        OverprintState state,
+        string name,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
         var fillOverprints = (FillPainters.Contains(name) || BothPainters.Contains(name))
             && state.FillOverprints && state.FillIccCmyk;
         var strokeOverprints = (StrokePainters.Contains(name) || BothPainters.Contains(name))

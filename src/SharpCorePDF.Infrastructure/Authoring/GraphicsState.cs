@@ -58,18 +58,20 @@ internal sealed partial class GraphicsState
     /// <summary>Saves the state and writes <c>q</c>.</summary>
     public void Save()
     {
-        saved.Push(new StateSnapshot(
-            transform,
-            fill,
-            currentStroke,
-            publicAlpha,
-            publicBlendMode,
-            clipPath,
-            clipRectangle,
-            clipFillRule,
-            fillAlpha,
-            strokeAlpha,
-            strokeAdjustment));
+        saved.Push(new StateSnapshot
+        {
+            Transform = transform,
+            Fill = fill,
+            Stroke = currentStroke,
+            PublicAlpha = publicAlpha,
+            PublicBlendMode = publicBlendMode,
+            ClipPath = clipPath,
+            ClipRectangle = clipRectangle,
+            ClipFillRule = clipFillRule,
+            FillAlpha = fillAlpha,
+            StrokeAlpha = strokeAlpha,
+            StrokeAdjustment = strokeAdjustment,
+        });
         builder.WriteOperator("q");
     }
 

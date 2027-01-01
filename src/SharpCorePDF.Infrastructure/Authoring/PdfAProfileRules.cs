@@ -8,6 +8,8 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// </summary>
 internal static class PdfAProfileRules
 {
+    private const string ProfileNotWritten = "The profile is not one the engine writes.";
+
     /// <summary>Gets the number of the part of ISO 19005 the profile names.</summary>
     /// <param name="profile">The profile.</param>
     /// <returns>The part number, written as <c>pdfaid:part</c>.</returns>
@@ -17,7 +19,7 @@ internal static class PdfAProfileRules
         PdfAProfile.PdfA2B or PdfAProfile.PdfA2U => 2,
         PdfAProfile.PdfA3B or PdfAProfile.PdfA3U => 3,
         PdfAProfile.PdfA4 => 4,
-        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "The profile is not one the engine writes."),
+        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, ProfileNotWritten),
     };
 
     /// <summary>Gets the conformance level the profile names.</summary>
@@ -31,7 +33,7 @@ internal static class PdfAProfileRules
         PdfAProfile.PdfA1B or PdfAProfile.PdfA2B or PdfAProfile.PdfA3B => "B",
         PdfAProfile.PdfA2U or PdfAProfile.PdfA3U => "U",
         PdfAProfile.PdfA4 => null,
-        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "The profile is not one the engine writes."),
+        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, ProfileNotWritten),
     };
 
     /// <summary>Gets the revision year PDF/A-4 states, or <see langword="null"/> for the parts that do not use it.</summary>
@@ -54,7 +56,7 @@ internal static class PdfAProfileRules
         PdfAProfile.PdfA2U => "PDF/A-2u",
         PdfAProfile.PdfA3U => "PDF/A-3u",
         PdfAProfile.PdfA4 => "PDF/A-4",
-        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "The profile is not one the engine writes."),
+        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, ProfileNotWritten),
     };
 
     /// <summary>Gets the PDF version a document written for the profile has.</summary>
@@ -65,7 +67,7 @@ internal static class PdfAProfileRules
         PdfAProfile.PdfA1B => PdfVersion.V1_4,
         PdfAProfile.PdfA2B or PdfAProfile.PdfA3B or PdfAProfile.PdfA2U or PdfAProfile.PdfA3U => PdfVersion.V1_7,
         PdfAProfile.PdfA4 => PdfVersion.V2_0,
-        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "The profile is not one the engine writes."),
+        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, ProfileNotWritten),
     };
 
     /// <summary>Gets a value indicating whether the profile forbids transparency.</summary>

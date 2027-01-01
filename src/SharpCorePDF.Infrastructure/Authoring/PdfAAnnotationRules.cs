@@ -26,25 +26,28 @@ internal static class PdfAAnnotationRules
     private const long Print = 4;
     private const long NoView = 32;
     private const long ToggleNoView = 256;
+    private const string SubtypeKey = "Subtype";
+    private const string PopupSubtype = "Popup";
+    private const string WidgetSubtype = "Widget";
 
     private static readonly HashSet<string> Part1Types = new(StringComparer.Ordinal)
     {
-        "Circle", "FreeText", "Highlight", "Ink", "Line", "Link", "Popup", "PrinterMark", "Square", "Squiggly",
-        "Stamp", "StrikeOut", "Text", "TrapNet", "Underline", "Widget",
+        "Circle", "FreeText", "Highlight", "Ink", "Line", "Link", PopupSubtype, "PrinterMark", "Square", "Squiggly",
+        "Stamp", "StrikeOut", "Text", "TrapNet", "Underline", WidgetSubtype,
     };
 
     private static readonly HashSet<string> Part2And3Types = new(StringComparer.Ordinal)
     {
         "Caret", "Circle", "FileAttachment", "FreeText", "Highlight", "Ink", "Line", "Link", "PolyLine", "Polygon",
-        "Popup", "PrinterMark", "Redact", "Square", "Squiggly", "Stamp", "StrikeOut", "Text", "TrapNet",
-        "Underline", "Watermark", "Widget",
+        PopupSubtype, "PrinterMark", "Redact", "Square", "Squiggly", "Stamp", "StrikeOut", "Text", "TrapNet",
+        "Underline", "Watermark", WidgetSubtype,
     };
 
     private static readonly HashSet<string> Part4Types = new(StringComparer.Ordinal)
     {
-        "Caret", "Circle", "FreeText", "Highlight", "Ink", "Line", "Link", "PolyLine", "Polygon", "Popup",
+        "Caret", "Circle", "FreeText", "Highlight", "Ink", "Line", "Link", "PolyLine", "Polygon", PopupSubtype,
         "PrinterMark", "Projection", "Redact", "Square", "Squiggly", "Stamp", "StrikeOut", "Text", "TrapNet",
-        "Underline", "Watermark", "Widget",
+        "Underline", "Watermark", WidgetSubtype,
     };
 
     /// <summary>Determines whether a profile permits an annotation type.</summary>
@@ -69,7 +72,7 @@ internal static class PdfAAnnotationRules
     /// <returns><see langword="true"/> when the annotation has to state <c>/F</c>.</returns>
     /// <remarks>Parts 2, 3 and 4 exempt a popup, which a viewer places beside the annotation it belongs to; part 1 does not.</remarks>
     public static bool RequiresFlags(PdfAProfile profile, string? subtype) =>
-        profile == PdfAProfile.PdfA1B || !string.Equals(subtype, "Popup", StringComparison.Ordinal);
+        profile == PdfAProfile.PdfA1B || !string.Equals(subtype, PopupSubtype, StringComparison.Ordinal);
 
     /// <summary>Gets the flag bits an annotation of a profile must not set.</summary>
     /// <param name="profile">The profile.</param>
@@ -90,13 +93,13 @@ internal static class PdfAAnnotationRules
     /// <param name="profile">The profile.</param>
     /// <returns><see langword="true"/> when the entry is missing or does not set Print.</returns>
     public static bool NeedsPrintFlag(PdfDictionary annotation, PdfAProfile profile) =>
-        RequiresFlags(profile, annotation.GetName("Subtype")) && ((annotation.GetInteger("F") ?? 0L) & Print) == 0;
+        RequiresFlags(profile, annotation.GetName(SubtypeKey)) && ((annotation.GetInteger("F") ?? 0L) & Print) == 0;
 
     /// <summary>Determines whether an annotation is a widget, the annotation a form field stands on.</summary>
     /// <param name="annotation">The annotation dictionary.</param>
     /// <returns><see langword="true"/> for a widget.</returns>
     public static bool IsWidget(PdfDictionary annotation) =>
-        string.Equals(annotation.GetName("Subtype"), "Widget", StringComparison.Ordinal);
+        string.Equals(annotation.GetName(SubtypeKey), WidgetSubtype, StringComparison.Ordinal);
 
     /// <summary>Determines whether an annotation is one the appearance requirement exempts by its own descriptor.</summary>
     /// <param name="reader">The source document, to resolve the rectangle.</param>
@@ -111,9 +114,9 @@ internal static class PdfAAnnotationRules
     /// </remarks>
     public static bool IsExemptFromAppearance(PdfFileReader reader, PdfDictionary annotation, PdfAProfile profile)
     {
-        var subtype = annotation.GetName("Subtype");
+        var subtype = annotation.GetName(SubtypeKey);
 
-        if (string.Equals(subtype, "Popup", StringComparison.Ordinal)
+        if (string.Equals(subtype, PopupSubtype, StringComparison.Ordinal)
             || string.Equals(subtype, "Link", StringComparison.Ordinal)
             || (profile == PdfAProfile.PdfA4 && string.Equals(subtype, "Projection", StringComparison.Ordinal)))
         {
@@ -167,7 +170,7 @@ internal static class PdfAAnnotationRules
     /// <returns>The body to write.</returns>
     public static PdfObject Repair(PdfObject body, PdfAProfile profile)
     {
-        if (body is not PdfDictionary annotation || annotation.GetName("Subtype") is null)
+        if (body is not PdfDictionary annotation || annotation.GetName(SubtypeKey) is null)
         {
             return body;
         }

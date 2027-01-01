@@ -23,7 +23,7 @@ public sealed record PdfTextStyle
     /// <param name="rise">The baseline offset, in points.</param>
     /// <exception cref="ArgumentNullException"><paramref name="typeface"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The font size or horizontal scale is not greater than zero, or a value is not finite.</exception>
-    public PdfTextStyle(
+    public PdfTextStyle( // NOSONAR S107: published eight-parameter constructor; a parameter object would break the shipped API
         PdfTypeface typeface,
         double fontSize,
         PdfColor? color = null,
