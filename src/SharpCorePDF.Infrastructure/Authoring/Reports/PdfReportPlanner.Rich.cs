@@ -18,6 +18,11 @@ internal sealed partial class PdfReportPlanner
 
     private readonly record struct PageFootnote(int Number, IReadOnlyList<PdfReportRichLine> Lines, long EstimatedBytes);
 
+    private sealed class RichFirstLineState
+    {
+        public bool Invoked { get; set; }
+    }
+
     private async ValueTask PlanRichParagraphAsync(PdfReportRichParagraphElement paragraph)
     {
         var layout = richWorkspace.Layout(
@@ -115,91 +120,28 @@ internal sealed partial class PdfReportPlanner
                 return;
             }
 
-            for (var lineIndex = 0; lineIndex < lineCount; lineIndex++)
-            {
-                if (lines[lineIndex].Height > ContentHeight + Tolerance)
-                {
-                    throw new InvalidOperationException(
-                        $"A rich paragraph line is {lines[lineIndex].Height:0.###} points high and does not fit the {ContentHeight:0.###} point report content area.");
-                }
-            }
-
+            ValidateRichLineHeights(lines);
             var index = 0;
-            var firstInvoked = false;
+            var firstLineState = new RichFirstLineState();
 
             while (index < lineCount)
             {
-                var capacity = RichLinesThatFit(lines, index, Remaining);
+                var take = await ResolveRichChunkAsync(lines, index, options).ConfigureAwait(false);
 
-                if (capacity <= 0)
+                if (take == 0)
                 {
-                    if (IsFreshPage && !(inColumns && !columnExpanded))
-                    {
-                        throw new InvalidOperationException(
-                            $"A rich paragraph line is {lines[index].Height:0.###} points high and does not fit the {Remaining:0.###} points left in the content area.");
-                    }
-
-                    await NewPageAsync().ConfigureAwait(false);
                     continue;
-                }
-
-                var remaining = lineCount - index;
-                var take = remaining <= capacity
-                    ? remaining
-                    : ChooseParagraphChunk(options.BreakPolicy, remaining, capacity, RichLinesThatFit(lines, index, ContentHeight));
-
-                if (take < 0)
-                {
-                    if (IsFreshPage && !(inColumns && !columnExpanded))
-                    {
-                        take = Math.Max(1, capacity);
-                    }
-                    else
-                    {
-                        await NewPageAsync().ConfigureAwait(false);
-                        continue;
-                    }
                 }
 
                 var placed = 0;
 
                 while (placed < take)
                 {
-                    var line = lines[index];
-                    var top = CursorY;
-
-                    if (!TryPrepareLineFootnotes(line, top, out var entries, out var markerNumbers, out var delta))
+                    if (!await TryPlaceRichLineAsync(lines, index, placed, leftInset, firstLineAction, firstLineState).ConfigureAwait(false))
                     {
-                        if (placed == 0)
-                        {
-                            if (IsFreshPage && !(inColumns && !columnExpanded))
-                            {
-                                throw new InvalidOperationException(
-                                    $"Page {pageCount} cannot hold the line and its footnote in the {ContentHeight:0.###} point content area.");
-                            }
-
-                            await NewPageAsync().ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            await NewPageAsync().ConfigureAwait(false);
-                        }
-
                         break;
                     }
 
-                    var currentLeft = ContentLeft + leftInset;
-
-                    if (!firstInvoked)
-                    {
-                        firstInvoked = true;
-                        InvokeRichFirstLine(firstLineAction, currentLeft, top);
-                    }
-
-                    CommitLineFootnotes(entries, delta);
-                    EmitRichLine(line, currentLeft, top, markerNumbers);
-                    RecordWork();
-                    CursorY = top + line.Height;
                     index++;
                     placed++;
                 }
@@ -214,6 +156,100 @@ internal sealed partial class PdfReportPlanner
         {
             budget.Release(layout.EstimatedBytes);
         }
+    }
+
+    private bool FreshPageCannotBreak => IsFreshPage && !(inColumns && !columnExpanded);
+
+    private void ValidateRichLineHeights(IReadOnlyList<PdfReportRichLine> lines)
+    {
+        for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
+        {
+            if (lines[lineIndex].Height > ContentHeight + Tolerance)
+            {
+                throw new InvalidOperationException(
+                    $"A rich paragraph line is {lines[lineIndex].Height:0.###} points high and does not fit the {ContentHeight:0.###} point report content area.");
+            }
+        }
+    }
+
+    private async ValueTask<int> ResolveRichChunkAsync(
+        IReadOnlyList<PdfReportRichLine> lines,
+        int index,
+        PdfReportParagraphOptions options)
+    {
+        var capacity = RichLinesThatFit(lines, index, Remaining);
+
+        if (capacity <= 0)
+        {
+            ThrowIfRichLineCannotAdvance(lines[index].Height, Remaining);
+            await NewPageAsync().ConfigureAwait(false);
+            return 0;
+        }
+
+        var remaining = lines.Count - index;
+        var take = remaining <= capacity
+            ? remaining
+            : ChooseParagraphChunk(options.BreakPolicy, remaining, capacity, RichLinesThatFit(lines, index, ContentHeight));
+
+        if (take >= 0)
+        {
+            return take;
+        }
+
+        if (!FreshPageCannotBreak)
+        {
+            await NewPageAsync().ConfigureAwait(false);
+            return 0;
+        }
+
+        return Math.Max(1, capacity);
+    }
+
+    private void ThrowIfRichLineCannotAdvance(double lineHeight, double remaining)
+    {
+        if (FreshPageCannotBreak)
+        {
+            throw new InvalidOperationException(
+                $"A rich paragraph line is {lineHeight:0.###} points high and does not fit the {remaining:0.###} points left in the content area.");
+        }
+    }
+
+    private async ValueTask<bool> TryPlaceRichLineAsync(
+        IReadOnlyList<PdfReportRichLine> lines,
+        int index,
+        int placed,
+        double leftInset,
+        RichFirstLineAction firstLineAction,
+        RichFirstLineState firstLineState)
+    {
+        var line = lines[index];
+        var top = CursorY;
+
+        if (!TryPrepareLineFootnotes(line, top, out var entries, out var markerNumbers, out var delta))
+        {
+            if (placed == 0 && FreshPageCannotBreak)
+            {
+                throw new InvalidOperationException(
+                    $"Page {pageCount} cannot hold the line and its footnote in the {ContentHeight:0.###} point content area.");
+            }
+
+            await NewPageAsync().ConfigureAwait(false);
+            return false;
+        }
+
+        var currentLeft = ContentLeft + leftInset;
+
+        if (!firstLineState.Invoked)
+        {
+            firstLineState.Invoked = true;
+            InvokeRichFirstLine(firstLineAction, currentLeft, top);
+        }
+
+        CommitLineFootnotes(entries, delta);
+        EmitRichLine(line, currentLeft, top, markerNumbers);
+        RecordWork();
+        CursorY = top + line.Height;
+        return true;
     }
 
     private static int RichLinesThatFit(IReadOnlyList<PdfReportRichLine> lines, int start, double height)
