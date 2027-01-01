@@ -316,14 +316,14 @@ public sealed partial class PdfEditEngine
     /// <param name="Identifier">The identifier of this revision: the second element of the <c>ID</c> entry, and the first too unless a permanent one is given.</param>
     /// <param name="Security">The encryption of the result, or <see langword="null"/> when it is written in the clear.</param>
     /// <param name="PreviousXref">The cross-reference section this revision chains to, or <see langword="null"/> for a complete document.</param>
-    /// <param name="PermanentIdentifier">The first element of the source's <c>ID</c>, kept by an appended revision, or <see langword="null"/>.</param>
+    /// <param name="PermanentId">The first element of the source's <c>ID</c>, kept by an appended revision, or <see langword="null"/>.</param>
     /// <param name="AsStream">Whether the section is a cross-reference stream, because the document the revision is appended to uses them.</param>
     private readonly record struct TrailerRevision(
         int? InfoNumber,
         PdfString Identifier,
         PdfSecurityWriter? Security,
         long? PreviousXref,
-        PdfString? PermanentIdentifier,
+        PdfString? PermanentId,
         bool AsStream);
 
     /// <summary>Writes the cross-reference table, the trailer and the closing bytes of the document.</summary>
@@ -345,7 +345,7 @@ public sealed partial class PdfEditEngine
             "ID",
             new PdfArray(new PdfObject[]
             {
-                revision.PermanentIdentifier ?? revision.Identifier,
+                revision.PermanentId ?? revision.Identifier,
                 revision.Identifier,
             }));
 

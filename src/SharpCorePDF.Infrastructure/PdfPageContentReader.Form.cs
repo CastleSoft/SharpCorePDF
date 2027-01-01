@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
@@ -141,7 +142,7 @@ public sealed partial class PdfPageContentReader
             });
         }
 
-        private bool TryResolveField(PdfObject? value, int depth, out PdfDictionary? dictionary)
+        private bool TryResolveField(PdfObject? value, int depth, [NotNullWhen(true)] out PdfDictionary? dictionary)
         {
             dictionary = null;
 
