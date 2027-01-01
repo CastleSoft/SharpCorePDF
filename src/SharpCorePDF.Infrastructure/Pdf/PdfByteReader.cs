@@ -180,25 +180,7 @@ internal static class PdfByteReader
 
                         filled += read;
                         total += read;
-
-                        if (total > maxBytes)
-                        {
-                            throw PdfLimitInfo.Attach(
-                                new PdfSourceFormatException(
-                                    sourceName,
-                                    $"the document is longer than the configured limit of {maxBytes} bytes."),
-                                new PdfLimitInfo
-                                {
-                                    LimitName = PdfLimitNames.MaxSourceBytes,
-                                    Stage = PdfLimitStages.ReadSource,
-                                    Operation = "read document",
-                                    SourceName = sourceName,
-                                    ActualValue = total,
-                                    ConfiguredLimit = maxBytes,
-                                    Unit = ByteUnit,
-                                    Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
-                                });
-                        }
+                        EnsureSourceLimit(total, maxBytes, sourceName);
                     }
                 }
                 catch
@@ -316,6 +298,30 @@ internal static class PdfByteReader
 
         bytes = segment.Array;
         return true;
+    }
+
+    private static void EnsureSourceLimit(long total, long maxBytes, string sourceName)
+    {
+        if (total <= maxBytes)
+        {
+            return;
+        }
+
+        throw PdfLimitInfo.Attach(
+            new PdfSourceFormatException(
+                sourceName,
+                $"the document is longer than the configured limit of {maxBytes} bytes."),
+            new PdfLimitInfo
+            {
+                LimitName = PdfLimitNames.MaxSourceBytes,
+                Stage = PdfLimitStages.ReadSource,
+                Operation = "read document",
+                SourceName = sourceName,
+                ActualValue = total,
+                ConfiguredLimit = maxBytes,
+                Unit = ByteUnit,
+                Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
+            });
     }
 
     private static long TryGetLength(Stream source)
