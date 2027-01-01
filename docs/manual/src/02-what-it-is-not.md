@@ -140,9 +140,10 @@ records a warning.
 - Damaged documents are repaired where repair is safe and reported through warnings. When repair is
   not possible, inspection throws `PdfSourceFormatException` instead of returning a half-truth.
 - Inspection reads the whole source into memory (bounded by `MaxSourceBytes`) by default. A seekable
-  source can opt into the seek-based lazy path (Chapters 8 and 10), which reads through a bounded cache
-  behind positioned reads instead of materialising the file; it is still a document-level operation, not a
-  streaming scan.
+  source can opt into the seek-based lazy path with `UseSeekBasedRead`, or enable
+  `UseAutomaticSeekBasedRead` so large seekable sources are selected automatically (Chapters 8 and 10);
+  it reads through a bounded cache behind positioned reads instead of materialising the file, and is
+  still a document-level operation, not a streaming scan.
 
 ## Not a service, not a CLI
 

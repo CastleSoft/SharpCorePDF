@@ -49,7 +49,7 @@ public sealed class PdfObjectInspector : IPdfDocumentObjectInspector
         string? password = null,
         CancellationToken cancellationToken = default)
     {
-        var document = await reader
+        using var document = await reader
             .OpenAsync(sourceName, content, password, cancellationToken)
             .ConfigureAwait(false);
         var warnings = new List<PdfWarning>();
@@ -72,7 +72,7 @@ public sealed class PdfObjectInspector : IPdfDocumentObjectInspector
         string? password = null,
         CancellationToken cancellationToken = default)
     {
-        var document = await reader
+        using var document = await reader
             .OpenAsync(sourceName, content, password, cancellationToken)
             .ConfigureAwait(false);
         var warnings = new List<PdfWarning>();

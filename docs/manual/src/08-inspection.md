@@ -435,11 +435,39 @@ operation copies only the objects the selected pages reach, and the output is by
 full-read path. A non-seekable stream, and every reader with the option off, keeps the existing `byte[]`
 path unchanged.
 
+For a caller who does not want to choose the path per file, enable the additive automatic policy instead:
+
+```csharp
+var options = PdfEngineOptions.Default with
+{
+    UseAutomaticSeekBasedRead = true,
+    // Optional: move the threshold (default 64 MiB). Sources at or above it use the lazy path.
+    AutomaticSeekBasedReadThresholdBytes = 64L * 1024 * 1024,
+};
+```
+
+With `UseAutomaticSeekBasedRead = true` and `UseSeekBasedRead` left off, a seekable source whose length is
+at least the threshold uses the seek-based path automatically; smaller seekable sources and non-seekable
+streams keep the full-read path. Merge and edit services inspect the source length through
+`IPdfDocumentReader.PrefersSeekBasedReadFor(long)` so a small source under the automatic policy still takes
+the materialised-bytes fast path. Setting both flags keeps the explicit `UseSeekBasedRead` semantics (the
+lazy path for every seekable source, encrypted documents refused). The default of both flags is off, so
+existing callers see no behaviour change.
+
+Automatic selection is designed to be transparent to callers who did not ask for the lazy path:
+encrypted documents fall back to the full-read path when they fit `MaxSourceBytes` (an encrypted file past
+the limit is refused with `PdfUnsupportedFeatureException` naming `MaxSourceBytes`), damaged tables follow
+the same fallback/refusal rule as the explicit path, and non-seekable streams remain full-read. Migrating
+from `UseSeekBasedRead = true` is a one-line change when transparent encrypted fallback and size-based
+selection are wanted; keep the explicit flag when encrypted documents should be refused rather than opened
+through the full-read path.
+
 The seek path records and enforces its limits:
 
-- **Encrypted documents are refused** with `PdfUnsupportedFeatureException` whose feature name is
-  `seek-based read of encrypted documents`. Leave `UseSeekBasedRead` off for encrypted files; the default
-  path still opens them with a password exactly as described earlier in this chapter.
+- **Encrypted documents are refused by explicit selection** with `PdfUnsupportedFeatureException` whose
+  feature name is `seek-based read of encrypted documents`. Leave `UseSeekBasedRead` off for encrypted
+  files, or use `UseAutomaticSeekBasedRead` so files within `MaxSourceBytes` fall back transparently; the
+  default path still opens them with a password exactly as described earlier in this chapter.
 - **A damaged or missing cross-reference table** cannot be repaired by the whole-file scan the seek path
   deliberately avoids. The reader falls back to the full-read recovery path when the document fits
   `MaxSourceBytes`, producing the same rebuilt-table warning as the default path; larger damaged files throw
@@ -447,9 +475,12 @@ The seek path records and enforces its limits:
 - **Linearized files** are readable through the ordinary `/Prev` and `/XRefStm` chain; the hint tables are
   not used, and the reader looks for `startxref` in the last 4 KiB (then the last 1 MiB) of a seekable
   source.
-- **Operations that need contiguous bytes stay on the full-read path:** `ReadWithBytesAsync`, incremental
-  edits, PDF/A-profile edits, and `IPdfLayoutReader.OpenAsync` sessions (the application service disposes the
-  stream when `OpenAsync` returns, so the session keeps the bytes). One-shot layout reads use the lazy path.
+- **Operations that need contiguous bytes stay on the full-read path:** `ReadWithBytesAsync`, PDF/A-profile
+  edits, and `IPdfLayoutReader.OpenAsync` sessions (the application service disposes the stream when
+  `OpenAsync` returns, so the session keeps the bytes). One-shot layout reads use the lazy path. Incremental
+  edits use the lazy reader when selected: prior bytes are streamed through the bounded page cache into the
+  destination, producing the same result bytes; encrypted and rebuilt-table sources keep their existing
+  plan-validation refusals.
 - Documents larger than the parser's `int` offset range (about 2 GiB) are refused with
   `PdfUnsupportedFeatureException` (`seek-based read`).
 - A malformed stream with a missing or wrong `/Length` is still delimited by scanning for `endstream`; on
@@ -462,6 +493,19 @@ Positioned reads honour `MaxSeekReadBytes` (default 1 GiB), `SeekReadTimeout` (d
 caller's `CancellationToken`. Reaching the byte budget or the deadline throws `PdfReadLimitException`;
 cancelling throws `OperationCanceledException`. Chapter 10 lists the options and how to bind them from
 configuration.
+
+### What the full-read path costs
+
+The default `byte[]` path stays predictable in memory: a source whose length is known is read directly into
+one exact array (about 1.00× its size in managed allocation, no rented intermediate copy and no huge buffer
+cached in the shared pool); an unknown-length stream is gathered in reusable 1 MiB pool chunks and copied
+once into its exact result array, so peak live memory is roughly twice its size while allocation is the
+result plus pool misses. `MaxSourceBytes` is checked before a known-length array is allocated and as each
+unknown-length chunk arrives. Limit refusals keep their existing exception types and messages and attach uniform `PdfLimitInfo`
+metadata through `Exception.Data` and `PdfLimitInfo.TryGet` (with legacy `LimitName`/`LimitValue` keys
+also present; for example `"MaxSourceBytes"`, `"MaxSeekReadBytes"`, `"SeekReadTimeout"`, `"Array.MaxLength"`).
+See Chapter 9 and
+[ADR-0017](../../docs/adr/0017-full-read-materialization-and-bounded-backing.md) for the measured options.
 
 ## One-call diagnostics
 

@@ -978,6 +978,77 @@ The first and last page of the padded fixture match the full-read baseline text,
 `PdfSeekBasedReaderTests`, including the refusal cases (encrypted, recovery-damaged over the limit,
 truncated stream) and the cancellation/deadline/budget tests.
 
+### Issue #73: stage profile and page-cache disposal (2027-01-01)
+
+The comparison report's 216 KB inspect and 281 KB text on the 500/560 MiB ABeeZee fixtures came from one
+avoidable cost: a seek-based `PdfDocumentBuffer` rented 64 KiB pages from `ArrayPool<byte>.Shared`, but
+`PdfFileReader` was never disposed, so the rented pages were never returned. Every open therefore rented
+three or four fresh 64 KiB arrays (192-256 KiB) for the cross-reference, page-tree and content pages.
+`PdfFileReader` is now `IDisposable`, `PdfDocumentBuffer.Dispose()` returns its pages to the pool, and every
+read, merge and edit closes the reader (or the edit/merge source set that owns it) when the operation ends.
+On a cold process the first open still rents those pages once; subsequent opens reuse them.
+
+Recorded on 2027-01-01, .NET 11.0.1, Arm64, workstation GC (`server GC False`), 18 logical cores, one
+process, median of three rounds after two warm-ups, using the deterministic 2-page Lato TrueType sentinel
+fixture grown by comment padding in `tools/SharpCorePDF.Measure -- --profile-lazy`:
+
+- source document: 11,755 B, SHA-256 `0D58A428C0C55FB3DF7C788654515AD322CAEA3B712FAB1ADF8C17B87A4F116D`
+- 500 MiB fixture: 524,288,000 B, SHA-256 `D5B3E8BDE365D100DA294AB900D1171F1F828287F0F7F375680F58E7A78917F9`
+- 560 MiB fixture: 587,202,560 B, SHA-256 `3D986EBAAE30DC80799350075BA1C1FAB3723E74A8B3908FFBC973C9BB5C631D`
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --profile-lazy
+```
+
+| Stage | 500 MiB allocated B | 560 MiB allocated B | Notes |
+| --- | ---: | ---: | --- |
+| stream open (`FileStream`) | 1,720 | 1,720 | caller-owned file handle |
+| `PdfSeekSource` + `PdfDocumentBuffer` | 1,928 | 1,928 | cache dictionary/LRU nodes only when pages are warm |
+| header + xref/trailer (`PdfFileReader`) | 10,032 | 10,032 | includes stream/source above |
+| page tree walk | 18,560 | 18,560 | includes open above |
+| inspect result (`Describe`) | 20,536 | 20,536 | engine-level, includes open |
+| **inspect (public API)** | **20,760** | **20,760** | before this change: **217,416** |
+| selected-page open | 10,192 | 10,192 | engine-level |
+| page content decode | 21,232 | 21,232 | includes open and decode |
+| glyph collection | 63,136 | 63,136 | includes open, decode and glyphs |
+| **text page 1 (public API)** | **76,424** | **76,424** | before: **273,080** |
+| **text last page (public API)** | **76,288** | **76,288** | before: **272,944** |
+
+Allocations are `GC.GetTotalAllocatedBytes(precise: true)` over the whole operation; wall times in this run
+were 3.5-8.0 ms per row and are omitted from the budget because they are machine/load sensitive. The target
+budgets from issue #73 are **≤150 KiB for lazy inspect** and **≤250 KiB for selected-page text**; the
+measured steady-state numbers are 20,760 B and 76,288-76,424 B. The first open in a fresh process pays the
+pool's one-time 64 KiB page rents (about 217 KB), which is still a small constant, and every later open
+reuses the returned pages. The fixture is Lato TrueType rather than the comparison report's ABeeZee file,
+so the text figures are not byte-for-byte comparable to the older 281,200 B row; inspect is font-independent
+and agrees with the older 216,104 B row within the fixture's object layout. Warm OS page cache, workstation
+GC and managed-only accounting all still apply: native/RSS is not measured here.
+
+`PdfSeekBasedReaderTests.Budgets.cs` pins the two budgets and 500/560 MiB parity with the full-read
+baseline for page count, metadata, pages, warnings, text, geometry and glyphs. On the 600 MiB generated
+fixture (`-- --lazy`) the same change moves lazy inspect from about 0.2 MB to effectively 0.0 MB and lazy
+text from about 0.3 MB to about 0.2 MB, with the first text call paying any page still not warm in the
+pool.
+
+### Issue #74: automatic selection for large seekable sources (2027-01-01)
+
+`PdfEngineOptions.UseAutomaticSeekBasedRead` (default `false`) and
+`AutomaticSeekBasedReadThresholdBytes` (default 64 MiB) are additive: an explicit `UseSeekBasedRead` still
+wins, and both flags off keep the 1.14.0 full-read default. With automatic selection on, a seekable source
+at or above the threshold uses the seek-based path, smaller seekable sources and non-seekable streams keep
+the full-read path, encrypted documents and recovery-damaged tables within `MaxSourceBytes` fall back to
+the full-read path, and ones past the limit are refused with `PdfSourceFormatException` or
+`PdfUnsupportedFeatureException` naming `MaxSourceBytes`. `IPdfDocumentReader.PrefersSeekBasedReadFor(long)`
+(defaulting to `PrefersSeekBasedRead`) lets merge and edit keep the materialised-bytes fast path for small
+sources under an automatic policy while avoiding materialisation for large ones.
+
+Tests in `PdfSeekBasedReaderTests.Automatic.cs` cover the default-flag and explicit-flag compatibility,
+threshold boundary selection, a 65 MiB seekable `FileStream` inspected with only the additive option
+(allocated under 512 KiB, versus the 65 MiB full read), a 560 MiB seekable source past the default
+`MaxSourceBytes`, encrypted fallback and over-limit refusal, damaged-xref fallback and refusal,
+non-seekable fallback and refusal, cancellation/byte-budget/deadline limits, stream ownership, and parity of
+inspection, text, glyphs, merge and edit bytes against the full-read path.
+
 ## 16. Streaming report rendering (2026-12-31)
 
 [`adr/0009-streaming-report-rendering.md`](adr/0009-streaming-report-rendering.md) adds the bounded-memory
@@ -1593,3 +1664,166 @@ deliberate reviewed change: update `BUDGETS` in `docs/tools/check-memory-budgets
 `PdfDocumentBuilderTests.Memory.cs` together, then rerun the commands above on a quiet machine. Do not edit
 an artifact or loosen a ceiling to hide an unexplained regression; record the profile and reason first.
 
+## 23. Full-read materialization and bounded backing (2027-01-01)
+
+[`adr/0017-full-read-materialization-and-bounded-backing.md`](adr/0017-full-read-materialization-and-bounded-backing.md)
+records the issue #75 spike and decision for the `byte[]` full-read path. The old `PdfByteReader.ReadAllAsync`
+rented an array of the source length and copied it into a second exact array: a cold `ReadAllAsync` of the
+500 MiB fixture allocated **1,061,195,856 B** (~2.02×) and returned a 536,870,912 B rented buffer to the
+shared pool. The new path reads a known-length source directly into one exact array; the same cold read now
+allocates **524,315,944 B** (~1.00005×), and a full inspect allocates 524,313,480 B. Unknown-length streams
+use bounded 1 MiB pooled chunks and one exact result array; refusals keep `MaxSourceBytes` and attach
+uniform `PdfLimitInfo` metadata (with legacy `Exception.Data["LimitName"]`/`["LimitValue"]` keys kept for compatibility).
+
+Recorded on 2027-01-01, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`), one
+process, median of three rounds after warm-up:
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --full-read-backing
+```
+
+The fixture is the deterministic 2-page Lato sentinel document padded to 100 MiB (104,857,600 B, SHA-256
+`C8DB2AFE6CCC0D973F6CD7A5FB3F2B20271F0A7862D38428EBD272DDD284E835`; source 11,755 B, SHA-256
+`0D58A428C0C55FB3DF7C788654515AD322CAEA3B712FAB1ADF8C17B87A4F116D`).
+
+| Backing option | Managed allocated | × input | Wall |
+| --- | ---: | ---: | ---: |
+| `File.ReadAllBytes` | 104,859,336 B | 1.00 | 11.0 ms |
+| default full-read inspect (`byte[]`, direct exact read) | 104,879,328 B | 1.00 | 197.1 ms |
+| `ReadWithBytesAsync` (`byte[]` contract) | 104,878,704 B | 1.00 | 205.8 ms |
+| windowed positioned reads (`UseSeekBasedRead`, bounded cache) | **20,928 B** | 0.0002 | 3.96 ms |
+| segmented pooled scan prototype (1 MiB `ArrayPool` chunks) | **2,400 B** | 0.00002 | 9.92 ms |
+| BCL memory-mapped scan prototype (`MemoryMappedFile` + `ReadArray`) | **2,536 B** | 0.00002 | 83.11 ms |
+
+The windowed path is the product lazy reader with parity coverage. Segmented and memory-mapped scans are
+prototype raw reads only: the parser addresses absolute offsets and still needs a large offset-mapping
+rewrite to consume segments, while the mapped scan was slower in this harness and adds OS/file-lifetime
+and platform/AOT/trimming caveats. Both prototypes therefore stay out of the shipped packages, as ADR-0017
+records. Correctness parity is pinned by `PdfSeekBasedReaderTests.Materialization.cs` (exact one-array
+allocation, truncated-length streams, 100/500/560 MiB limit metadata, unknown-length bounds, lazy
+incremental parity for `SafeWebCore` and the xref-stream `Modern.pdf`, bounded 8 MiB incremental edit and
+encrypted/rebuilt-table refusals) beside the existing lazy budget/parity tests. Caveats: managed allocation
+only (no RSS/native), warm OS page cache, workstation GC, and prototype rows measure raw reads without
+parsing.
+
+## 24. Large-file head-to-head and regression gates (issue #76, 2027-01-01)
+
+Issue #76 adds a deterministic large-file leg to `benchmarks/SharpCorePDF.Competitive` so current-release
+large-file rows are reproducible instead of remaining one-off 1.14.0 probes. `--large-files` (with an
+optional `--large-file-sizes` comma list and `--engine`) generates the shared 2-page Lato TrueType sentinel
+PDF (11,755 B, SHA-256 `0D58A428C0C55FB3DF7C788654515AD322CAEA3B712FAB1ADF8C17B87A4F116D`; first page
+`FIRST-PAGE-SENTINEL`, last page `LAST-PAGE-SENTINEL`), pads it with 81-byte comment lines before
+`startxref` to 100 MiB (104,857,600 B, SHA-256
+`C8DB2AFE6CCC0D973F6CD7A5FB3F2B20271F0A7862D38428EBD272DDD284E835`), 500 MiB (524,288,000 B, SHA-256
+`D5B3E8BDE365D100DA294AB900D1171F1F828287F0F7F375680F58E7A78917F9`) and 560 MiB (587,202,560 B, SHA-256
+`3D986EBAAE30DC80799350075BA1C1FAB3723E74A8B3908FFBC973C9BB5C631D`), and writes `large-files.json` and
+`large-files.md`. Fixtures are generated locally under `%TEMP%\scpdf-assets` from the repository's
+`Lato-Regular.ttf`; the harness downloads nothing. Competitor packages stay isolated in the harness lock
+file and are never referenced by `src/`, `tests/` or shipped packages.
+
+Recorded on 2027-01-01, .NET 10.0.16 (the competitive harness targets `net10.0`), Windows 10.0.28000 Arm64,
+18 logical processors, workstation GC (`ServerGarbageCollection=false`), invariant globalization, Release,
+with SharpCorePDF `1.14.0+87483cdb16fe28bad16ec7268c99f4cc5888c491` and OpenNetPDF
+`0.1.0+f678cb35991fa00094b807d7b281a7b67a7ccc9e` (NuGet `OpenNetPdf` 0.1.0, pinned in
+`benchmarks/SharpCorePDF.Competitive/packages.lock.json`):
+
+```powershell
+dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --large-files --large-file-sizes 100,500,560 --engine SharpCorePDF `
+  --warmups 1 --iterations 2 --output artifacts\large-files\sharp
+dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --large-files --large-file-sizes 100,500,560 --engine OpenNetPDF `
+  --warmups 0 --iterations 1 --output artifacts\large-files\opennet
+```
+
+SharpCorePDF rows are warmups 1 / measured iterations 2; OpenNetPDF rows are single-sample (warmups 0 /
+iterations 1) because its parser rescans the padded comment fixture on every operation and its 500/560 MiB
+full/lazy text rows take 40-46 s each. The page cache is warmed by fixture hashing and repeated operations;
+wall times are informational, fixture-specific and noisy, while managed allocation is the stable metric.
+These are separate processes per engine; both reports carry the same fixture hashes, environment and
+version pins.
+
+### Default-limit rows (no options raised)
+
+| Operation | 100 MiB median ms / B | 500 MiB median ms / B | 560 MiB median ms / B |
+| --- | ---: | ---: | ---: |
+| SharpCorePDF full inspect (default 512 MiB `MaxSourceBytes`) | 1,718.57 / 104,882,400 | 8,431.44 / 524,310,236 | Refused: `PdfSourceFormatException` `LimitName=MaxSourceBytes`, `LimitValue=536,870,912` |
+| SharpCorePDF full text, page 1 | 1,671.43 / 104,934,608 | 7,287.39 / 524,371,104 | Refused, same `MaxSourceBytes` limit |
+| SharpCorePDF full text, last page | 1,432.10 / 104,934,064 | 7,623.91 / 524,364,392 | Refused, same `MaxSourceBytes` limit |
+| OpenNetPDF preview/lazy/full inspect (default 256 MiB `MaxInputBytes`) | Refused `ResourceLimitExceeded (MaxWorkPerOperation)` | Refused `ResourceLimitExceeded (MaxInputBytes)` | Refused `ResourceLimitExceeded (MaxInputBytes)` |
+
+The 100/500 MiB default rows are not limit-bound, so they also serve as the full-path comparison for those
+sizes; only 560 MiB needs raised limits for SharpCorePDF's full path. OpenNetPDF default text rows were not
+separately emitted; its default inspect rows show the refusal in all three open modes.
+
+### Lazy/automatic and raised selected-page rows (median ms / median allocated B)
+
+| Operation | 100 MiB | 500 MiB | 560 MiB |
+| --- | ---: | ---: | ---: |
+| SharpCorePDF lazy inspect (`UseSeekBasedRead=true`) | 5.36 / 22,624 | 3.60 / 22,692 | 3.87 / 22,176 |
+| SharpCorePDF automatic inspect (`UseAutomaticSeekBasedRead=true`) | 5.13 / 22,176 | 3.52 / 22,176 | 3.95 / 22,176 |
+| SharpCorePDF lazy text, page 1 | 4.81 / 78,568 | 3.67 / 78,416 | 3.94 / 78,336 |
+| SharpCorePDF lazy text, last page | 4.81 / 78,432 | 3.53 / 78,200 | 4.02 / 78,200 |
+| OpenNetPDF preview inspect (raised) | 531.47 / 86,576 | 2,690.49 / 85,952 | 3,293.47 / 85,952 |
+| OpenNetPDF lazy inspect (raised) | 3,708.16 / 82,960 | 19,458.87 / 82,960 | 21,371.96 / 82,960 |
+| OpenNetPDF lazy text, page 1 (raised) | 4,724.07 / 250,136 | 19,888.86 / 249,896 | 22,247.98 / 249,920 |
+| OpenNetPDF lazy text, last page (raised) | 4,005.47 / 249,728 | 19,027.11 / 249,728 | 21,866.90 / 249,752 |
+
+OpenNetPDF raises `MaxInputBytes=1 GiB`, `MaxPages=10,000`, `MaxWorkPerOperation=1e9`,
+`MaxLifetimeWork=1e10`, `MaxLifetimeContentBytes=2e9`, `MaxContentOperatorsPerPage=1e6` and uses a
+five-minute deadline; text rows raise extraction `MaxGlyphs=1,000,000` and `MaxTextCodeUnits=10,000,000`.
+The SharpCorePDF lazy rows are slightly higher than the direct #73 profile (20,760/76,288-76,424 B) because
+the harness calls the public inspection/content services and measures the process-wide allocation of that
+whole operation.
+
+### Raised full-path rows (median ms / median allocated B)
+
+| Operation | 100 MiB | 500 MiB | 560 MiB |
+| --- | ---: | ---: | ---: |
+| SharpCorePDF full inspect (`MaxSourceBytes=1 GiB`) | default row 1,718.57 / 104,882,400 | default row 8,431.44 / 524,310,236 | 10,341.23 / 587,225,532 |
+| SharpCorePDF full text, page 1 (`MaxSourceBytes=1 GiB`) | default row 1,671.43 / 104,934,608 | default row 7,287.39 / 524,371,104 | 8,273.50 / 587,279,368 |
+| SharpCorePDF full text, last page (`MaxSourceBytes=1 GiB`) | default row 1,432.10 / 104,934,064 | default row 7,623.91 / 524,364,392 | 8,540.66 / 587,280,816 |
+| OpenNetPDF full inspect (raised) | 3,786.14 / 151,352 | 19,022.78 / 149,896 | 21,454.72 / 149,896 |
+| OpenNetPDF full text, page 1 (raised) | 7,869.30 / 372,464 | 40,514.39 / 353,640 | 44,983.04 / 354,312 |
+| OpenNetPDF full text, last page (raised) | 8,185.45 / 354,144 | 40,175.10 / 354,144 | 45,607.58 / 354,144 |
+
+Every completed row asserted `pages=2` (inspect) or `sentinel=present` (text); SharpCorePDF extracted
+72/71 characters on first/last page with 0 warnings, OpenNetPDF extracted 70/69 with the sentinel present,
+and the report contains no `Error` rows. Character counts differ because each engine's text shaping emits a
+different space/glyph count; the fixture assertion is the sentinel and page count, not cross-engine text
+equality.
+
+### Reading and gate results
+
+- Allocations are flat in file size on both lazy paths: ~22 KB inspect and ~78 KB selected-page text for
+  SharpCorePDF, ~86 KB preview / ~83 KB lazy inspect and ~250 KB lazy text for OpenNetPDF. The lazy memory
+  gap from 1.14.0 is closed; SharpCorePDF's full path still materialises its `byte[]` contract (~105/524/587
+  MB) while OpenNetPDF's full `Open` stays ~150 KB because it does not copy the whole source into a managed
+  array. OpenNetPDF's default 256 MiB limit refuses 500/560 MiB; SharpCorePDF's default 512 MiB limit
+  refuses 560 MiB only on the full-read path.
+- Wall time on this fixture is dominated by OpenNetPDF walking the 81-byte comment padding (0.5-3.3 s
+  preview, 3.7-21.5 s lazy/full open, 4-46 s text) versus SharpCorePDF's lazy seeks (3.5-5.4 ms). This is a
+  fixture-shape observation, not a general speed verdict; allocation and correctness are the stable rows.
+- `PdfSeekBasedReaderTests.Budgets.cs` enforces the #73/#75 lazy budgets on 500/560 MiB in every test leg:
+  inspect/automatic inspect ≤150 KiB (`153,600 B`) and selected-page text ≤250 KiB (`256,000 B`). As a
+  validation of the gate, a temporary `new byte[1024 * 1024]` allocation was injected into
+  `PdfFileReader`'s lazy construction path; both 500 and 560 MiB cases failed with
+  `Lazy inspect of the ... MiB fixture allocated 1064816 B, past the 153600 B budget.` and the change was
+  reverted. The gate therefore catches an intentional allocation regression without relying on timing.
+- `docs/tools/check-large-file-budgets.py` gates the harness JSON rows and metadata. `--self-test` checks a
+  clean synthetic report plus intentional lazy inspect/text allocation regressions, a missing sentinel, a
+  lazy row error, a missing automatic row and a missing required fixture size; all cases held. Running the
+  gate on the recorded SharpCorePDF report with `--require-size 100 --require-size 500 --require-size 560
+  --require-opennet --opennet-report artifacts\large-files\opennet\large-files.json` passed every lazy
+  allocation, sentinel, default-refusal and metadata gate (`large-file budgets: every gate holds`).
+- `.github/workflows/perf.yml` gains a weekly/dispatch `large-file-budgets` job (permissions `contents:
+  read`, timeout 30 minutes) that runs the gate self-test, the 100 MiB harness row with both engines
+  (`--warmups 1 --iterations 1`), the gate with `--require-size 100 --require-opennet`, and uploads the
+  JSON/Markdown report whether or not the gate holds (retention 14 days). It adds no runtime dependency to
+  shipped packages; competitors stay confined to the separate `SharpCorePDF.Competitive` project and lock
+  file. The 500/560 MiB budgets remain enforced on every test leg by the xUnit budget test; the weekly job
+  uses 100 MiB to keep the run practical.
+- Caveats: managed allocation only (no RSS/native heap), warm OS page cache, workstation GC, single
+  machine; OpenNetPDF rows are single-sample because of fixture-scan time; wall times are not gated; the
+  fixture is synthetic deterministic comment padding and is not a claim about arbitrary large PDFs;
+  `SharpCorePDF.Competitive` is not part of `SharpCorePDF.slnx` and must stay out of shipped/test packages.

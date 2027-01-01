@@ -43,6 +43,41 @@ What changed, from the point of view of someone who has to decide whether to ins
   slim path) and is also available through the `SharpCorePDF` meta package, so no package ID, existing
   public API or runtime dependency changes. See `docs/facade.md` and `docs/adr/0013-task-oriented-facade.md`.
 
+- **OpenNetPDF head-to-head large-file benchmarks and allocation regression gates (issue #76, epic #70).**
+  The isolated `benchmarks/SharpCorePDF.Competitive` harness gains `--large-files`/`--large-file-sizes`
+  on deterministic 2-page Lato sentinel PDFs padded to 100/500/560 MiB, measuring SharpCorePDF full, lazy
+  and automatic paths and OpenNetPDF preview, lazy and full paths with default-limit refusals kept separate
+  from raised-limit comparisons. Reports (`large-files.json`/`large-files.md`) carry exact pins, fixture
+  SHA-256, OS/runtime/GC, warmups/iterations and command lines. `docs/tools/check-large-file-budgets.py`
+  gates the lazy allocation budgets (150 KiB inspect, 250 KiB selected-page text) from the JSON and has a
+  self-test for intentional regressions; the weekly `perf` workflow runs the 100 MiB row with least
+  privilege. The 500/560 MiB budgets stay enforced in `PdfSeekBasedReaderTests.Budgets.cs`; scoreboard,
+  measurements §24 and the comparison-report refresh process record the same-machine rows and caveats. No
+  product API, runtime dependency or competitor reference was added to shipped packages or tests.
+
+- **Automatic seek-based reading for large seekable sources (issue #74, epic #70).** Additive
+  `PdfEngineOptions.UseAutomaticSeekBasedRead` (default `false`) and
+  `AutomaticSeekBasedReadThresholdBytes` (default 64 MiB) select the bounded lazy path for seekable
+  sources at or above the threshold without setting `UseSeekBasedRead`; small seekable sources and
+  non-seekable streams keep the full-read path. Automatic selection falls back transparently to full-read
+  for encrypted documents and recovery-damaged tables within `MaxSourceBytes`, refuses them with existing
+  limit diagnostics past it, and honours `MaxSeekReadBytes`, `SeekReadTimeout` and cancellation. Explicit
+  `UseSeekBasedRead` semantics (including encrypted refusal) and the all-off default are unchanged.
+  `IPdfDocumentReader.PrefersSeekBasedReadFor(long)` adds a default-implemented size-aware preference so
+  merge/edit keep the single-materialisation path for small sources. Snapshots are additive in
+  `PublicAPI.Unshipped.txt`; manual Chapters 8/10/11 and ADR-0008 document the policy and migration.
+
+- **Bounded full-read materialization and limit metadata (issue #75, epic #70).** `PdfByteReader` now reads
+  a known-length source directly into one exact `byte[]` instead of renting a pooled buffer and copying it
+  into a second array (cold 500 MiB allocation 1,061,195,856 B -> 524,315,944 B; no 512 MiB buffer retained
+  in `ArrayPool`), and gathers unknown-length streams in bounded 1 MiB pooled chunks before one exact copy.
+  `MaxSourceBytes`/`MaxSeekReadBytes`/`SeekReadTimeout`/`Array.MaxLength` refusals keep their existing
+  exception types and messages and add `LimitName`/`LimitValue` to `Exception.Data`. Incremental edits of
+  seekable sources now use the lazy reader when selected, streaming prior bytes through the bounded cache
+  with byte-identical output (encrypted and rebuilt-table plan-validation refusals preserved). ADR-0017
+  documents the spike (windowed, segmented pooled and BCL memory-mapped backing), measurements §23 and the
+  scoreboard record the evidence; no public API or runtime dependency was added.
+
 ### Changed
 
 - **Compact streaming navigation state (epic #71, issue #77).** `PdfStreamingDocumentWriter` now stores
@@ -100,6 +135,16 @@ What changed, from the point of view of someone who has to decide whether to ins
   `perf-streaming-memory`, stays off pull requests and adds no package/runtime dependency. ADR-0016,
   `docs/measurements.md` section 22, the scoreboard and `docs/workflows.md` document ceilings, caveats and
   the reviewed update process; no public API changes.
+
+### Fixed
+
+- **Lazy read page cache is returned to the pool (issue #73, epic #70).** `PdfFileReader` is disposable and
+  every read, merge and edit disposes it (or the source set that owns it) at the end of the operation, so
+  the 64 KiB pages a seek-based `PdfDocumentBuffer` rents from `ArrayPool<byte>.Shared` are reused instead
+  of being rented fresh on every open. On deterministic 500/560 MiB fixtures, steady-state lazy allocations
+  fall from 217,416 B to 20,760 B for open + inspect and from 273,080/272,944 B to 76,288-76,424 B for
+  first/last-page text. Behaviour, warnings, limits and output bytes are unchanged; budgets and parity are
+  pinned in `PdfSeekBasedReaderTests.Budgets.cs`, and the stage profile is in `docs/measurements.md` §15.
 
 ## [1.14.0] - 2027-01-01
 

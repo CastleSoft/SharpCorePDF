@@ -68,7 +68,7 @@ public sealed class PdfDocumentEditorService : IPdfDocumentEditor
             // once instead of twice.
             var engineContent = content;
             PdfDocumentInfo info;
-            var useSeekBasedPath = content.CanSeek && reader.PrefersSeekBasedRead;
+            var useSeekBasedPath = content.CanSeek && reader.PrefersSeekBasedReadFor(LengthOrUnknown(content));
 
             if (bytesReader is not null && !useSeekBasedPath)
             {
@@ -130,6 +130,25 @@ public sealed class PdfDocumentEditorService : IPdfDocumentEditor
         using var buffer = new MemoryStream();
         await ApplyAsync(source, plan, buffer, password, cancellationToken).ConfigureAwait(false);
         return buffer.ToArray();
+    }
+
+    /// <summary>Returns the length of a seekable stream, or a negative value when it cannot be read.</summary>
+    /// <param name="content">The stream to measure.</param>
+    /// <returns>The length in bytes, or <c>-1</c>.</returns>
+    private static long LengthOrUnknown(Stream content)
+    {
+        try
+        {
+            return content.Length;
+        }
+        catch (NotSupportedException)
+        {
+            return -1;
+        }
+        catch (ObjectDisposedException)
+        {
+            return -1;
+        }
     }
 
     /// <inheritdoc />

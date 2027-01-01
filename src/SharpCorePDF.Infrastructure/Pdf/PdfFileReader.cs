@@ -10,7 +10,7 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// Every resolved object is cached, so resolving an object twice costs nothing. Objects stored inside
 /// object streams are extracted the first time one of them is asked for.
 /// </remarks>
-internal sealed partial class PdfFileReader
+internal sealed partial class PdfFileReader : IDisposable
 {
     private readonly PdfDocumentBuffer data;
     private readonly PdfEngineOptions options;
@@ -78,8 +78,23 @@ internal sealed partial class PdfFileReader
     /// <summary>Gets a value indicating whether the document is read through positioned reads.</summary>
     internal bool IsSeekBased => data.IsSeekBased;
 
+    /// <summary>Returns the cached pages of a seek-based read to the pool.</summary>
+    /// <remarks>
+    /// A contiguous read holds the caller's array and does nothing here. A seek-based read rents its
+    /// cached pages from the shared pool, so disposing the reader at the end of an operation lets the
+    /// next read reuse them instead of renting fresh 64 KiB pages each time.
+    /// </remarks>
+    public void Dispose() => data.Dispose();
+
     /// <summary>Gets the number of bytes the document occupies.</summary>
     internal long LengthBytes => data.Length;
+
+    /// <summary>Gets the last byte of the document.</summary>
+    internal byte LastDataByte => data.GetByte(data.Length - 1);
+
+    /// <summary>Writes the document bytes into a destination without materialising a seek-based source.</summary>
+    /// <param name="destination">The stream that receives the bytes.</param>
+    internal void CopyDataTo(Stream destination) => data.CopyTo(destination);
 
     /// <summary>Gets the version from the file header.</summary>
     public PdfVersion Version { get; }

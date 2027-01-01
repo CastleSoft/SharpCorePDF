@@ -67,6 +67,7 @@ internal sealed class PdfSeekSource
 
         maxBytes = options.MaxSeekReadBytes;
         started = Stopwatch.GetTimestamp();
+        timeoutMilliseconds = (long)options.SeekReadTimeout.TotalMilliseconds;
         timeoutTicks = options.SeekReadTimeout <= TimeSpan.Zero
             ? 0
             : (long)(options.SeekReadTimeout.TotalSeconds * Stopwatch.Frequency);

@@ -84,6 +84,16 @@ public sealed record PdfLimitInfo
         ArgumentNullException.ThrowIfNull(exception);
         ArgumentNullException.ThrowIfNull(info);
         exception.Data[DataKey] = info;
+
+        // Keep the pre-1.14.0 reader diagnostics keys available so callers reading LimitName/LimitValue
+        // directly keep working alongside the typed PdfLimitInfo surface.
+        exception.Data["LimitName"] = info.LimitName;
+
+        if (info.ConfiguredLimit is { } configuredLimit)
+        {
+            exception.Data["LimitValue"] = configuredLimit;
+        }
+
         return exception;
     }
 

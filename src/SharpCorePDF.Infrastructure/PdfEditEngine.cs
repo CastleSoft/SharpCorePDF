@@ -91,17 +91,38 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
 
         var started = Stopwatch.GetTimestamp();
         var profile = plan.Output.PdfAProfile;
-        var allowSeekBasedRead = !plan.Output.UseIncrementalUpdate && profile is null;
-        var reader = await PdfDocumentOpener
-            .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead)
-            .ConfigureAwait(false);
+        var incremental = plan.Output.UseIncrementalUpdate;
+        var allowSeekBasedRead = profile is null;
+        var origin = content.CanSeek ? content.Position : 0L;
+        PdfFileReader openedReader;
+
+        try
+        {
+            openedReader = await PdfDocumentOpener
+                .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead)
+                .ConfigureAwait(false);
+        }
+        catch (PdfUnsupportedFeatureException exception)
+            when (incremental
+                && allowSeekBasedRead
+                && content.CanSeek
+                && exception.Feature == "seek-based read of encrypted documents")
+        {
+            // An incremental encrypted edit was refused by EnsureIncrementalSource before the seek path
+            // allowed lazy reads for incremental updates. Keep that refusal rather than surfacing a
+            // different unsupported-feature exception for callers that had UseSeekBasedRead on.
+            content.Position = origin;
+            openedReader = await PdfDocumentOpener
+                .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead: false)
+                .ConfigureAwait(false);
+        }
+
+        using var reader = openedReader;
 
         if (reader.IsEncrypted && reader.Security is null)
         {
             throw new PdfEncryptionException(sourceName, reader.RequiresPassword);
         }
-
-        var incremental = plan.Output.UseIncrementalUpdate;
 
         if (incremental)
         {
@@ -159,7 +180,7 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
             }
         }
 
-        var sources = await OpenSourcesAsync(reader, plan, warnings, cancellationToken).ConfigureAwait(false);
+        using var sources = await OpenSourcesAsync(reader, plan, warnings, cancellationToken).ConfigureAwait(false);
         var form = new FormPlan();
         var layout = BuildLayout(sources, plan, form, warnings, out var layoutChanged);
 
@@ -360,7 +381,7 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
 
         try
         {
-            var reader = new PdfFileReader(recorded.CapturedBytes, "edited document", options, password);
+            using var reader = new PdfFileReader(recorded.CapturedBytes, "edited document", options, password);
 
             if (reader.IsEncrypted && reader.Security is null)
             {

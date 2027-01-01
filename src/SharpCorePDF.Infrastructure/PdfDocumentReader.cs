@@ -35,7 +35,12 @@ public sealed class PdfDocumentReader : IPdfDocumentReader, IPdfDocumentBytesRea
     public PdfEngineOptions Options => options;
 
     /// <inheritdoc />
-    public bool PrefersSeekBasedRead => options.UseSeekBasedRead;
+    public bool PrefersSeekBasedRead => options.UseSeekBasedRead || options.UseAutomaticSeekBasedRead;
+
+    /// <inheritdoc />
+    public bool PrefersSeekBasedReadFor(long sourceLength) =>
+        options.UseSeekBasedRead
+        || (options.UseAutomaticSeekBasedRead && sourceLength >= options.AutomaticSeekBasedReadThresholdBytes);
 
     /// <inheritdoc />
     public async Task<PdfDocumentInfo> ReadAsync(
@@ -47,7 +52,7 @@ public sealed class PdfDocumentReader : IPdfDocumentReader, IPdfDocumentBytesRea
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         ArgumentNullException.ThrowIfNull(content);
 
-        var reader = await PdfDocumentOpener
+        using var reader = await PdfDocumentOpener
             .OpenAsync(sourceName, content, options, password, cancellationToken)
             .ConfigureAwait(false);
 
@@ -73,7 +78,7 @@ public sealed class PdfDocumentReader : IPdfDocumentReader, IPdfDocumentBytesRea
             .ReadAllAsync(content, options.MaxSourceBytes, sourceName, cancellationToken)
             .ConfigureAwait(false);
 
-        var reader = new PdfFileReader(bytes, sourceName, options, password);
+        using var reader = new PdfFileReader(bytes, sourceName, options, password);
 
         return new PdfDocumentBytes
         {

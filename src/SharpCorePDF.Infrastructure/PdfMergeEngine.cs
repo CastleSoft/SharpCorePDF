@@ -88,7 +88,7 @@ public sealed partial class PdfMergeEngine : IPdfMergeEngine
             : null;
 
         var writer = new PdfWriter(capture ?? destination, request.Output.TargetVersion, options, security);
-        var context = new PdfMergeContext(request, writer, options, modificationDate)
+        using var context = new PdfMergeContext(request, writer, options, modificationDate)
         {
             CatalogNumber = writer.AllocateObject(),
             PagesNodeNumber = writer.AllocateObject(),

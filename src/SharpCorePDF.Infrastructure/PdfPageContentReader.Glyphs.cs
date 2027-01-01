@@ -62,7 +62,7 @@ public sealed partial class PdfPageContentReader
         string? password,
         CancellationToken cancellationToken)
     {
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         return ReadGlyphPages(reader, range, cancellationToken);
     }
 

@@ -17,6 +17,14 @@
 #   python3 docs/tools/check-perf-budget.py artifacts/perf/merge.json
 #   dotnet run -c Release --project ./tools/SharpCorePDF.Measure -- --memory-budgets --json artifacts/perf/streaming-memory.json
 #   python3 docs/tools/check-memory-budgets.py artifacts/perf/streaming-memory.json
+# The large-file job runs the cheaper 100 MiB row of the competitive harness and checks the lazy-path
+# allocation budgets (150 KiB inspect, 250 KiB selected-page text) from issues #73/#75. The 500/560 MiB
+# budgets are enforced on every test leg by PdfSeekBasedReaderTests.Budgets.cs; run the harness locally with
+# --large-file-sizes 100,500,560 to gate the full fixtures as well.
+#
+#   python3 docs/tools/check-large-file-budgets.py --self-test
+#   dotnet run -c Release --project ./benchmarks/SharpCorePDF.Competitive -- --large-files --large-file-sizes 100 --warmups 1 --iterations 1 --output artifacts/perf/large-files
+#   python3 docs/tools/check-large-file-budgets.py artifacts/perf/large-files/large-files.json --require-size 100 --require-opennet
 
 name: perf
 
@@ -88,5 +96,42 @@ jobs:
         with:
           name: perf-streaming-memory
           path: artifacts/perf/
+          if-no-files-found: warn
+          retention-days: 14
+
+  large-file-budgets:
+    name: Large-file lazy budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install the .NET SDKs
+        uses: ./.github/actions/dotnet-sdks
+
+      - name: Check the gate logic
+        run: python3 docs/tools/check-large-file-budgets.py --self-test
+
+      - name: Measure the large-file rows
+        run: >
+          dotnet run -c Release --project ./benchmarks/SharpCorePDF.Competitive --
+          --large-files --large-file-sizes 100 --warmups 1 --iterations 1
+          --output artifacts/perf/large-files
+
+      - name: Check the lazy-path allocation budgets
+        run: >
+          python3 docs/tools/check-large-file-budgets.py
+          artifacts/perf/large-files/large-files.json
+          --require-size 100 --require-opennet
+
+      # Kept whether or not the gate holds: a failed row is read from its numbers, not from its exit code.
+      - name: Upload the reading
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-large-files
+          path: artifacts/perf/large-files/
           if-no-files-found: warn
           retention-days: 14

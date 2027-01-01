@@ -35,57 +35,69 @@ public sealed partial class PdfEditEngine
         var stationery = new Dictionary<IPdfContentSource, PdfFileReader>(ReferenceEqualityComparer.Instance);
         var readers = new List<PdfFileReader> { document };
 
-        foreach (var operation in plan.Operations)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (operation is PdfStationeryOperation { Stationery: { } templates })
+            foreach (var operation in plan.Operations)
             {
-                foreach (var assignment in templates.Assignments)
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (operation is PdfStationeryOperation { Stationery: { } templates })
                 {
-                    await OpenStationeryAsync(
-                        assignment.Source,
-                        assignment.Password,
-                        stationery,
-                        readers,
-                        warnings,
-                        cancellationToken).ConfigureAwait(false);
+                    foreach (var assignment in templates.Assignments)
+                    {
+                        await OpenStationeryAsync(
+                            assignment.Source,
+                            assignment.Password,
+                            stationery,
+                            readers,
+                            warnings,
+                            cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (templates.Default is { } fallback)
+                    {
+                        await OpenStationeryAsync(
+                            fallback.Source,
+                            fallback.Password,
+                            stationery,
+                            readers,
+                            warnings,
+                            cancellationToken).ConfigureAwait(false);
+                    }
+
+                    continue;
                 }
 
-                if (templates.Default is { } fallback)
+                var (content, password, onePage) = operation switch
                 {
-                    await OpenStationeryAsync(
-                        fallback.Source,
-                        fallback.Password,
-                        stationery,
-                        readers,
-                        warnings,
-                        cancellationToken).ConfigureAwait(false);
+                    PdfImportPageOperation import => (import.Source, import.Password, false),
+                    PdfInsertPageOperation insert => (insert.Page, null, true),
+                    PdfAppendOperation append => (append.Source, append.Password, false),
+                    PdfOverlayOperation overlay => (overlay.Overlay, overlay.Password, true),
+                    _ => ((IPdfContentSource?)null, (string?)null, false),
+                };
+
+                if (content is null)
+                {
+                    continue;
                 }
 
-                continue;
+                documents[operation] = await ReadSourceAsync(content, password, onePage, warnings, cancellationToken)
+                    .ConfigureAwait(false);
+                readers.Add(documents[operation]);
             }
 
-            var (content, password, onePage) = operation switch
-            {
-                PdfImportPageOperation import => (import.Source, import.Password, false),
-                PdfInsertPageOperation insert => (insert.Page, null, true),
-                PdfAppendOperation append => (append.Source, append.Password, false),
-                PdfOverlayOperation overlay => (overlay.Overlay, overlay.Password, true),
-                _ => ((IPdfContentSource?)null, (string?)null, false),
-            };
-
-            if (content is null)
-            {
-                continue;
-            }
-
-            documents[operation] = await ReadSourceAsync(content, password, onePage, warnings, cancellationToken)
-                .ConfigureAwait(false);
-            readers.Add(documents[operation]);
+            return new EditSources(document, readers, documents, stationery);
         }
+        catch
+        {
+            foreach (var opened in readers)
+            {
+                opened.Dispose();
+            }
 
-        return new EditSources(document, readers, documents, stationery);
+            throw;
+        }
     }
 
     /// <summary>Opens one stationery document, unless an earlier assignment already opened it.</summary>
@@ -138,21 +150,29 @@ public sealed partial class PdfEditEngine
             .OpenAsync(displayName, stream, options, password, cancellationToken)
             .ConfigureAwait(false);
 
-        if (reader.IsEncrypted && reader.Security is null)
+        try
         {
-            throw new PdfEncryptionException(displayName, reader.RequiresPassword);
-        }
+            if (reader.IsEncrypted && reader.Security is null)
+            {
+                throw new PdfEncryptionException(displayName, reader.RequiresPassword);
+            }
 
-        if (reader.Pages.Count == 0)
-        {
-            throw new PdfEditPlanValidationException(
-                $"'{displayName}' has no pages, so no page can be copied from it.");
-        }
+            if (reader.Pages.Count == 0)
+            {
+                throw new PdfEditPlanValidationException(
+                    $"'{displayName}' has no pages, so no page can be copied from it.");
+            }
 
-        if (onePage && reader.Pages.Count != 1)
+            if (onePage && reader.Pages.Count != 1)
+            {
+                throw new PdfEditPlanValidationException(
+                    $"the page to insert must come from a one-page document, but '{displayName}' has {reader.Pages.Count} page(s).");
+            }
+        }
+        catch
         {
-            throw new PdfEditPlanValidationException(
-                $"the page to insert must come from a one-page document, but '{displayName}' has {reader.Pages.Count} page(s).");
+            reader.Dispose();
+            throw;
         }
 
         foreach (var warning in reader.Warnings.Where(warning => !warnings.Contains(warning)))
@@ -168,7 +188,7 @@ public sealed partial class PdfEditEngine
 /// The documents of one edit while it runs: the document being edited, the documents pages are copied
 /// from, and one copier per document writing into the single result.
 /// </summary>
-internal sealed class EditSources
+internal sealed class EditSources : IDisposable
 {
     private readonly IReadOnlyList<PdfFileReader> readers;
     private readonly Dictionary<PdfFileReader, PdfObjectCopier> copiers = [];
@@ -246,6 +266,15 @@ internal sealed class EditSources
         foreach (var reader in readers)
         {
             copiers[reader].Flush();
+        }
+    }
+
+    /// <summary>Disposes every document the edit opened.</summary>
+    public void Dispose()
+    {
+        foreach (var reader in readers)
+        {
+            reader.Dispose();
         }
     }
 }

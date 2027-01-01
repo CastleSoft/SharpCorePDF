@@ -39,3 +39,45 @@ segmentation (each engine's Docstrum) and reports blocks and words inside them, 
 up with the extraction rows. `scripts/sample-corpus.ps1` rebuilds a deterministic local robustness sample
 from repository assets, writes its SHA-256 lock and scores it — synthetic by design, never presented as
 an external corpus.
+
+### Large-file head-to-head (epic #70, issue #76)
+
+The deterministic large-file leg runs SharpCorePDF (full-read default, explicit lazy, automatic) and
+OpenNetPDF (preview, lazy and full) on 2-page Lato TrueType sentinel PDFs padded to 100/500/560 MiB with
+81-byte comment lines before `startxref`. The first page contains `FIRST-PAGE-SENTINEL` and the last page
+`LAST-PAGE-SENTINEL`; every completed row asserts the page count or sentinel, and default-limit refusals
+are recorded as `Refused` rather than counted as completed work. Fixtures are generated locally from the
+repository's `Lato-Regular.ttf` under `%TEMP%\scpdf-assets` (hashing an existing fixture reuses it); the
+harness downloads nothing.
+
+```powershell
+# SharpCorePDF: warm page pool (warmups >= 1) so the lazy rows measure steady-state allocations.
+dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --large-files --large-file-sizes 100,500,560 --engine SharpCorePDF `
+  --warmups 1 --iterations 2 --output artifacts\large-files\sharp
+
+# OpenNetPDF rescans the padded fixture on every operation and its 500/560 MiB rows take tens of
+# seconds each; the recorded scoreboard rows use one measured sample per row to keep the run practical.
+dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --large-files --large-file-sizes 100,500,560 --engine OpenNetPDF `
+  --warmups 0 --iterations 1 --output artifacts\large-files\opennet
+```
+
+Each output folder receives `large-files.json` (machine-readable rows with exact engine versions, limits,
+fixture SHA-256, environment, warmups/iterations and command line) and `large-files.md` (the same rows as
+tables). `--large-file-sizes` accepts a comma-separated list of MiB sizes. The scheduled `perf` workflow
+runs the cheaper 100 MiB row with both engines and checks the lazy allocation budgets:
+
+```powershell
+python3 docs\tools\check-large-file-budgets.py --self-test
+python3 docs\tools\check-large-file-budgets.py artifacts\large-files\sharp\large-files.json `
+  --require-size 100 --require-size 500 --require-size 560 --require-opennet `
+  --opennet-report artifacts\large-files\opennet\large-files.json
+```
+
+The gate holds lazy inspect/automatic inspect to 150 KiB and selected-page lazy text to 250 KiB; it also
+requires the sentinel work strings, pinned/environment metadata and no `Error` rows. Full-read rows are
+not allocation-gated because their `byte[]` contract intentionally materialises the source. The 500/560
+MiB budgets run on every test leg through `PdfSeekBasedReaderTests.Budgets.cs`, so the weekly workflow
+only needs the 100 MiB harness row. Competitor packages remain isolated in this project's lock file and
+are never referenced by `src/`, `tests/` or shipped packages.

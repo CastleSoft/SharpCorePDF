@@ -26,6 +26,8 @@ public sealed class PdfEngineOptionsTests
         Assert.False(options.VerifyOutput);
         Assert.True(options.WriteBinaryMarker);
         Assert.False(options.UseSeekBasedRead);
+        Assert.False(options.UseAutomaticSeekBasedRead);
+        Assert.Equal(64L * 1024 * 1024, options.AutomaticSeekBasedReadThresholdBytes);
         Assert.Equal(4 * 1024 * 1024, options.SeekCacheBytes);
         Assert.Equal(1024L * 1024 * 1024, options.MaxSeekReadBytes);
         Assert.Equal(TimeSpan.FromMinutes(10), options.SeekReadTimeout);
@@ -74,9 +76,14 @@ public sealed class PdfEngineOptionsTests
         Assert.Contains(
             (PdfEngineOptions.Default with { SeekReadTimeout = TimeSpan.Zero }).Validate(),
             error => error.Contains("SeekReadTimeout", StringComparison.Ordinal));
+        Assert.Contains(
+            (PdfEngineOptions.Default with { AutomaticSeekBasedReadThresholdBytes = -1 }).Validate(),
+            error => error.Contains("AutomaticSeekBasedReadThresholdBytes", StringComparison.Ordinal));
 
         Assert.Empty((PdfEngineOptions.Default with { SeekCacheBytes = 64 * 1024 }).Validate());
         Assert.Empty((PdfEngineOptions.Default with { MaxSeekReadBytes = 1024 }).Validate());
         Assert.Empty((PdfEngineOptions.Default with { SeekReadTimeout = TimeSpan.FromMilliseconds(1) }).Validate());
+        Assert.Empty((PdfEngineOptions.Default with { UseAutomaticSeekBasedRead = true }).Validate());
+        Assert.Empty((PdfEngineOptions.Default with { AutomaticSeekBasedReadThresholdBytes = 0 }).Validate());
     }
 }

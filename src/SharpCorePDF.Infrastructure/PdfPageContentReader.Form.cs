@@ -17,7 +17,7 @@ public sealed partial class PdfPageContentReader
         string? password = null,
         CancellationToken cancellationToken = default)
     {
-        var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
+        using var reader = await OpenAsync(sourceName, content, password, cancellationToken).ConfigureAwait(false);
         var warnings = new List<PdfWarning>();
 
         NoteClosedEncryption(reader, warnings);

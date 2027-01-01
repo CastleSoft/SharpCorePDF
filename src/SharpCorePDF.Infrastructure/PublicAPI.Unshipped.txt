@@ -55,6 +55,11 @@ SharpCorePDF.Facade.PdfFacadeOptions.MergeOutput.init -> void
 SharpCorePDF.Facade.PdfFacadeOptions.PdfFacadeOptions() -> void
 SharpCorePDF.Facade.PdfFacadeOptions.WithFixedIdentity(System.DateTimeOffset creationDate, string? documentId = null) -> SharpCorePDF.Facade.PdfFacadeOptions!
 SharpCorePDF.Facade.PdfTasks
+SharpCorePDF.Infrastructure.PdfDocumentReader.PrefersSeekBasedReadFor(long sourceLength) -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.AutomaticSeekBasedReadThresholdBytes.get -> long
+SharpCorePDF.Infrastructure.PdfEngineOptions.AutomaticSeekBasedReadThresholdBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseAutomaticSeekBasedRead.get -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseAutomaticSeekBasedRead.init -> void
 static SharpCorePDF.Facade.PdfCoverPage.operator !=(SharpCorePDF.Facade.PdfCoverPage? left, SharpCorePDF.Facade.PdfCoverPage? right) -> bool
 static SharpCorePDF.Facade.PdfCoverPage.operator ==(SharpCorePDF.Facade.PdfCoverPage? left, SharpCorePDF.Facade.PdfCoverPage? right) -> bool
 static SharpCorePDF.Facade.PdfFacadeOptions.Default.get -> SharpCorePDF.Facade.PdfFacadeOptions!

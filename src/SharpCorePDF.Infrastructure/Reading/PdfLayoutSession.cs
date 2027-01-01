@@ -153,6 +153,7 @@ internal sealed class PdfLayoutSession : IPdfLayoutSession
         }
 
         disposed = true;
+        reader?.Dispose();
         reader = null;
         glyphsByRange.Clear();
         order.Clear();
