@@ -22,6 +22,19 @@ public interface IPdfDocumentReader
     /// </remarks>
     bool PrefersSeekBasedRead => false;
 
+    /// <summary>
+    /// Gets a value indicating whether a merge or edit should hand this reader the source stream for a
+    /// source of the given length instead of the materialised bytes.
+    /// </summary>
+    /// <param name="sourceLength">The length of the seekable source in bytes, or a negative value when it is unknown.</param>
+    /// <returns><see langword="true"/> when the source stream should be handed to the engine.</returns>
+    /// <remarks>
+    /// The default returns <see cref="PrefersSeekBasedRead"/>, so existing readers keep their behaviour. A
+    /// reader with an automatic size policy overrides this to answer by length, so a small seekable source
+    /// under that policy keeps the materialised-bytes fast path while a large one avoids materialising.
+    /// </remarks>
+    bool PrefersSeekBasedReadFor(long sourceLength) => PrefersSeekBasedRead;
+
     /// <summary>Reads the structure of a document.</summary>
     /// <param name="sourceName">The name of the source, used in diagnostics.</param>
     /// <param name="content">A readable stream positioned at the start of the document.</param>

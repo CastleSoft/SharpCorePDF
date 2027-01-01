@@ -110,6 +110,28 @@ public sealed record PdfEngineOptions
     public bool UseSeekBasedRead { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether a large seekable source is read through the seek-based path
+    /// automatically, without the caller having to set <see cref="UseSeekBasedRead"/>.
+    /// </summary>
+    /// <remarks>
+    /// The default is <see langword="false"/>, so existing callers keep the full-read path unchanged. When
+    /// enabled and <see cref="UseSeekBasedRead"/> is left off, a seekable source whose length is at least
+    /// <see cref="AutomaticSeekBasedReadThresholdBytes"/> uses the seek-based path; smaller seekable sources
+    /// and non-seekable streams keep the full-read path. An encrypted document found by automatic selection
+    /// falls back to the full-read path when it fits <see cref="MaxSourceBytes"/> and is refused when it does
+    /// not; a recovery-damaged table follows the same fallback and refusal rule as the explicit path. Setting
+    /// <see cref="UseSeekBasedRead"/> as well forces the seek-based path for every seekable source and keeps
+    /// the explicit encrypted-document refusal, because the caller asked for it directly.
+    /// </remarks>
+    public bool UseAutomaticSeekBasedRead { get; init; }
+
+    /// <summary>
+    /// Gets the smallest source length, in bytes, at which <see cref="UseAutomaticSeekBasedRead"/> selects
+    /// the seek-based path for a seekable source. The default is 64 MiB.
+    /// </summary>
+    public long AutomaticSeekBasedReadThresholdBytes { get; init; } = 64L * 1024 * 1024;
+
+    /// <summary>
     /// Gets the largest number of bytes the seek-based page cache keeps alive. The default of 4 MiB is
     /// independent of the document size.
     /// </summary>
@@ -176,6 +198,11 @@ public sealed record PdfEngineOptions
         if (SeekReadTimeout <= TimeSpan.Zero)
         {
             errors.Add($"SeekReadTimeout must be greater than zero, but is {SeekReadTimeout}.");
+        }
+
+        if (AutomaticSeekBasedReadThresholdBytes < 0)
+        {
+            errors.Add($"AutomaticSeekBasedReadThresholdBytes must be at least 0, but is {AutomaticSeekBasedReadThresholdBytes}.");
         }
 
         return errors;

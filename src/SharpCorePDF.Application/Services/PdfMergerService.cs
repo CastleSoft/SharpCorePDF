@@ -73,7 +73,7 @@ public sealed class PdfMergerService : IPdfMerger
                 // and the engine reads it out of that array; otherwise the stream is rewound and read again.
                 var engineContent = content;
                 PdfDocumentInfo info;
-                var useSeekBasedPath = content.CanSeek && reader.PrefersSeekBasedRead;
+                var useSeekBasedPath = content.CanSeek && reader.PrefersSeekBasedReadFor(LengthOrUnknown(content));
 
                 if (bytesReader is not null && !useSeekBasedPath)
                 {
@@ -138,6 +138,22 @@ public sealed class PdfMergerService : IPdfMerger
             {
                 await stream.DisposeAsync().ConfigureAwait(false);
             }
+        }
+    }
+
+    private static long LengthOrUnknown(Stream content)
+    {
+        try
+        {
+            return content.Length;
+        }
+        catch (NotSupportedException)
+        {
+            return -1;
+        }
+        catch (ObjectDisposedException)
+        {
+            return -1;
         }
     }
 }

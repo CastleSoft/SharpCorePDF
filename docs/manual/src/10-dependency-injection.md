@@ -151,6 +151,8 @@ defaults are deliberately permissive:
 | `VerifyOutput` | `false` | Re-read the written document and check its page count |
 | `WriteBinaryMarker` | `true` | Write the binary comment after the `%PDF` header |
 | `UseSeekBasedRead` | `false` | Read a seekable source through positioned reads behind a bounded cache instead of materialising a `byte[]` |
+| `UseAutomaticSeekBasedRead` | `false` | Automatically use the seek-based path for seekable sources at or above `AutomaticSeekBasedReadThresholdBytes`; explicit `UseSeekBasedRead` takes precedence |
+| `AutomaticSeekBasedReadThresholdBytes` | 64 MiB | Smallest seekable source length, in bytes, selected by `UseAutomaticSeekBasedRead` (must be non-negative) |
 | `SeekCacheBytes` | 4 MiB | Largest number of bytes the seek-based page cache keeps alive (64 KiB to 256 MiB) |
 | `MaxSeekReadBytes` | 1 GiB | Largest number of bytes one seek-based read may take through positioned reads |
 | `SeekReadTimeout` | 10 minutes | Wall-clock deadline of one seek-based read; past it `PdfReadLimitException` is thrown |
@@ -160,10 +162,14 @@ The source limit is enforced by the reader on the default `byte[]` path, and exc
 whole source is held in memory while it is processed, so the practical ceiling is your process's memory
 budget, not the number on the option. With `UseSeekBasedRead` enabled and a seekable stream, the document
 is resolved through positioned reads behind the bounded page cache: it is not materialised and is not
-refused solely by `MaxSourceBytes`. That path has its own recorded limits (encrypted documents are
-refused, a damaged table falls back to the full-read path when the source fits `MaxSourceBytes`, and
-operations that need contiguous bytes stay on the full-read path); Chapter 8 explains them and Chapter 11
-describes the architecture.
+refused solely by `MaxSourceBytes`. With `UseAutomaticSeekBasedRead` enabled instead, that path is selected
+automatically when the seekable source is at least `AutomaticSeekBasedReadThresholdBytes` (64 MiB by
+default); smaller sources and non-seekable streams keep the full-read path, and encrypted documents within
+`MaxSourceBytes` fall back to it transparently. That path has its own recorded limits (explicit selection
+refuses encrypted documents, automatic selection falls back when it can and refuses past `MaxSourceBytes`,
+a damaged table falls back to the full-read path when the source fits `MaxSourceBytes`, and operations that
+need contiguous bytes stay on the full-read path); Chapter 8 explains them and Chapter 11 describes the
+architecture.
 
 `MaxDecodedStreamBytes` bounds what a stream decodes to, which the source limit does not: Flate reaches about
 a thousand to one, so a one-megabyte document can ask for a gigabyte. A content stream, form or font program
@@ -211,6 +217,8 @@ With the configuration overload, the section names map directly to the property 
     "VerifyOutput": false,
     "WriteBinaryMarker": true,
     "UseSeekBasedRead": false,
+  "UseAutomaticSeekBasedRead": false,
+  "AutomaticSeekBasedReadThresholdBytes": 67108864,
     "SeekCacheBytes": 4194304,
     "MaxSeekReadBytes": 1073741824,
     "SeekReadTimeout": "00:10:00"

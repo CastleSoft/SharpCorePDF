@@ -1,1 +1,6 @@
 #nullable enable
+SharpCorePDF.Infrastructure.PdfDocumentReader.PrefersSeekBasedReadFor(long sourceLength) -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.AutomaticSeekBasedReadThresholdBytes.get -> long
+SharpCorePDF.Infrastructure.PdfEngineOptions.AutomaticSeekBasedReadThresholdBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseAutomaticSeekBasedRead.get -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseAutomaticSeekBasedRead.init -> void

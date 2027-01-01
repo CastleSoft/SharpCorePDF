@@ -980,6 +980,25 @@ fixture (`-- --lazy`) the same change moves lazy inspect from about 0.2 MB to ef
 text from about 0.3 MB to about 0.2 MB, with the first text call paying any page still not warm in the
 pool.
 
+### Issue #74: automatic selection for large seekable sources (2027-01-01)
+
+`PdfEngineOptions.UseAutomaticSeekBasedRead` (default `false`) and
+`AutomaticSeekBasedReadThresholdBytes` (default 64 MiB) are additive: an explicit `UseSeekBasedRead` still
+wins, and both flags off keep the 1.14.0 full-read default. With automatic selection on, a seekable source
+at or above the threshold uses the seek-based path, smaller seekable sources and non-seekable streams keep
+the full-read path, encrypted documents and recovery-damaged tables within `MaxSourceBytes` fall back to
+the full-read path, and ones past the limit are refused with `PdfSourceFormatException` or
+`PdfUnsupportedFeatureException` naming `MaxSourceBytes`. `IPdfDocumentReader.PrefersSeekBasedReadFor(long)`
+(defaulting to `PrefersSeekBasedRead`) lets merge and edit keep the materialised-bytes fast path for small
+sources under an automatic policy while avoiding materialisation for large ones.
+
+Tests in `PdfSeekBasedReaderTests.Automatic.cs` cover the default-flag and explicit-flag compatibility,
+threshold boundary selection, a 65 MiB seekable `FileStream` inspected with only the additive option
+(allocated under 512 KiB, versus the 65 MiB full read), a 560 MiB seekable source past the default
+`MaxSourceBytes`, encrypted fallback and over-limit refusal, damaged-xref fallback and refusal,
+non-seekable fallback and refusal, cancellation/byte-budget/deadline limits, stream ownership, and parity of
+inspection, text, glyphs, merge and edit bytes against the full-read path.
+
 ## 16. Streaming report rendering (2026-12-31)
 
 [`adr/0009-streaming-report-rendering.md`](adr/0009-streaming-report-rendering.md) adds the bounded-memory

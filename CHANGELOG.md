@@ -4,6 +4,20 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+### Added
+
+- **Automatic seek-based reading for large seekable sources (issue #74, epic #70).** Additive
+  `PdfEngineOptions.UseAutomaticSeekBasedRead` (default `false`) and
+  `AutomaticSeekBasedReadThresholdBytes` (default 64 MiB) select the bounded lazy path for seekable
+  sources at or above the threshold without setting `UseSeekBasedRead`; small seekable sources and
+  non-seekable streams keep the full-read path. Automatic selection falls back transparently to full-read
+  for encrypted documents and recovery-damaged tables within `MaxSourceBytes`, refuses them with existing
+  limit diagnostics past it, and honours `MaxSeekReadBytes`, `SeekReadTimeout` and cancellation. Explicit
+  `UseSeekBasedRead` semantics (including encrypted refusal) and the all-off default are unchanged.
+  `IPdfDocumentReader.PrefersSeekBasedReadFor(long)` adds a default-implemented size-aware preference so
+  merge/edit keep the single-materialisation path for small sources. Snapshots are additive in
+  `PublicAPI.Unshipped.txt`; manual Chapters 8/10/11 and ADR-0008 document the policy and migration.
+
 ### Fixed
 
 - **Lazy read page cache is returned to the pool (issue #73, epic #70).** `PdfFileReader` is disposable and

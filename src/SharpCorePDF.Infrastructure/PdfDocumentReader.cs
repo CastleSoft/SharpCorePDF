@@ -35,7 +35,12 @@ public sealed class PdfDocumentReader : IPdfDocumentReader, IPdfDocumentBytesRea
     public PdfEngineOptions Options => options;
 
     /// <inheritdoc />
-    public bool PrefersSeekBasedRead => options.UseSeekBasedRead;
+    public bool PrefersSeekBasedRead => options.UseSeekBasedRead || options.UseAutomaticSeekBasedRead;
+
+    /// <inheritdoc />
+    public bool PrefersSeekBasedReadFor(long sourceLength) =>
+        options.UseSeekBasedRead
+        || (options.UseAutomaticSeekBasedRead && sourceLength >= options.AutomaticSeekBasedReadThresholdBytes);
 
     /// <inheritdoc />
     public async Task<PdfDocumentInfo> ReadAsync(

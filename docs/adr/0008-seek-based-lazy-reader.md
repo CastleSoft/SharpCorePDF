@@ -186,6 +186,42 @@ warm. Full stage rows, fixture hashes, runtime and caveats are in `docs/measurem
 pins 500/560 MiB parity with the full-read baseline. The semantics of the option, its limits, its fallback
 rules and its output bytes are unchanged.
 
+### Addendum 2 (2027-01-01, epic #70 / issue #74): automatic selection for large seekable sources
+
+The opt-in flag is still the default because flipping `UseSeekBasedRead` would change existing encrypted
+and recovery-damaged behaviour. Issue #74 adds an explicit additive policy instead:
+`PdfEngineOptions.UseAutomaticSeekBasedRead` (default `false`) with
+`AutomaticSeekBasedReadThresholdBytes` (default 64 MiB, validated non-negative). When it is enabled and
+`UseSeekBasedRead` is left off, a seekable source whose length is at least the threshold is opened through
+the seek-based path; smaller seekable sources and non-seekable streams keep the full-read path. If both
+flags are set, `UseSeekBasedRead` wins and keeps the explicit semantics, including the encrypted refusal.
+
+Automatic selection differs from explicit selection only where transparency for a caller who did not ask
+for the lazy path matters:
+
+- **Encrypted documents** fall back to the full-read path when they fit `MaxSourceBytes`, producing the same
+  `PdfDocumentInfo`/warnings as the default path; if they exceed `MaxSourceBytes` the fallback cannot run
+  and `PdfUnsupportedFeatureException` (`seek-based read of encrypted documents`) names `MaxSourceBytes` in
+  its detail. Explicit `UseSeekBasedRead` still refuses every encrypted document.
+- **Recovery-damaged cross-reference tables** fall back to the full-read recovery path within
+  `MaxSourceBytes` and throw `PdfSourceFormatException` naming `MaxSourceBytes` above it, exactly as the
+  explicit path does.
+- **Non-seekable streams** stay full-read, including the `MaxSourceBytes` refusal.
+- **Operations that need contiguous bytes** (`ReadWithBytesAsync`, incremental edits, PDF/A-profile edits,
+  layout sessions) remain on the full-read path; selected-page merge and edit use the lazy path through the
+  application services' size-aware `IPdfDocumentReader.PrefersSeekBasedReadFor(long)` (defaulting to the
+  existing `PrefersSeekBasedRead` property for third-party readers), so a small source under automatic
+  policy keeps the materialised-bytes fast path and a large one avoids materialising.
+- **Limits and cancellation** (`MaxSeekReadBytes`, `SeekReadTimeout`, `CancellationToken`) apply to
+  automatic positioned reads exactly as to explicit ones.
+
+Migration is one line and can be reverted the same way: replace
+`PdfEngineOptions.Default with { UseSeekBasedRead = true }` with
+`PdfEngineOptions.Default with { UseAutomaticSeekBasedRead = true }` (adjust
+`AutomaticSeekBasedReadThresholdBytes` to move the boundary), or keep the explicit flag where encrypted
+files must be refused rather than transparently falling back. Both flags off is the unchanged 1.14.0
+behaviour.
+
 ## Consequences
 
 - `PdfEngineOptions` gains `UseSeekBasedRead`, `SeekCacheBytes`, `MaxSeekReadBytes` and `SeekReadTimeout`, all

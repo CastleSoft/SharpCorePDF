@@ -110,8 +110,12 @@ Two facts determine the memory profile, and both are worth knowing before proces
    buffer, and parsing resolves objects from those bytes on demand. `MaxSourceBytes` is the guard. The
    opt-in seek-based path ([ADR-008](../../docs/adr/0008-seek-based-lazy-reader.md)) reads a seekable source
    through positioned reads behind a bounded page cache instead, with deferred stream bodies and
-   budget/deadline/cancellation limits; encrypted documents and recovery-damaged tables over the limit
-   are refused there, and a damaged table within the limit falls back to the full-read recovery path.
+   budget/deadline/cancellation limits; `UseAutomaticSeekBasedRead` selects that path by source length for
+   large seekable streams (64 MiB by default) while keeping the full-read path for small or non-seekable
+   sources. Explicit selection refuses encrypted documents and a recovery-damaged table over the limit;
+   automatic selection falls back to the full-read path for an encrypted document or damaged table within
+   `MaxSourceBytes` and refuses it past the limit, and any damaged table within the limit falls back to the
+   full-read recovery path.
 2. **Every source is held until the merge finishes.** The application inspects each source once, then
    the engine reads it again, and the engine keeps a reader per source while it copies objects from all
    of them. Peak memory is therefore roughly the sum of all source sizes, plus the destination's own

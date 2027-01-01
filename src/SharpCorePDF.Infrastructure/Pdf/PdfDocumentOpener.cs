@@ -30,7 +30,17 @@ internal static class PdfDocumentOpener
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (allowSeekBasedRead && options.UseSeekBasedRead && content.CanSeek && TryGetLength(content, out var origin, out var length))
+        long origin = 0;
+        long length = 0;
+        var canSeek = content.CanSeek && TryGetLength(content, out origin, out length);
+        var forcedSeek = allowSeekBasedRead && canSeek && options.UseSeekBasedRead;
+        var automaticSeek = !forcedSeek
+            && allowSeekBasedRead
+            && canSeek
+            && options.UseAutomaticSeekBasedRead
+            && length >= options.AutomaticSeekBasedReadThresholdBytes;
+
+        if (forcedSeek || automaticSeek)
         {
             PdfDocumentBuffer? buffer = null;
 
@@ -51,6 +61,21 @@ internal static class PdfDocumentOpener
                         sourceName,
                         $"{exception.Detail} The fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).",
                         exception);
+                }
+
+                content.Position = origin;
+            }
+            catch (PdfUnsupportedFeatureException exception)
+                when (automaticSeek && exception.Feature == "seek-based read of encrypted documents")
+            {
+                buffer?.Dispose();
+
+                if (length > options.MaxSourceBytes)
+                {
+                    throw new PdfUnsupportedFeatureException(
+                        sourceName,
+                        exception.Feature,
+                        $"the automatic seek-based read refuses encrypted documents, and the full-read fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).");
                 }
 
                 content.Position = origin;
