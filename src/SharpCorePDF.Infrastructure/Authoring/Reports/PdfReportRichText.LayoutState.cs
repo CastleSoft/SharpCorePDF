@@ -217,7 +217,7 @@ internal static partial class PdfReportRichTextLayouter
                     continue;
                 }
 
-                AppendCharacter(inline, effective, ascent, descent, lineHeight, character, ref index, text);
+                AppendCharacter(inline, effective, new CharacterMetrics(ascent, descent, lineHeight), character, ref index, text);
             }
         }
 

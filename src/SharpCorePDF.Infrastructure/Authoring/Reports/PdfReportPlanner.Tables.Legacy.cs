@@ -42,6 +42,8 @@ internal sealed partial class PdfReportPlanner
                     $"The table header is {headerHeight:0.###} points tall and does not fit the {ContentHeight:0.###} point report content area.");
             }
 
+            var headerBand = new HeaderBand(lefts, padding, headerLayouts, headerHeight, headerLineHeight);
+            var rowPaint = new RowPaintContext(options.CellStyle, lefts, padding, cellLineHeight);
             var fullBodyArea = ContentHeight - headerHeight;
             PlannedRow? firstRow = null;
 
@@ -67,7 +69,7 @@ internal sealed partial class PdfReportPlanner
                 }
             }
 
-            DrawHeader(headerLayouts, options.HeaderStyle, lefts, padding, headerLineHeight, CursorY);
+            DrawHeader(headerBand, options.HeaderStyle, CursorY);
             CursorY += headerHeight;
 
             for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
@@ -94,12 +96,8 @@ internal sealed partial class PdfReportPlanner
                         row,
                         rowIndex,
                         options,
-                        lefts,
-                        padding,
-                        headerLayouts,
-                        headerHeight,
-                        headerLineHeight,
-                        cellLineHeight,
+                        headerBand,
+                        rowPaint,
                         fullBodyArea).ConfigureAwait(false);
                 }
                 finally
@@ -239,30 +237,20 @@ internal sealed partial class PdfReportPlanner
         PlannedRow row,
         int rowIndex,
         PdfReportTableOptions options,
-        double[] lefts,
-        double padding,
-        PdfTextLayout[] headerLayouts,
-        double headerHeight,
-        double headerLineHeight,
-        double cellLineHeight,
+        HeaderBand header,
+        RowPaintContext paint,
         double fullBodyArea)
     {
         if (row.Height <= Remaining + Tolerance)
         {
-            DrawRowChunk(row, 0, row.LineCount, CursorY, options.CellStyle, lefts, padding, cellLineHeight);
+            DrawRowChunk(row, 0, row.LineCount, CursorY, paint);
             return;
         }
 
         if (row.Height <= fullBodyArea + Tolerance)
         {
-            await BreakTablePageAsync(
-                options,
-                lefts,
-                padding,
-                headerLayouts,
-                headerHeight,
-                headerLineHeight).ConfigureAwait(false);
-            DrawRowChunk(row, 0, row.LineCount, CursorY, options.CellStyle, lefts, padding, cellLineHeight);
+            await BreakTablePageAsync(options, header).ConfigureAwait(false);
+            DrawRowChunk(row, 0, row.LineCount, CursorY, paint);
             return;
         }
 
@@ -272,39 +260,26 @@ internal sealed partial class PdfReportPlanner
                 $"Table row {rowIndex + 1} is {row.Height:0.###} points tall and does not fit the {fullBodyArea:0.###} points below the table header; use PdfReportRowBreakPolicy.AllowSplit or a smaller row.");
         }
 
-        await PlaceOversizedRowAsync(
-            row,
-            options,
-            lefts,
-            padding,
-            headerLayouts,
-            headerHeight,
-            headerLineHeight,
-            cellLineHeight).ConfigureAwait(false);
+        await PlaceOversizedRowAsync(row, options, header, paint).ConfigureAwait(false);
     }
 
     private async ValueTask PlaceOversizedRowAsync(
         PlannedRow row,
         PdfReportTableOptions options,
-        double[] lefts,
-        double padding,
-        PdfTextLayout[] headerLayouts,
-        double headerHeight,
-        double headerLineHeight,
-        double cellLineHeight)
+        HeaderBand header,
+        RowPaintContext paint)
     {
         var start = 0;
         var remainingLines = row.LineCount;
 
         while (remainingLines > 0)
         {
-            var capacity = LinesThatFit(Remaining - (2d * padding), cellLineHeight);
+            var capacity = LinesThatFit(Remaining - (2d * paint.Padding), paint.RowLineHeight);
 
             if (capacity <= 0)
             {
-                await BreakTablePageAsync(options, lefts, padding, headerLayouts, headerHeight, headerLineHeight)
-                    .ConfigureAwait(false);
-                capacity = LinesThatFit(Remaining - (2d * padding), cellLineHeight);
+                await BreakTablePageAsync(options, header).ConfigureAwait(false);
+                capacity = LinesThatFit(Remaining - (2d * paint.Padding), paint.RowLineHeight);
 
                 if (capacity <= 0)
                 {
@@ -319,59 +294,40 @@ internal sealed partial class PdfReportPlanner
                 take--;
             }
 
-            DrawRowChunk(row, start, take, CursorY, options.CellStyle, lefts, padding, cellLineHeight);
+            DrawRowChunk(row, start, take, CursorY, paint);
             start += take;
             remainingLines -= take;
 
             if (remainingLines > 0)
             {
-                await BreakTablePageAsync(options, lefts, padding, headerLayouts, headerHeight, headerLineHeight)
-                    .ConfigureAwait(false);
+                await BreakTablePageAsync(options, header).ConfigureAwait(false);
             }
         }
     }
 
-    private async ValueTask BreakTablePageAsync(
-        PdfReportTableOptions options,
-        double[] lefts,
-        double padding,
-        PdfTextLayout[] headerLayouts,
-        double headerHeight,
-        double headerLineHeight)
+    private async ValueTask BreakTablePageAsync(PdfReportTableOptions options, HeaderBand header)
     {
         await NewPageAsync().ConfigureAwait(false);
 
         if (options.RepeatHeader)
         {
-            DrawHeader(
-                headerLayouts,
-                options.HeaderStyle,
-                lefts,
-                padding,
-                headerLineHeight,
-                CursorY);
-            CursorY += headerHeight;
+            DrawHeader(header, options.HeaderStyle, CursorY);
+            CursorY += header.Height;
         }
     }
 
-    private void DrawHeader(
-        PdfTextLayout[] headerLayouts,
-        PdfTextStyle style,
-        double[] lefts,
-        double padding,
-        double lineHeight,
-        double top)
+    private void DrawHeader(HeaderBand header, PdfTextStyle style, double top)
     {
         var ascent = Ascent(style);
 
-        for (var columnIndex = 0; columnIndex < headerLayouts.Length; columnIndex++)
+        for (var columnIndex = 0; columnIndex < header.Layouts.Length; columnIndex++)
         {
-            var layout = headerLayouts[columnIndex];
-            var x = lefts[columnIndex] + padding;
+            var layout = header.Layouts[columnIndex];
+            var x = header.Lefts[columnIndex] + header.Padding;
 
             for (var lineIndex = 0; lineIndex < layout.LineCount; lineIndex++)
             {
-                var baseline = top + padding + (lineIndex * lineHeight) + ascent;
+                var baseline = top + header.Padding + (lineIndex * header.RowLineHeight) + ascent;
                 AddLine(style, layout.Lines[lineIndex], x, baseline);
             }
         }
@@ -382,17 +338,14 @@ internal sealed partial class PdfReportPlanner
         int startLine,
         int lineCount,
         double top,
-        PdfTextStyle style,
-        double[] lefts,
-        double padding,
-        double lineHeight)
+        RowPaintContext paint)
     {
-        var ascent = Ascent(style);
+        var ascent = Ascent(paint.Style);
 
         for (var columnIndex = 0; columnIndex < row.Cells.Length; columnIndex++)
         {
             var layout = row.Cells[columnIndex];
-            var x = lefts[columnIndex] + padding;
+            var x = paint.Lefts[columnIndex] + paint.Padding;
 
             for (var offset = 0; offset < lineCount; offset++)
             {
@@ -402,13 +355,26 @@ internal sealed partial class PdfReportPlanner
                     continue;
                 }
 
-                var baseline = top + padding + (offset * lineHeight) + ascent;
-                AddLine(style, layout.Lines[lineIndex], x, baseline);
+                var baseline = top + paint.Padding + (offset * paint.RowLineHeight) + ascent;
+                AddLine(paint.Style, layout.Lines[lineIndex], x, baseline);
             }
         }
 
-        CursorY = top + (lineCount * lineHeight) + (2d * padding);
+        CursorY = top + (lineCount * paint.RowLineHeight) + (2d * paint.Padding);
     }
 
     private sealed record PlannedRow(PdfTextLayout[] Cells, int LineCount, double Height);
+
+    private sealed record HeaderBand(
+        double[] Lefts,
+        double Padding,
+        PdfTextLayout[] Layouts,
+        double Height,
+        double RowLineHeight);
+
+    private sealed record RowPaintContext(
+        PdfTextStyle Style,
+        double[] Lefts,
+        double Padding,
+        double RowLineHeight);
 }
