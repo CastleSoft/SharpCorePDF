@@ -144,10 +144,17 @@ internal static class LargeFileBenchmarks
             "sharp-full-inspect-default", "SharpCorePDF", version, fixture, "inspect", "full", "default",
             "MaxSourceBytes=512MiB (default); full-read path", options,
             token => InspectSharpAsync(path, defaultOptions, token), cancellationToken));
-        rows.Add(await MeasureAsync(
-            "sharp-full-inspect-raised", "SharpCorePDF", version, fixture, "inspect", "full", "raised",
-            "MaxSourceBytes=1GiB", options,
-            token => InspectSharpAsync(path, raisedOptions, token), cancellationToken));
+        var defaultLimitBinds = fixture.SizeBytes > defaultOptions.MaxSourceBytes;
+        if (defaultLimitBinds)
+        {
+            // For 100/500 MiB the default 512 MiB limit does not bind, so the default full-read rows
+            // already measure the full path; only sizes above it need a raised-limit comparison.
+            rows.Add(await MeasureAsync(
+                "sharp-full-inspect-raised", "SharpCorePDF", version, fixture, "inspect", "full", "raised",
+                "MaxSourceBytes=1GiB", options,
+                token => InspectSharpAsync(path, raisedOptions, token), cancellationToken));
+        }
+
         rows.Add(await MeasureAsync(
             "sharp-lazy-inspect", "SharpCorePDF", version, fixture, "inspect", "lazy", "explicit",
             "UseSeekBasedRead=true; SeekCacheBytes=4MiB", options,
@@ -161,13 +168,20 @@ internal static class LargeFileBenchmarks
             "MaxSourceBytes=512MiB (default); full-read path", options,
             token => ReadSharpTextAsync(path, defaultOptions, 1, LargeFileFixture.FirstPageText, token), cancellationToken));
         rows.Add(await MeasureAsync(
-            "sharp-full-text-page-1", "SharpCorePDF", version, fixture, "text-page-1", "full", "raised",
-            "MaxSourceBytes=1GiB", options,
-            token => ReadSharpTextAsync(path, raisedOptions, 1, LargeFileFixture.FirstPageText, token), cancellationToken));
-        rows.Add(await MeasureAsync(
-            "sharp-full-text-last-page", "SharpCorePDF", version, fixture, "text-last-page", "full", "raised",
-            "MaxSourceBytes=1GiB", options,
-            token => ReadSharpTextAsync(path, raisedOptions, LargeFileFixture.SentinelPages, LargeFileFixture.LastPageText, token), cancellationToken));
+            "sharp-full-text-last-page-default", "SharpCorePDF", version, fixture, "text-last-page", "full", "default",
+            "MaxSourceBytes=512MiB (default); full-read path", options,
+            token => ReadSharpTextAsync(path, defaultOptions, LargeFileFixture.SentinelPages, LargeFileFixture.LastPageText, token), cancellationToken));
+        if (defaultLimitBinds)
+        {
+            rows.Add(await MeasureAsync(
+                "sharp-full-text-page-1-raised", "SharpCorePDF", version, fixture, "text-page-1", "full", "raised",
+                "MaxSourceBytes=1GiB", options,
+                token => ReadSharpTextAsync(path, raisedOptions, 1, LargeFileFixture.FirstPageText, token), cancellationToken));
+            rows.Add(await MeasureAsync(
+                "sharp-full-text-last-page-raised", "SharpCorePDF", version, fixture, "text-last-page", "full", "raised",
+                "MaxSourceBytes=1GiB", options,
+                token => ReadSharpTextAsync(path, raisedOptions, LargeFileFixture.SentinelPages, LargeFileFixture.LastPageText, token), cancellationToken));
+        }
         rows.Add(await MeasureAsync(
             "sharp-lazy-text-page-1", "SharpCorePDF", version, fixture, "text-page-1", "lazy", "explicit",
             "UseSeekBasedRead=true; SeekCacheBytes=4MiB", options,
@@ -376,12 +390,17 @@ internal static class LargeFileBenchmarks
 
             allocations.Sort();
             timings.Sort();
-            return new LargeFileRow(
+            var completed = new LargeFileRow(
                 scenario, engine, version, fixture.SizeMiB, operation, mode, limitProfile, limits,
                 "Completed", allocations.Count,
                 Median(timings), Percentile(timings, 0.95d), timings[0], timings[^1],
                 MedianLong(allocations), allocations[0], allocations[^1],
                 work, null, null, null, null);
+            Console.WriteLine(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"  {scenario,-38} {completed.Status,-9} {completed.MedianAllocatedBytes,12:N0} B {completed.MedianMilliseconds,8:N2} ms  {work}"));
+            return completed;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -394,10 +413,13 @@ internal static class LargeFileBenchmarks
                 limitName ??= pdfException.LimitName;
             }
 
-            return new LargeFileRow(
+            var failed = new LargeFileRow(
                 scenario, engine, version, fixture.SizeMiB, operation, mode, limitProfile, limits,
                 refused ? "Refused" : "Error", 0, null, null, null, null, null, null, null,
                 work, limitName, limitValue, exception.GetType().Name, exception.Message);
+            Console.WriteLine(
+                $"  {scenario,-38} {failed.Status,-9} {exception.GetType().Name}: {exception.Message}");
+            return failed;
         }
     }
 

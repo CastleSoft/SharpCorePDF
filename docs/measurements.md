@@ -1423,3 +1423,124 @@ encrypted/rebuilt-table refusals) beside the existing lazy budget/parity tests. 
 only (no RSS/native), warm OS page cache, workstation GC, and prototype rows measure raw reads without
 parsing.
 
+## 23. Large-file head-to-head and regression gates (issue #76, 2027-01-01)
+
+Issue #76 adds a deterministic large-file leg to `benchmarks/SharpCorePDF.Competitive` so current-release
+large-file rows are reproducible instead of remaining one-off 1.14.0 probes. `--large-files` (with an
+optional `--large-file-sizes` comma list and `--engine`) generates the shared 2-page Lato TrueType sentinel
+PDF (11,755 B, SHA-256 `0D58A428C0C55FB3DF7C788654515AD322CAEA3B712FAB1ADF8C17B87A4F116D`; first page
+`FIRST-PAGE-SENTINEL`, last page `LAST-PAGE-SENTINEL`), pads it with 81-byte comment lines before
+`startxref` to 100 MiB (104,857,600 B, SHA-256
+`C8DB2AFE6CCC0D973F6CD7A5FB3F2B20271F0A7862D38428EBD272DDD284E835`), 500 MiB (524,288,000 B, SHA-256
+`D5B3E8BDE365D100DA294AB900D1171F1F828287F0F7F375680F58E7A78917F9`) and 560 MiB (587,202,560 B, SHA-256
+`3D986EBAAE30DC80799350075BA1C1FAB3723E74A8B3908FFBC973C9BB5C631D`), and writes `large-files.json` and
+`large-files.md`. Fixtures are generated locally under `%TEMP%\scpdf-assets` from the repository's
+`Lato-Regular.ttf`; the harness downloads nothing. Competitor packages stay isolated in the harness lock
+file and are never referenced by `src/`, `tests/` or shipped packages.
+
+Recorded on 2027-01-01, .NET 10.0.16 (the competitive harness targets `net10.0`), Windows 10.0.28000 Arm64,
+18 logical processors, workstation GC (`ServerGarbageCollection=false`), invariant globalization, Release,
+with SharpCorePDF `1.14.0+87483cdb16fe28bad16ec7268c99f4cc5888c491` and OpenNetPDF
+`0.1.0+f678cb35991fa00094b807d7b281a7b67a7ccc9e` (NuGet `OpenNetPdf` 0.1.0, pinned in
+`benchmarks/SharpCorePDF.Competitive/packages.lock.json`):
+
+```powershell
+dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --large-files --large-file-sizes 100,500,560 --engine SharpCorePDF `
+  --warmups 1 --iterations 2 --output artifacts\large-files\sharp
+dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --large-files --large-file-sizes 100,500,560 --engine OpenNetPDF `
+  --warmups 0 --iterations 1 --output artifacts\large-files\opennet
+```
+
+SharpCorePDF rows are warmups 1 / measured iterations 2; OpenNetPDF rows are single-sample (warmups 0 /
+iterations 1) because its parser rescans the padded comment fixture on every operation and its 500/560 MiB
+full/lazy text rows take 40-46 s each. The page cache is warmed by fixture hashing and repeated operations;
+wall times are informational, fixture-specific and noisy, while managed allocation is the stable metric.
+These are separate processes per engine; both reports carry the same fixture hashes, environment and
+version pins.
+
+### Default-limit rows (no options raised)
+
+| Operation | 100 MiB median ms / B | 500 MiB median ms / B | 560 MiB median ms / B |
+| --- | ---: | ---: | ---: |
+| SharpCorePDF full inspect (default 512 MiB `MaxSourceBytes`) | 1,718.57 / 104,882,400 | 8,431.44 / 524,310,236 | Refused: `PdfSourceFormatException` `LimitName=MaxSourceBytes`, `LimitValue=536,870,912` |
+| SharpCorePDF full text, page 1 | 1,671.43 / 104,934,608 | 7,287.39 / 524,371,104 | Refused, same `MaxSourceBytes` limit |
+| SharpCorePDF full text, last page | 1,432.10 / 104,934,064 | 7,623.91 / 524,364,392 | Refused, same `MaxSourceBytes` limit |
+| OpenNetPDF preview/lazy/full inspect (default 256 MiB `MaxInputBytes`) | Refused `ResourceLimitExceeded (MaxWorkPerOperation)` | Refused `ResourceLimitExceeded (MaxInputBytes)` | Refused `ResourceLimitExceeded (MaxInputBytes)` |
+
+The 100/500 MiB default rows are not limit-bound, so they also serve as the full-path comparison for those
+sizes; only 560 MiB needs raised limits for SharpCorePDF's full path. OpenNetPDF default text rows were not
+separately emitted; its default inspect rows show the refusal in all three open modes.
+
+### Lazy/automatic and raised selected-page rows (median ms / median allocated B)
+
+| Operation | 100 MiB | 500 MiB | 560 MiB |
+| --- | ---: | ---: | ---: |
+| SharpCorePDF lazy inspect (`UseSeekBasedRead=true`) | 5.36 / 22,624 | 3.60 / 22,692 | 3.87 / 22,176 |
+| SharpCorePDF automatic inspect (`UseAutomaticSeekBasedRead=true`) | 5.13 / 22,176 | 3.52 / 22,176 | 3.95 / 22,176 |
+| SharpCorePDF lazy text, page 1 | 4.81 / 78,568 | 3.67 / 78,416 | 3.94 / 78,336 |
+| SharpCorePDF lazy text, last page | 4.81 / 78,432 | 3.53 / 78,200 | 4.02 / 78,200 |
+| OpenNetPDF preview inspect (raised) | 531.47 / 86,576 | 2,690.49 / 85,952 | 3,293.47 / 85,952 |
+| OpenNetPDF lazy inspect (raised) | 3,708.16 / 82,960 | 19,458.87 / 82,960 | 21,371.96 / 82,960 |
+| OpenNetPDF lazy text, page 1 (raised) | 4,724.07 / 250,136 | 19,888.86 / 249,896 | 22,247.98 / 249,920 |
+| OpenNetPDF lazy text, last page (raised) | 4,005.47 / 249,728 | 19,027.11 / 249,728 | 21,866.90 / 249,752 |
+
+OpenNetPDF raises `MaxInputBytes=1 GiB`, `MaxPages=10,000`, `MaxWorkPerOperation=1e9`,
+`MaxLifetimeWork=1e10`, `MaxLifetimeContentBytes=2e9`, `MaxContentOperatorsPerPage=1e6` and uses a
+five-minute deadline; text rows raise extraction `MaxGlyphs=1,000,000` and `MaxTextCodeUnits=10,000,000`.
+The SharpCorePDF lazy rows are slightly higher than the direct #73 profile (20,760/76,288-76,424 B) because
+the harness calls the public inspection/content services and measures the process-wide allocation of that
+whole operation.
+
+### Raised full-path rows (median ms / median allocated B)
+
+| Operation | 100 MiB | 500 MiB | 560 MiB |
+| --- | ---: | ---: | ---: |
+| SharpCorePDF full inspect (`MaxSourceBytes=1 GiB`) | default row 1,718.57 / 104,882,400 | default row 8,431.44 / 524,310,236 | 10,341.23 / 587,225,532 |
+| SharpCorePDF full text, page 1 (`MaxSourceBytes=1 GiB`) | default row 1,671.43 / 104,934,608 | default row 7,287.39 / 524,371,104 | 8,273.50 / 587,279,368 |
+| SharpCorePDF full text, last page (`MaxSourceBytes=1 GiB`) | default row 1,432.10 / 104,934,064 | default row 7,623.91 / 524,364,392 | 8,540.66 / 587,280,816 |
+| OpenNetPDF full inspect (raised) | 3,786.14 / 151,352 | 19,022.78 / 149,896 | 21,454.72 / 149,896 |
+| OpenNetPDF full text, page 1 (raised) | 7,869.30 / 372,464 | 40,514.39 / 353,640 | 44,983.04 / 354,312 |
+| OpenNetPDF full text, last page (raised) | 8,185.45 / 354,144 | 40,175.10 / 354,144 | 45,607.58 / 354,144 |
+
+Every completed row asserted `pages=2` (inspect) or `sentinel=present` (text); SharpCorePDF extracted
+72/71 characters on first/last page with 0 warnings, OpenNetPDF extracted 70/69 with the sentinel present,
+and the report contains no `Error` rows. Character counts differ because each engine's text shaping emits a
+different space/glyph count; the fixture assertion is the sentinel and page count, not cross-engine text
+equality.
+
+### Reading and gate results
+
+- Allocations are flat in file size on both lazy paths: ~22 KB inspect and ~78 KB selected-page text for
+  SharpCorePDF, ~86 KB preview / ~83 KB lazy inspect and ~250 KB lazy text for OpenNetPDF. The lazy memory
+  gap from 1.14.0 is closed; SharpCorePDF's full path still materialises its `byte[]` contract (~105/524/587
+  MB) while OpenNetPDF's full `Open` stays ~150 KB because it does not copy the whole source into a managed
+  array. OpenNetPDF's default 256 MiB limit refuses 500/560 MiB; SharpCorePDF's default 512 MiB limit
+  refuses 560 MiB only on the full-read path.
+- Wall time on this fixture is dominated by OpenNetPDF walking the 81-byte comment padding (0.5-3.3 s
+  preview, 3.7-21.5 s lazy/full open, 4-46 s text) versus SharpCorePDF's lazy seeks (3.5-5.4 ms). This is a
+  fixture-shape observation, not a general speed verdict; allocation and correctness are the stable rows.
+- `PdfSeekBasedReaderTests.Budgets.cs` enforces the #73/#75 lazy budgets on 500/560 MiB in every test leg:
+  inspect/automatic inspect ≤150 KiB (`153,600 B`) and selected-page text ≤250 KiB (`256,000 B`). As a
+  validation of the gate, a temporary `new byte[1024 * 1024]` allocation was injected into
+  `PdfFileReader`'s lazy construction path; both 500 and 560 MiB cases failed with
+  `Lazy inspect of the ... MiB fixture allocated 1064816 B, past the 153600 B budget.` and the change was
+  reverted. The gate therefore catches an intentional allocation regression without relying on timing.
+- `docs/tools/check-large-file-budgets.py` gates the harness JSON rows and metadata. `--self-test` checks a
+  clean synthetic report plus intentional lazy inspect/text allocation regressions, a missing sentinel, a
+  lazy row error, a missing automatic row and a missing required fixture size; all cases held. Running the
+  gate on the recorded SharpCorePDF report with `--require-size 100 --require-size 500 --require-size 560
+  --require-opennet --opennet-report artifacts\large-files\opennet\large-files.json` passed every lazy
+  allocation, sentinel, default-refusal and metadata gate (`large-file budgets: every gate holds`).
+- `.github/workflows/perf.yml` gains a weekly/dispatch `large-file-budgets` job (permissions `contents:
+  read`, timeout 30 minutes) that runs the gate self-test, the 100 MiB harness row with both engines
+  (`--warmups 1 --iterations 1`), the gate with `--require-size 100 --require-opennet`, and uploads the
+  JSON/Markdown report whether or not the gate holds (retention 14 days). It adds no runtime dependency to
+  shipped packages; competitors stay confined to the separate `SharpCorePDF.Competitive` project and lock
+  file. The 500/560 MiB budgets remain enforced on every test leg by the xUnit budget test; the weekly job
+  uses 100 MiB to keep the run practical.
+- Caveats: managed allocation only (no RSS/native heap), warm OS page cache, workstation GC, single
+  machine; OpenNetPDF rows are single-sample because of fixture-scan time; wall times are not gated; the
+  fixture is synthetic deterministic comment padding and is not a claim about arbitrary large PDFs;
+  `SharpCorePDF.Competitive` is not part of `SharpCorePDF.slnx` and must stay out of shipped/test packages.

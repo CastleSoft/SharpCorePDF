@@ -6,6 +6,18 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ### Added
 
+- **OpenNetPDF head-to-head large-file benchmarks and allocation regression gates (issue #76, epic #70).**
+  The isolated `benchmarks/SharpCorePDF.Competitive` harness gains `--large-files`/`--large-file-sizes`
+  on deterministic 2-page Lato sentinel PDFs padded to 100/500/560 MiB, measuring SharpCorePDF full, lazy
+  and automatic paths and OpenNetPDF preview, lazy and full paths with default-limit refusals kept separate
+  from raised-limit comparisons. Reports (`large-files.json`/`large-files.md`) carry exact pins, fixture
+  SHA-256, OS/runtime/GC, warmups/iterations and command lines. `docs/tools/check-large-file-budgets.py`
+  gates the lazy allocation budgets (150 KiB inspect, 250 KiB selected-page text) from the JSON and has a
+  self-test for intentional regressions; the weekly `perf` workflow runs the 100 MiB row with least
+  privilege. The 500/560 MiB budgets stay enforced in `PdfSeekBasedReaderTests.Budgets.cs`; scoreboard,
+  measurements §23 and the comparison-report refresh process record the same-machine rows and caveats. No
+  product API, runtime dependency or competitor reference was added to shipped packages or tests.
+
 - **Automatic seek-based reading for large seekable sources (issue #74, epic #70).** Additive
   `PdfEngineOptions.UseAutomaticSeekBasedRead` (default `false`) and
   `AutomaticSeekBasedReadThresholdBytes` (default 64 MiB) select the bounded lazy path for seekable

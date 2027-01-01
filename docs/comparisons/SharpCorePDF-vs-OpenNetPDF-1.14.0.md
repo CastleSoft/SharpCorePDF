@@ -93,6 +93,19 @@ What this shows:
 - Both libraries protect themselves with default limits. OpenNetPDF's 256 MiB default refuses even preview/lazy on both fixtures; SharpCorePDF's full mode refuses above 512 MiB. OpenNetPDF needs an explicit limit raise on anything above 256 MiB; SharpCorePDF needs its lazy path above 512 MiB for full-file operations.
 - Caveats: the harness preloads the fixture once to compute SHA-256 before timing, so the OS page cache is warm and the measured calls start with a fresh stream on cached bytes. Timing excludes that preload. OpenNetPDF's `Open` and SharpCorePDF's inspector validate different things; compare lazy with lazy or preview with preview.
 
+### Keeping these rows current (issue #76)
+
+The table above is the 1.14.0 release record on its ABeeZee fixture; it is not reused as the current
+number in a later release. Each release refreshes the large-file rows with the deterministic Lato
+sentinel harness (`benchmarks/SharpCorePDF.Competitive -- --large-files --large-file-sizes 100,500,560`)
+and records the current same-machine rows, exact pinned versions, fixture SHA-256, OS/architecture,
+runtime/GC, warmups/iterations, warm-cache caveat and command lines in
+[`docs/competitive-scoreboard.md`](../competitive-scoreboard.md) and
+[`docs/measurements.md`](../measurements.md). Default-limit refusals and raised-limit comparisons are
+always separate rows; results from different fixtures (ABeeZee vs Lato) or different machines are not
+mixed into one ranking. The procedure and output files (`large-files.json`/`large-files.md`) are in
+[`benchmarks/README.md`](../../benchmarks/README.md).
+
 ## Report generation: statements, tables and streaming
 
 ### Plain report baseline
