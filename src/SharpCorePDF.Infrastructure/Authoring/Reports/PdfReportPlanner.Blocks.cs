@@ -204,18 +204,9 @@ internal sealed partial class PdfReportPlanner
         PdfReportBlockStyle style,
         PdfReportParagraphOptions paragraphOptions)
     {
-        foreach (var inline in body)
-        {
-            if (inline.Kind == PdfReportInlineKind.Footnote)
-            {
-                throw new InvalidOperationException(
-                    "Footnote references inside callout or block quote boxes are not supported; place the footnote in a top-level rich paragraph.");
-            }
-        }
-
+        ValidateBoxBody(body);
         var padding = style.Padding;
         var accentWidth = style.AccentBar.IsNone ? 0d : style.AccentBar.Width;
-        var innerInset = padding.Left + accentWidth;
         var innerWidth = ContentWidth - padding.Left - padding.Right - accentWidth;
 
         if (!double.IsFinite(innerWidth) || innerWidth <= 0d)
@@ -232,30 +223,79 @@ internal sealed partial class PdfReportPlanner
 
         if (title is not null)
         {
-            var titleStyle = style.TitleStyle ?? FirstInlineStyle(body)
-                ?? throw new ArgumentException("A callout title needs PdfReportBlockStyle.TitleStyle or a body text style to inherit.");
-            var titleLayout = boxTitleWorkspace.LayoutSingleText(
-                title,
-                titleStyle,
-                BoxTitleParagraphOptions(titleStyle.HorizontalAlignment),
-                innerWidth,
-                StopCheck);
-            titleLineCount = titleLayout.Lines.Count;
-
-            for (var index = 0; index < titleLineCount; index++)
-            {
-                lines.Add(titleLayout.Lines[index]);
-                titleHeight += titleLayout.Lines[index].Height;
-            }
-
+            var titleLayout = LayoutBoxTitle(title, body, style, innerWidth, lines);
+            titleHeight = titleLayout.Height;
+            titleLineCount = titleLayout.LineCount;
             estimatedBytes += titleLayout.EstimatedBytes;
-
-            if (titleLineCount > 0)
-            {
-                titleHeight += 3d;
-            }
         }
 
+        var bodyLayout = AppendBoxBody(body, paragraphOptions, innerWidth, lines);
+        var bodyHeight = bodyLayout.Height;
+        estimatedBytes += bodyLayout.EstimatedBytes;
+        budget.Reserve(estimatedBytes, "box lines");
+
+        try
+        {
+            var contentHeight = titleHeight + bodyHeight;
+            var boxHeight = padding.Top + contentHeight + padding.Bottom;
+            await PlaceBoxLinesAsync(style, lines, titleLineCount, boxHeight).ConfigureAwait(false);
+        }
+        finally
+        {
+            budget.Release(estimatedBytes);
+        }
+    }
+
+    private static void ValidateBoxBody(IReadOnlyList<PdfReportInline> body)
+    {
+        foreach (var inline in body)
+        {
+            if (inline.Kind == PdfReportInlineKind.Footnote)
+            {
+                throw new InvalidOperationException(
+                    "Footnote references inside callout or block quote boxes are not supported; place the footnote in a top-level rich paragraph.");
+            }
+        }
+    }
+
+    private (double Height, int LineCount, long EstimatedBytes) LayoutBoxTitle(
+        string title,
+        IReadOnlyList<PdfReportInline> body,
+        PdfReportBlockStyle style,
+        double innerWidth,
+        List<PdfReportRichLine> lines)
+    {
+        var titleStyle = style.TitleStyle ?? FirstInlineStyle(body)
+            ?? throw new ArgumentException("A callout title needs PdfReportBlockStyle.TitleStyle or a body text style to inherit.");
+        var titleLayout = boxTitleWorkspace.LayoutSingleText(
+            title,
+            titleStyle,
+            BoxTitleParagraphOptions(titleStyle.HorizontalAlignment),
+            innerWidth,
+            StopCheck);
+        var titleLineCount = titleLayout.Lines.Count;
+        var titleHeight = 0d;
+
+        for (var index = 0; index < titleLineCount; index++)
+        {
+            lines.Add(titleLayout.Lines[index]);
+            titleHeight += titleLayout.Lines[index].Height;
+        }
+
+        if (titleLineCount > 0)
+        {
+            titleHeight += 3d;
+        }
+
+        return (titleHeight, titleLineCount, titleLayout.EstimatedBytes);
+    }
+
+    private (double Height, long EstimatedBytes) AppendBoxBody(
+        IReadOnlyList<PdfReportInline> body,
+        PdfReportParagraphOptions paragraphOptions,
+        double innerWidth,
+        List<PdfReportRichLine> lines)
+    {
         var bodyLayout = boxBodyWorkspace.Layout(
             body,
             paragraphOptions,
@@ -271,82 +311,95 @@ internal sealed partial class PdfReportPlanner
             bodyHeight += line.Height;
         }
 
-        estimatedBytes += bodyLayout.EstimatedBytes;
-        budget.Reserve(estimatedBytes, "box lines");
+        return (bodyHeight, bodyLayout.EstimatedBytes);
+    }
 
-        try
+    private async ValueTask PlaceBoxLinesAsync(
+        PdfReportBlockStyle style,
+        List<PdfReportRichLine> lines,
+        int titleLineCount,
+        double boxHeight)
+    {
+        var padding = style.Padding;
+
+        if (boxHeight <= ContentHeight + Tolerance)
         {
-            var contentHeight = titleHeight + bodyHeight;
-            var boxHeight = padding.Top + contentHeight + padding.Bottom;
-
-            if (boxHeight <= ContentHeight + Tolerance)
+            if (!IsFreshPage && boxHeight > Remaining + Tolerance)
             {
-                if (!IsFreshPage && boxHeight > Remaining + Tolerance)
-                {
-                    await NewPageAsync().ConfigureAwait(false);
-                }
-
-                PlaceBoxFragment(style, CursorY, boxHeight, lines, titleLineCount, innerInset, padding.Top, 0, lines.Count);
-                CursorY += boxHeight + style.SpaceAfter;
-                return;
+                await NewPageAsync().ConfigureAwait(false);
             }
 
-            var lineIndex = 0;
+            PlaceBoxFragment(style, CursorY, boxHeight, lines, titleLineCount, 0, lines.Count);
+            CursorY += boxHeight + style.SpaceAfter;
+            return;
+        }
 
-            while (lineIndex < lines.Count)
+        var lineIndex = 0;
+
+        while (lineIndex < lines.Count)
+        {
+            var availableContent = Remaining - padding.Top - padding.Bottom;
+
+            if (availableContent < lines[lineIndex].Height - Tolerance)
             {
-                var availableContent = Remaining - padding.Top - padding.Bottom;
-
-                if (availableContent < lines[lineIndex].Height - Tolerance)
-                {
-                    if (IsFreshPage && !(inColumns && !columnExpanded))
-                    {
-                        throw new InvalidOperationException(
-                            $"A box line is {lines[lineIndex].Height:0.###} points high and does not fit the {ContentHeight:0.###} point content area with its padding.");
-                    }
-
-                    await NewPageAsync().ConfigureAwait(false);
-                    continue;
-                }
-
-                var chunkHeight = 0d;
-                var start = lineIndex;
-
-                while (lineIndex < lines.Count)
-                {
-                    var extra = start == 0 && titleLineCount > 0 && lineIndex == titleLineCount - 1 ? 3d : 0d;
-
-                    if (chunkHeight + lines[lineIndex].Height + extra > availableContent + Tolerance)
-                    {
-                        break;
-                    }
-
-                    chunkHeight += lines[lineIndex].Height + extra;
-                    lineIndex++;
-                }
-
-                if (lineIndex == start)
-                {
-                    chunkHeight = lines[lineIndex].Height;
-                    lineIndex++;
-                }
-
-                var fragmentHeight = padding.Top + chunkHeight + padding.Bottom;
-                PlaceBoxFragment(style, CursorY, fragmentHeight, lines, start == 0 ? titleLineCount : 0, innerInset, padding.Top, start, lineIndex);
-                CursorY += fragmentHeight;
-
-                if (lineIndex < lines.Count)
-                {
-                    await NewPageAsync().ConfigureAwait(false);
-                }
+                ThrowIfBoxLineDoesNotFit(lines[lineIndex].Height);
+                await NewPageAsync().ConfigureAwait(false);
+                continue;
             }
 
-            CursorY += style.SpaceAfter;
+            var chunk = TakeBoxChunk(lines, lineIndex, availableContent, titleLineCount);
+            var fragmentHeight = padding.Top + chunk.Height + padding.Bottom;
+            PlaceBoxFragment(style, CursorY, fragmentHeight, lines, chunk.Start == 0 ? titleLineCount : 0, chunk.Start, chunk.End);
+            CursorY += fragmentHeight;
+            lineIndex = chunk.End;
+
+            if (lineIndex < lines.Count)
+            {
+                await NewPageAsync().ConfigureAwait(false);
+            }
         }
-        finally
+
+        CursorY += style.SpaceAfter;
+    }
+
+    private void ThrowIfBoxLineDoesNotFit(double lineHeight)
+    {
+        if (IsFreshPage && !(inColumns && !columnExpanded))
         {
-            budget.Release(estimatedBytes);
+            throw new InvalidOperationException(
+                $"A box line is {lineHeight:0.###} points high and does not fit the {ContentHeight:0.###} point content area with its padding.");
         }
+    }
+
+    private static (int Start, int End, double Height) TakeBoxChunk(
+        List<PdfReportRichLine> lines,
+        int start,
+        double availableContent,
+        int titleLineCount)
+    {
+        var lineIndex = start;
+        var chunkHeight = 0d;
+
+        while (lineIndex < lines.Count)
+        {
+            var extra = start == 0 && titleLineCount > 0 && lineIndex == titleLineCount - 1 ? 3d : 0d;
+
+            if (chunkHeight + lines[lineIndex].Height + extra > availableContent + Tolerance)
+            {
+                break;
+            }
+
+            chunkHeight += lines[lineIndex].Height + extra;
+            lineIndex++;
+        }
+
+        if (lineIndex == start)
+        {
+            chunkHeight = lines[start].Height;
+            lineIndex++;
+        }
+
+        return (start, lineIndex, chunkHeight);
     }
 
     private void PlaceBoxFragment(
@@ -354,13 +407,14 @@ internal sealed partial class PdfReportPlanner
         double top,
         double height,
         List<PdfReportRichLine> lines,
-        double titleHeight,
-        double innerLeft,
-        double paddingTop,
+        int titleLineCount,
         int startLine,
         int endLine)
     {
         DrawBoxFrame(style, top, height);
+        var padding = style.Padding;
+        var innerLeft = padding.Left + (style.AccentBar.IsNone ? 0d : style.AccentBar.Width);
+        var paddingTop = padding.Top;
         var cursor = top + paddingTop;
         var titleConsumed = false;
 
@@ -371,7 +425,7 @@ internal sealed partial class PdfReportPlanner
             RecordWork();
             cursor += line.Height;
 
-            if (!titleConsumed && startLine == 0 && titleHeight > 0d && cursor - top - paddingTop >= titleHeight - 3d - Tolerance)
+            if (!titleConsumed && startLine == 0 && titleLineCount > 0 && cursor - top - paddingTop >= titleLineCount - 3d - Tolerance)
             {
                 cursor += 3d;
                 titleConsumed = true;
