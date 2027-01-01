@@ -52,6 +52,8 @@ internal interface IPdfReportDirectTextTarget : IPdfReportPageTarget
 /// <summary>Collects planned pages and their placed content in memory for the builder render path.</summary>
 internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfReportNavigationTarget
 {
+    private const string NoActivePageMessage = "No page is active.";
+
     private readonly List<PdfReportPlannedPage> pages = [];
     private readonly List<PdfReportOutlineEntry> outline = [];
     private PdfReportPlannedPage? current;
@@ -75,7 +77,7 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
     {
         if (current is null)
         {
-            throw new InvalidOperationException("No page is active.");
+            throw new InvalidOperationException(NoActivePageMessage);
         }
 
         current.AddText(operation);
@@ -85,7 +87,7 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
     {
         if (current is null)
         {
-            throw new InvalidOperationException("No page is active.");
+            throw new InvalidOperationException(NoActivePageMessage);
         }
 
         current.AddVisual(operation);
@@ -95,7 +97,7 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
     {
         if (current is null)
         {
-            throw new InvalidOperationException("No page is active.");
+            throw new InvalidOperationException(NoActivePageMessage);
         }
 
         current.AddOperation(operation);
@@ -105,7 +107,7 @@ internal sealed class PdfReportCollectingTarget : IPdfReportPageTarget, IPdfRepo
     {
         if (current is null)
         {
-            throw new InvalidOperationException("No page is active.");
+            throw new InvalidOperationException(NoActivePageMessage);
         }
 
         current.AddDrawing(operation);
