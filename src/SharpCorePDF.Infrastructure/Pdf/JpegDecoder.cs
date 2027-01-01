@@ -859,44 +859,9 @@ internal sealed class JpegDecoder
 
         if (scanStart == 0)
         {
-            if (scanHigh == 0)
-            {
-                var dcTable = dcTables[component.DcTable];
-
-                if (dcTable is null || !dcTable.TryRead(ref bits, out var size) || size > 11)
-                {
-                    return false;
-                }
-
-                var difference = 0;
-
-                if (size > 0)
-                {
-                    if (!bits.ReadBits(size, out var value))
-                    {
-                        return false;
-                    }
-
-                    difference = Extend(value, size);
-                }
-
-                component.Predictor += difference;
-                block[0] = component.Predictor * (1 << scanLow);
-                return true;
-            }
-
-            // DC refinement: the bit is the next magnitude bit of the coefficient.
-            if (!bits.TryReadBit(out var refinement))
-            {
-                return false;
-            }
-
-            if (refinement != 0)
-            {
-                block[0] |= 1 << scanLow;
-            }
-
-            return true;
+            return scanHigh == 0
+                ? DecodeProgressiveDc(ref bits, component, block)
+                : DecodeProgressiveDcRefinement(ref bits, block);
         }
 
         var acTable = acTables[component.AcTable];
@@ -906,75 +871,111 @@ internal sealed class JpegDecoder
             return false;
         }
 
-        if (scanHigh == 0)
+        return scanHigh == 0
+            ? DecodeProgressiveAc(ref bits, acTable, block)
+            : DecodeProgressiveAcRefinement(ref bits, acTable, block);
+    }
+
+    private bool DecodeProgressiveDc(ref JpegBits bits, JpegComponent component, Span<int> block)
+    {
+        var dcTable = dcTables[component.DcTable];
+
+        if (dcTable is null || !dcTable.TryRead(ref bits, out var size) || size > 11)
         {
-            if (eobRun > 0)
-            {
-                eobRun--;
-                return true;
-            }
-
-            var index = scanStart;
-
-            while (index <= scanEnd)
-            {
-                if (!acTable.TryRead(ref bits, out var symbol))
-                {
-                    return false;
-                }
-
-                var run = symbol >> 4;
-                var size = symbol & 15;
-
-                if (size == 0)
-                {
-                    if (run == 15)
-                    {
-                        index += 16;
-                        continue;
-                    }
-
-                    eobRun = 1 << run;
-
-                    if (run > 0)
-                    {
-                        if (!bits.ReadBits(run, out var extra))
-                        {
-                            return false;
-                        }
-
-                        eobRun += extra;
-                    }
-
-                    // The run counts the current block; the rest are the ones that follow it.
-                    eobRun--;
-                    return true;
-                }
-
-                index += run;
-
-                if (index > scanEnd || !bits.ReadBits(size, out var value))
-                {
-                    return false;
-                }
-
-                block[ZigZag[index]] = Extend(value, size) * (1 << scanLow);
-                index++;
-            }
-
-            return true;
+            return false;
         }
 
-        // AC refinement: the bits of the coefficients a previous scan stated, plus new ones at this level.
-        if (eobRun > 0)
+        var difference = 0;
+
+        if (size > 0)
         {
-            if (!RefineBand(ref bits, block, scanStart))
+            if (!bits.ReadBits(size, out var value))
             {
                 return false;
             }
 
+            difference = Extend(value, size);
+        }
+
+        component.Predictor += difference;
+        block[0] = component.Predictor * (1 << scanLow);
+        return true;
+    }
+
+    private bool DecodeProgressiveDcRefinement(ref JpegBits bits, Span<int> block)
+    {
+        // DC refinement: the bit is the next magnitude bit of the coefficient.
+        if (!bits.TryReadBit(out var refinement))
+        {
+            return false;
+        }
+
+        if (refinement != 0)
+        {
+            block[0] |= 1 << scanLow;
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveAc(ref JpegBits bits, JpegHuffman acTable, Span<int> block)
+    {
+        if (eobRun > 0)
+        {
             eobRun--;
             return true;
+        }
+
+        var index = scanStart;
+
+        while (index <= scanEnd)
+        {
+            if (!acTable.TryRead(ref bits, out var symbol))
+            {
+                return false;
+            }
+
+            var run = symbol >> 4;
+            var size = symbol & 15;
+
+            if (size == 0)
+            {
+                if (run == 15)
+                {
+                    index += 16;
+                    continue;
+                }
+
+                if (!TryStartEobRun(ref bits, run))
+                {
+                    return false;
+                }
+
+                // The run counts the current block; the rest are the ones that follow it.
+                eobRun--;
+                return true;
+            }
+
+            index += run;
+
+            if (index > scanEnd || !bits.ReadBits(size, out var value))
+            {
+                return false;
+            }
+
+            block[ZigZag[index]] = Extend(value, size) * (1 << scanLow);
+            index++;
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveAcRefinement(ref JpegBits bits, JpegHuffman acTable, Span<int> block)
+    {
+        // AC refinement: the bits of the coefficients a previous scan stated, plus new ones at this level.
+        if (eobRun > 0)
+        {
+            return RefineBandAndCountDown(ref bits, block, scanStart);
         }
 
         var position = scanStart;
@@ -989,100 +990,132 @@ internal sealed class JpegDecoder
             var run = symbol >> 4;
             var size = symbol & 15;
 
-            if (size == 0)
+            if (size != 0)
             {
-                if (run < 15)
+                if (size != 1 || !PlaceNewCoefficient(ref bits, block, run, ref position))
                 {
-                    eobRun = 1 << run;
-
-                    if (run > 0)
-                    {
-                        if (!bits.ReadBits(run, out var extra))
-                        {
-                            return false;
-                        }
-
-                        eobRun += extra;
-                    }
-
-                    if (!RefineBand(ref bits, block, position))
-                    {
-                        return false;
-                    }
-
-                    eobRun--;
-                    return true;
-                }
-
-                // ZRL: sixteen zero coefficients, the nonzero ones refined on the way past.
-                var remaining = 16;
-
-                while (remaining > 0 && position <= scanEnd)
-                {
-                    if (block[ZigZag[position]] != 0)
-                    {
-                        if (!Refine(ref bits, block, position))
-                        {
-                            return false;
-                        }
-                    }
-                    else
-                    {
-                        remaining--;
-                    }
-
-                    position++;
+                    return false;
                 }
 
                 continue;
             }
 
-            if (size != 1)
+            if (run < 15)
             {
-                return false;
-            }
-
-            // The sign bit precedes the correction bits of the coefficients the run passes over.
-            if (!bits.TryReadBit(out var sign))
-            {
-                return false;
-            }
-
-            var newCoefficient = sign != 0 ? 1 << scanLow : -(1 << scanLow);
-
-            // Skip the run's zero coefficients, but refine every nonzero one after them — a nonzero
-            // coefficient does not consume the run, and its correction bit precedes the new coefficient.
-            while (position <= scanEnd)
-            {
-                if (block[ZigZag[position]] != 0)
+                if (!TryStartEobRun(ref bits, run)
+                    || !RefineBand(ref bits, block, position))
                 {
-                    if (!Refine(ref bits, block, position))
-                    {
-                        return false;
-                    }
-                }
-                else
-                {
-                    if (run == 0)
-                    {
-                        break;
-                    }
-
-                    run--;
+                    return false;
                 }
 
-                position++;
+                eobRun--;
+                return true;
             }
 
-            if (position > scanEnd)
+            // ZRL: sixteen zero coefficients, the nonzero ones refined on the way past.
+            if (!RefineZeroRun(ref bits, block, ref position))
             {
                 return false;
             }
+        }
 
-            block[ZigZag[position]] = newCoefficient;
+        return true;
+    }
+
+    private bool RefineBandAndCountDown(ref JpegBits bits, Span<int> block, int start)
+    {
+        if (!RefineBand(ref bits, block, start))
+        {
+            return false;
+        }
+
+        eobRun--;
+        return true;
+    }
+
+    private bool TryStartEobRun(ref JpegBits bits, int run)
+    {
+        eobRun = 1 << run;
+
+        if (run == 0)
+        {
+            return true;
+        }
+
+        if (!bits.ReadBits(run, out var extra))
+        {
+            return false;
+        }
+
+        eobRun += extra;
+        return true;
+    }
+
+    private bool RefineZeroRun(ref JpegBits bits, Span<int> block, ref int position)
+    {
+        var remaining = 16;
+
+        while (remaining > 0 && position <= scanEnd)
+        {
+            if (block[ZigZag[position]] != 0)
+            {
+                if (!Refine(ref bits, block, position))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                remaining--;
+            }
+
             position++;
         }
 
+        return true;
+    }
+
+    private bool PlaceNewCoefficient(ref JpegBits bits, Span<int> block, int run, ref int position)
+    {
+        // The sign bit precedes the correction bits of the coefficients the run passes over.
+        if (!bits.TryReadBit(out var sign))
+        {
+            return false;
+        }
+
+        var newCoefficient = sign != 0 ? 1 << scanLow : -(1 << scanLow);
+
+        // Skip the run's zero coefficients, but refine every nonzero one after them — a nonzero
+        // coefficient does not consume the run, and its correction bit precedes the new coefficient.
+        while (position <= scanEnd)
+        {
+            if (block[ZigZag[position]] != 0)
+            {
+                if (!Refine(ref bits, block, position))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                if (run == 0)
+                {
+                    break;
+                }
+
+                run--;
+            }
+
+            position++;
+        }
+
+        if (position > scanEnd)
+        {
+            return false;
+        }
+
+        block[ZigZag[position]] = newCoefficient;
+        position++;
         return true;
     }
 
