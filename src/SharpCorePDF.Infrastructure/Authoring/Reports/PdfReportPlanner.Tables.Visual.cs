@@ -162,18 +162,7 @@ internal sealed partial class PdfReportPlanner
                             $"Table row {rowIndex - grid.BodyStart + 1} is {PdfReportVisualGeometry.Format(rowLayout.Height)} points tall and cannot be split across pages because it contains {AtomicRowReason(grid, rowIndex)}; keep it within a page or use a smaller row.");
                     }
 
-                    await PlaceSplitVisualRowAsync(
-                        chunk,
-                        grid,
-                        rowLayout,
-                        rowIndex,
-                        headerLayouts,
-                        headerHeight,
-                        footerLayouts,
-                        footerHeight,
-                        footerReserve,
-                        options,
-                        rowHeights).ConfigureAwait(false);
+                    await PlaceSplitVisualRowAsync(chunk, grid, rowLayout, rowIndex, chrome).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -225,13 +214,7 @@ internal sealed partial class PdfReportPlanner
         PdfReportVisualTable grid,
         PdfReportVisualRowLayout rowLayout,
         int rowIndex,
-        List<PdfReportVisualRowLayout> headerLayouts,
-        double headerHeight,
-        List<PdfReportVisualRowLayout> footerLayouts,
-        double footerHeight,
-        double footerReserve,
-        PdfReportTableOptions options,
-        double[]? rowHeights)
+        VisualChromeContext chrome)
     {
         var maxLines = 0;
         var lineHeight = 0d;
@@ -248,23 +231,15 @@ internal sealed partial class PdfReportPlanner
         var remainingLines = maxLines;
         var firstChunk = true;
         var includeCells = target!.RequiresLineContent;
-        var chrome = new VisualChromeContext(
-            headerLayouts,
-            headerHeight,
-            footerLayouts,
-            footerHeight,
-            footerReserve,
-            options,
-            rowHeights);
 
         while (remainingLines > 0)
         {
-            var capacity = LinesThatFit(RemainingVisualBody(footerReserve) - paddingVertical, lineHeight);
+            var capacity = LinesThatFit(RemainingVisualBody(chrome.FooterReserve) - paddingVertical, lineHeight);
 
             if (capacity <= 0)
             {
                 await BreakVisualTablePageAsync(chunk, grid, chrome).ConfigureAwait(false);
-                capacity = LinesThatFit(RemainingVisualBody(footerReserve) - paddingVertical, lineHeight);
+                capacity = LinesThatFit(RemainingVisualBody(chrome.FooterReserve) - paddingVertical, lineHeight);
 
                 if (capacity <= 0)
                 {
