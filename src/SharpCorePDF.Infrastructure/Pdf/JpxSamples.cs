@@ -849,57 +849,9 @@ internal static class JpxSamples
 
         for (var bandIndex = 0; bandIndex < bands.Length; bandIndex++)
         {
-            var state = bands[bandIndex];
-            var blocks = state.Blocks;
-            var bandAllocations = new PacketAllocation[blocks.Length];
-            allocations[bandIndex] = bandAllocations;
-
-            for (var leaf = 0; leaf < blocks.Length; leaf++)
+            if (!TryReadBandHeader(ref reader, bands[bandIndex], layer, out allocations[bandIndex]))
             {
-                var block = blocks[leaf];
-
-                var included = block.Passes == 0
-                    ? state.Inclusion.Decode(ref reader, leaf, layer + 1)
-                    : reader.ReadBit() != 0;
-
-                if (!included)
-                {
-                    continue;
-                }
-
-                if (block.Passes == 0)
-                {
-                    var missing = 0;
-
-                    while (!state.ZeroPlanes.Decode(ref reader, leaf, missing))
-                    {
-                        missing++;
-
-                        if (missing > state.BitPlanes)
-                        {
-                            return false;
-                        }
-                    }
-
-                    block.BitPlanes = state.BitPlanes - missing + 1;
-                    block.LengthBits = 3;
-                }
-
-                var passes = ReadPassCount(ref reader);
-
-                if (passes > PassesPerSegment - block.Passes)
-                {
-                    return false;
-                }
-
-                block.LengthBits += ReadCommaCode(ref reader);
-
-                if (block.LengthBits > 32)
-                {
-                    return false;
-                }
-
-                bandAllocations[leaf] = new PacketAllocation(passes, reader.Read(block.LengthBits + FloorLog2(passes)));
+                return false;
             }
         }
 
@@ -910,6 +862,106 @@ internal static class JpxSamples
             return false;
         }
 
+        if (!TryReadPacketBody(data, bands, allocations, ref body))
+        {
+            return false;
+        }
+
+        position = body;
+        return true;
+    }
+
+    private static bool TryReadBandHeader(
+        ref JpxBitReader reader,
+        BandState state,
+        int layer,
+        out PacketAllocation[] allocations)
+    {
+        var blocks = state.Blocks;
+        allocations = new PacketAllocation[blocks.Length];
+
+        for (var leaf = 0; leaf < blocks.Length; leaf++)
+        {
+            if (!TryReadBlockHeader(ref reader, state, blocks[leaf], leaf, layer, out allocations[leaf]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadBlockHeader(
+        ref JpxBitReader reader,
+        BandState state,
+        CodeBlock block,
+        int leaf,
+        int layer,
+        out PacketAllocation allocation)
+    {
+        allocation = default;
+
+        var included = block.Passes == 0
+            ? state.Inclusion.Decode(ref reader, leaf, layer + 1)
+            : reader.ReadBit() != 0;
+
+        if (!included)
+        {
+            return true;
+        }
+
+        if (block.Passes == 0 && !TryReadInitialBlockHeader(ref reader, state, block, leaf))
+        {
+            return false;
+        }
+
+        var passes = ReadPassCount(ref reader);
+
+        if (passes > PassesPerSegment - block.Passes)
+        {
+            return false;
+        }
+
+        block.LengthBits += ReadCommaCode(ref reader);
+
+        if (block.LengthBits > 32)
+        {
+            return false;
+        }
+
+        allocation = new PacketAllocation(passes, reader.Read(block.LengthBits + FloorLog2(passes)));
+        return true;
+    }
+
+    private static bool TryReadInitialBlockHeader(
+        ref JpxBitReader reader,
+        BandState state,
+        CodeBlock block,
+        int leaf)
+    {
+        var missing = 0;
+
+        while (!state.ZeroPlanes.Decode(ref reader, leaf, missing))
+        {
+            missing++;
+
+            if (missing > state.BitPlanes)
+            {
+                return false;
+            }
+        }
+
+        block.BitPlanes = state.BitPlanes - missing + 1;
+        block.LengthBits = 3;
+        return true;
+    }
+
+    private static bool TryReadPacketBody(
+        ReadOnlySpan<byte> data,
+        BandState[] bands,
+        PacketAllocation[][] allocations,
+        ref int body)
+    {
         for (var bandIndex = 0; bandIndex < bands.Length; bandIndex++)
         {
             var state = bands[bandIndex];
@@ -935,7 +987,6 @@ internal static class JpxSamples
             }
         }
 
-        position = body;
         return true;
     }
 
