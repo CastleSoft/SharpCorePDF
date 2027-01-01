@@ -42,6 +42,8 @@ internal static class PdfImageFilters
 {
     /// <summary>The size of the buffer the copy route works through.</summary>
     public const int CopyChunkSize = 64 * 1024;
+    private const string FlateFilter = "FlateDecode";
+    private const string LzwFilter = "LZWDecode";
 
     /// <summary>Describes the filter chain a stream declares, or <see langword="null"/> for none.</summary>
     /// <param name="dictionary">The stream dictionary.</param>
@@ -90,46 +92,17 @@ internal static class PdfImageFilters
 
             if (IsPassThrough(name))
             {
-                // A DCT stream is a JPEG: nothing to do, and re-encoding it would only lose quality. Any
-                // other pass-through filter is one the library does not decode, and its raw bytes are
-                // still better than nothing.
-                var decodable = IsDecodablePassThrough(name) && index == filters.Count - 1;
-
-                // A JPXDecode payload is the one pass-through filter this library also decodes: the codestream
-                // states its own geometry and a subset of it is reconstructed below. The stored bytes stay the
-                // payload, so a caller that wants the codestream still has it — the same contract DCTDecode
-                // keeps with the JPEG.
-                //
-                // What became of it is reported rather than collapsed into a boolean: a codestream that cannot
-                // be read is damage, one that states a form this build does not reconstruct is a variant, and
-                // one whose samples would not fit the caller's budget is neither. Only a payload that
-                // positively identifies itself as JPEG 2000 is judged this way.
-                if (name == "JPXDecode" && JpxCodestream.LooksLikeJpx(current.Span))
-                {
-                    var data = buffered ? Buffer(current, maxInlineBytes) : null;
-
-                    if (buffered)
-                    {
-                        JpxSamples.TryDecode(current.Span, maxInlineBytes, out var samples, out var outcome);
-
-                        return outcome switch
-                        {
-                            JpxSampleOutcome.Decoded => new PdfPayload(true, false, description, length, data, samples),
-                            JpxSampleOutcome.TooLarge => new PdfPayload(true, false, description, length, data),
-                            JpxSampleOutcome.Variant => new PdfPayload(false, false, description, length, data, UnsupportedVariant: true),
-                            _ => new PdfPayload(false, true, description, length, data),
-                        };
-                    }
-
-                    // Nothing was buffered, so nothing could be decoded and nothing is judged: a payload above
-                    // the inline budget is measured, not called damaged.
-                    return new PdfPayload(false, false, description, length, null);
-                }
-
-                return new PdfPayload(decodable, false, description, length, buffered ? Buffer(current, maxInlineBytes) : null);
+                return DecodePassThrough(
+                    name,
+                    IsDecodablePassThrough(name) && index == filters.Count - 1,
+                    current,
+                    description,
+                    length,
+                    buffered,
+                    maxInlineBytes);
             }
 
-            if (!TryDecodeOne(name, current, forFilter, stream.Dictionary, sourceName, maxInlineBytes, out var bytes, out var decodedLength))
+            if (!TryDecodeOne(name, new FilterDecodeInput(current, sourceName, maxInlineBytes), forFilter, stream.Dictionary, out var bytes, out var decodedLength))
             {
                 return new PdfPayload(false, true, description, length, buffered ? Buffer(current, maxInlineBytes) : null);
             }
@@ -147,6 +120,63 @@ internal static class PdfImageFilters
         }
 
         return new PdfPayload(true, false, description, length, buffered ? Buffer(current, maxInlineBytes) : null);
+    }
+
+    private static PdfPayload DecodePassThrough(
+        string name,
+        bool decodable,
+        ReadOnlyMemory<byte> current,
+        string? description,
+        long length,
+        bool buffered,
+        int maxInlineBytes)
+    {
+        // A DCT stream is a JPEG: nothing to do, and re-encoding it would only lose quality. Any
+        // other pass-through filter is one the library does not decode, and its raw bytes are
+        // still better than nothing.
+        //
+        // A JPXDecode payload is the one pass-through filter this library also decodes: the codestream
+        // states its own geometry and a subset of it is reconstructed below. The stored bytes stay the
+        // payload, so a caller that wants the codestream still has it — the same contract DCTDecode
+        // keeps with the JPEG.
+        //
+        // What became of it is reported rather than collapsed into a boolean: a codestream that cannot
+        // be read is damage, one that states a form this build does not reconstruct is a variant, and
+        // one whose samples would not fit the caller's budget is neither. Only a payload that
+        // positively identifies itself as JPEG 2000 is judged this way.
+        if (name == "JPXDecode" && JpxCodestream.LooksLikeJpx(current.Span))
+        {
+            return DecodeJpxPayload(current, description, length, buffered, maxInlineBytes);
+        }
+
+        return new PdfPayload(decodable, false, description, length, buffered ? Buffer(current, maxInlineBytes) : null);
+    }
+
+    private static PdfPayload DecodeJpxPayload(
+        ReadOnlyMemory<byte> current,
+        string? description,
+        long length,
+        bool buffered,
+        int maxInlineBytes)
+    {
+        var data = buffered ? Buffer(current, maxInlineBytes) : null;
+
+        if (!buffered)
+        {
+            // Nothing was buffered, so nothing could be decoded and nothing is judged: a payload above
+            // the inline budget is measured, not called damaged.
+            return new PdfPayload(false, false, description, length, null);
+        }
+
+        JpxSamples.TryDecode(current.Span, maxInlineBytes, out var samples, out var outcome);
+
+        return outcome switch
+        {
+            JpxSampleOutcome.Decoded => new PdfPayload(true, false, description, length, data, samples),
+            JpxSampleOutcome.TooLarge => new PdfPayload(true, false, description, length, data),
+            JpxSampleOutcome.Variant => new PdfPayload(false, false, description, length, data, UnsupportedVariant: true),
+            _ => new PdfPayload(false, true, description, length, data),
+        };
     }
 
     /// <summary>Copies a stream's payload to a destination through a bounded buffer.</summary>
@@ -184,7 +214,7 @@ internal static class PdfImageFilters
             return;
         }
 
-        if (filters.Count == 1 && name == "FlateDecode")
+        if (filters.Count == 1 && name == FlateFilter)
         {
             var decodeParameters = parameters.Count > 0 ? parameters[0] : null;
 
@@ -290,6 +320,54 @@ internal static class PdfImageFilters
         }
     }
 
+    private static long ReadInflatedCapped(
+        Stream inflater,
+        int cap,
+        byte[] scratch,
+        ref PooledByteBuffer? output)
+    {
+        var total = 0L;
+
+        while (true)
+        {
+            if (output is not null)
+            {
+                var span = output.GetSpan(CopyChunkSize);
+                var read = inflater.Read(span);
+
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+
+                // The budget was crossed by this chunk: the bytes that were read are dropped and
+                // the rest is only drained, so the length stays truthful without the memory.
+                if (total > cap)
+                {
+                    output.Dispose();
+                    output = null;
+                    continue;
+                }
+
+                output.Advance(read);
+                continue;
+            }
+
+            var drained = inflater.Read(scratch, 0, CopyChunkSize);
+
+            if (drained == 0)
+            {
+                break;
+            }
+
+            total += drained;
+        }
+
+        return total;
+    }
+
     /// <summary>
     /// Decompresses Flate data with a predictor and writes the undone rows as they are produced, so a
     /// payload larger than the inline budget is never held whole on the copy route.
@@ -370,16 +448,22 @@ internal static class PdfImageFilters
         return (data.Span[0] & 0x0F) == 8 && header % 31 == 0;
     }
 
+    private readonly record struct FilterDecodeInput(
+        ReadOnlyMemory<byte> Data,
+        string SourceName,
+        int Cap);
+
     private static bool TryDecodeOne(
         string name,
-        ReadOnlyMemory<byte> data,
+        FilterDecodeInput input,
         PdfDictionary? parameters,
         PdfDictionary? image,
-        string sourceName,
-        int cap,
         out byte[]? bytes,
         out long length)
     {
+        var data = input.Data;
+        var sourceName = input.SourceName;
+        var cap = input.Cap;
         bytes = null;
         length = 0;
 
@@ -387,16 +471,16 @@ internal static class PdfImageFilters
         {
             switch (name)
             {
-                case "FlateDecode" when HasPredictor(parameters):
+                case FlateFilter when HasPredictor(parameters):
                     return TryInflatePredictorCapped(data, parameters, cap, sourceName, out bytes, out length);
 
-                case "FlateDecode":
+                case FlateFilter:
                     return TryInflateCapped(data, cap, out bytes, out length);
 
-                case "LZWDecode" when HasPredictor(parameters):
+                case LzwFilter when HasPredictor(parameters):
                     return TryLzwPredictorCapped(data, parameters, cap, sourceName, out bytes, out length);
 
-                case "LZWDecode":
+                case LzwFilter:
                     return TryLzwCapped(data, parameters, cap, out bytes, out length);
 
                 case "ASCIIHexDecode":
@@ -488,44 +572,7 @@ internal static class PdfImageFilters
                 ? new ZLibStream(input, CompressionMode.Decompress)
                 : new DeflateStream(input, CompressionMode.Decompress);
 
-            var total = 0L;
-
-            while (true)
-            {
-                if (output is not null)
-                {
-                    var span = output.GetSpan(CopyChunkSize);
-                    var read = inflater.Read(span);
-
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    total += read;
-
-                    // The budget was crossed by this chunk: the bytes that were read are dropped and
-                    // the rest is only drained, so the length stays truthful without the memory.
-                    if (total > cap)
-                    {
-                        output.Dispose();
-                        output = null;
-                        continue;
-                    }
-
-                    output.Advance(read);
-                    continue;
-                }
-
-                var drained = inflater.Read(scratch, 0, CopyChunkSize);
-
-                if (drained == 0)
-                {
-                    break;
-                }
-
-                total += drained;
-            }
+            var total = ReadInflatedCapped(inflater, cap, scratch, ref output);
 
             length = total;
 
@@ -637,27 +684,9 @@ internal static class PdfImageFilters
                     break;
                 }
 
-                predictor.Push(scratch.AsSpan(0, read), row =>
-                {
-                    total += row.Length;
-
-                    if (output is null)
-                    {
-                        return;
-                    }
-
-                    // The budget was crossed by this row: the rows that were captured are dropped and
-                    // the rest is only counted, so the length stays truthful without the memory.
-                    if (total > cap)
-                    {
-                        output.Dispose();
-                        output = null;
-                        return;
-                    }
-
-                    row.CopyTo(output.GetSpan(row.Length));
-                    output.Advance(row.Length);
-                });
+                predictor.Push(
+                    scratch.AsSpan(0, read),
+                    row => AppendPredictedRow(row, cap, ref total, ref output));
             }
 
             if (predictor.RowsDecoded == 0)
@@ -688,6 +717,32 @@ internal static class PdfImageFilters
             output?.Dispose();
             ArrayPool<byte>.Shared.Return(scratch);
         }
+    }
+
+    private static void AppendPredictedRow(
+        ReadOnlySpan<byte> row,
+        int cap,
+        ref long total,
+        ref PooledByteBuffer? output)
+    {
+        total += row.Length;
+
+        if (output is null)
+        {
+            return;
+        }
+
+        // The budget was crossed by this row: the rows that were captured are dropped and
+        // the rest is only counted, so the length stays truthful without the memory.
+        if (total > cap)
+        {
+            output.Dispose();
+            output = null;
+            return;
+        }
+
+        row.CopyTo(output.GetSpan(row.Length));
+        output.Advance(row.Length);
     }
 
     /// <summary>Decodes an LZW stream, keeping the bytes only while they fit the budget.</summary>
@@ -908,7 +963,7 @@ internal static class PdfImageFilters
     /// <param name="name">The filter name, with its abbreviation expanded.</param>
     /// <returns><see langword="true"/> for the six filters this class decodes.</returns>
     private static bool IsDecodable(string name) =>
-        name is "FlateDecode" or "LZWDecode" or "ASCIIHexDecode" or "ASCII85Decode"
+        name is FlateFilter or LzwFilter or "ASCIIHexDecode" or "ASCII85Decode"
             or "RunLengthDecode" or "CCITTFaxDecode";
 
     /// <summary>Determines whether a filter is handed back raw instead of being decoded.</summary>
@@ -931,7 +986,7 @@ internal static class PdfImageFilters
 
     private static string Normalize(string name) => name switch
     {
-        "Fl" => "FlateDecode",
+        "Fl" => FlateFilter,
         "AHx" => "ASCIIHexDecode",
         "A85" => "ASCII85Decode",
         "DCT" => "DCTDecode",
@@ -939,7 +994,7 @@ internal static class PdfImageFilters
         "JBIG2" => "JBIG2Decode",
         "CCF" => "CCITTFaxDecode",
         "RL" => "RunLengthDecode",
-        "LZW" => "LZWDecode",
+        "LZW" => LzwFilter,
         _ => name,
     };
 
