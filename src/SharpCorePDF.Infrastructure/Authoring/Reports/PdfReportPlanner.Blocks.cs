@@ -503,84 +503,14 @@ internal sealed partial class PdfReportPlanner
     private async ValueTask PlanFigureAsync(PdfReportFigureElement figure)
     {
         var options = figure.Options;
-        PdfReportRichLayout? captionLayout = null;
-
-        if (figure.Caption is not null && figure.CaptionStyle is not null)
-        {
-            captionLayout = richWorkspace.LayoutSingleText(
-                figure.Caption,
-                figure.CaptionStyle,
-                CaptionParagraphOptions(options.CaptionAlignment),
-                ContentWidth,
-                StopCheck);
-        }
-
-        var captionHeight = 0d;
-
-        if (captionLayout is not null)
-        {
-            var captionLines = captionLayout.Lines;
-
-            for (var index = 0; index < captionLines.Count; index++)
-            {
-                captionHeight += captionLines[index].Height;
-            }
-        }
+        var captionLayout = LayoutFigureCaption(figure);
+        var captionHeight = MeasureCaptionHeight(captionLayout);
         var captionGap = captionLayout is null ? 0d : options.CaptionGap;
-        var natural = options.ImageStyle.NaturalSize(figure.Image.WidthPixels, figure.Image.HeightPixels);
         var maxImageHeight = Math.Max(1d, ContentHeight - captionGap - Math.Min(captionHeight, ContentHeight * 0.5d));
-        var box = new PdfReportSize(ContentWidth, maxImageHeight);
-        var placement = options.ImageStyle.Place(natural.Width, natural.Height, box);
-        var width = placement.Width;
-        var height = placement.Height;
-
-        if (options.ImageStyle.Fit != PdfReportImageFit.Stretch && (width > ContentWidth + Tolerance || height > maxImageHeight + Tolerance))
-        {
-            var scale = Math.Min(ContentWidth / width, maxImageHeight / height);
-            width *= scale;
-            height *= scale;
-        }
-
-        if (width > ContentWidth + Tolerance)
-        {
-            var scale = ContentWidth / width;
-            width *= scale;
-            height *= scale;
-        }
-
-        if (height > maxImageHeight + Tolerance)
-        {
-            var scale = maxImageHeight / height;
-            width *= scale;
-            height *= scale;
-        }
-
-        var horizontalFraction = options.ImageStyle.HorizontalAlignment switch
-        {
-            PdfReportHorizontalAlignment.Center => 0.5d,
-            PdfReportHorizontalAlignment.Right => 1d,
-            _ => 0d,
-        };
+        var (width, height) = ResolveFigureImageSize(figure, maxImageHeight);
+        var horizontalFraction = FigureHorizontalFraction(options.ImageStyle.HorizontalAlignment);
         var needed = height + captionGap + captionHeight;
-        var top = CursorY + options.SpaceBefore;
-
-        if (!IsFreshPage && top + needed > FlowBottom + Tolerance && needed <= ContentHeight + Tolerance)
-        {
-            await NewPageAsync().ConfigureAwait(false);
-            top = ContentTop;
-        }
-
-        if (top + height > FlowBottom + Tolerance)
-        {
-            if (IsFreshPage && !(inColumns && !columnExpanded))
-            {
-                throw new InvalidOperationException(
-                    $"The figure image is {height:0.###} points high and does not fit the {ContentHeight:0.###} point content area.");
-            }
-
-            await NewPageAsync().ConfigureAwait(false);
-            top = ContentTop;
-        }
+        var top = await ResolveFigureTopAsync(options, needed, height).ConfigureAwait(false);
 
         if (options.Anchor is { } anchor)
         {
@@ -610,6 +540,112 @@ internal sealed partial class PdfReportPlanner
         }
 
         CursorY += options.SpaceAfter;
+    }
+
+    private PdfReportRichLayout? LayoutFigureCaption(PdfReportFigureElement figure)
+    {
+        var options = figure.Options;
+
+        if (figure.Caption is null || figure.CaptionStyle is null)
+        {
+            return null;
+        }
+
+        return richWorkspace.LayoutSingleText(
+            figure.Caption,
+            figure.CaptionStyle,
+            CaptionParagraphOptions(options.CaptionAlignment),
+            ContentWidth,
+            StopCheck);
+    }
+
+    private static double MeasureCaptionHeight(PdfReportRichLayout? captionLayout)
+    {
+        if (captionLayout is null)
+        {
+            return 0d;
+        }
+
+        var captionLines = captionLayout.Lines;
+        var captionHeight = 0d;
+
+        for (var index = 0; index < captionLines.Count; index++)
+        {
+            captionHeight += captionLines[index].Height;
+        }
+
+        return captionHeight;
+    }
+
+    private (double Width, double Height) ResolveFigureImageSize(
+        PdfReportFigureElement figure,
+        double maxImageHeight)
+    {
+        var options = figure.Options;
+        var natural = options.ImageStyle.NaturalSize(figure.Image.WidthPixels, figure.Image.HeightPixels);
+        var box = new PdfReportSize(ContentWidth, maxImageHeight);
+        var placement = options.ImageStyle.Place(natural.Width, natural.Height, box);
+        var width = placement.Width;
+        var height = placement.Height;
+
+        if (options.ImageStyle.Fit != PdfReportImageFit.Stretch && (width > ContentWidth + Tolerance || height > maxImageHeight + Tolerance))
+        {
+            var scale = Math.Min(ContentWidth / width, maxImageHeight / height);
+            width *= scale;
+            height *= scale;
+        }
+
+        if (width > ContentWidth + Tolerance)
+        {
+            var scale = ContentWidth / width;
+            width *= scale;
+            height *= scale;
+        }
+
+        if (height > maxImageHeight + Tolerance)
+        {
+            var scale = maxImageHeight / height;
+            width *= scale;
+            height *= scale;
+        }
+
+        return (width, height);
+    }
+
+    private static double FigureHorizontalFraction(PdfReportHorizontalAlignment alignment) =>
+        alignment switch
+        {
+            PdfReportHorizontalAlignment.Center => 0.5d,
+            PdfReportHorizontalAlignment.Right => 1d,
+            _ => 0d,
+        };
+
+    private async ValueTask<double> ResolveFigureTopAsync(
+        PdfReportFigureOptions options,
+        double needed,
+        double height)
+    {
+        var top = CursorY + options.SpaceBefore;
+
+        if (!IsFreshPage && top + needed > FlowBottom + Tolerance && needed <= ContentHeight + Tolerance)
+        {
+            await NewPageAsync().ConfigureAwait(false);
+            top = ContentTop;
+        }
+
+        if (top + height > FlowBottom + Tolerance)
+        {
+            if (IsFreshPage && !(inColumns && !columnExpanded))
+            {
+                throw new InvalidOperationException(
+                    $"The figure image is {height:0.###} points high and does not fit the {ContentHeight:0.###} point content area.");
+            }
+
+            await NewPageAsync().ConfigureAwait(false);
+            top = ContentTop;
+        }
+
+        return top;
     }
 
     private double NaturalFigureHeight(PdfReportFigureElement figure)
