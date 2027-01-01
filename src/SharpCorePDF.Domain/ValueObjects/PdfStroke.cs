@@ -22,7 +22,7 @@ public sealed record PdfStroke
     /// <param name="strokeAdjustment">The optional viewer stroke adjustment.</param>
     /// <exception cref="ArgumentOutOfRangeException">A width, limit, phase or enum value is outside its range.</exception>
     /// <exception cref="ArgumentException">The dash array contains a negative or non-finite value, or every value is zero.</exception>
-    public PdfStroke(
+    public PdfStroke( // NOSONAR S107: published API signature; bundling would break callers and the PublicAPI snapshot
         PdfPaint paint,
         double width = 1.0,
         PdfLineCap cap = PdfLineCap.Butt,

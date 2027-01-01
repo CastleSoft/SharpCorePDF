@@ -86,3 +86,16 @@ dotnet_diagnostic.S2365.severity = none
 # them; an interface would let an arbitrary type claim to be cell content the engine cannot paint.
 [**/Authoring/Reports/PdfReportTableVisual.cs]
 dotnet_diagnostic.S2094.severity = none
+
+# S107: IPdfPageLayoutReader.ExportAsync is the published layout-export contract. Its eight parameters
+# are the caller's source name, content, page range, output format, destination stream, optional layout
+# options, optional password and cancellation token; bundling them into a new type would change the
+# published signature and PublicAPI.Shipped snapshot.
+[**/Ports/IPdfPageLayoutReader.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: PdfStroke's public constructor states the eight parts of a stroke in the order PDF's graphics
+# state sets them. Grouping them into a helper value would change the published constructor signature
+# and PublicAPI.Shipped snapshot.
+[**/ValueObjects/PdfStroke.cs]
+dotnet_diagnostic.S107.severity = none
