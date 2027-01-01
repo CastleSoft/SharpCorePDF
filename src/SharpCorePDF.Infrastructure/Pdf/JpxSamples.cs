@@ -266,8 +266,54 @@ internal static class JpxSamples
         image = null;
 
         var components = layout.Components;
-        var bounds = new PlaneBounds[components.Length];
-        var planes = new JpxPlane[components.Length];
+
+        if (!TryCreatePlanes(layout, components, out var bounds, out var planes))
+        {
+            return JpxSampleOutcome.Damaged;
+        }
+
+        var tilesAcross = CeilDiv(layout.OriginX + layout.Width - layout.TileOriginX, layout.TileWidth);
+        var tilesDown = CeilDiv(layout.OriginY + layout.Height - layout.TileOriginY, layout.TileHeight);
+
+        if (tilesAcross <= 0 || tilesDown <= 0 || (long)tilesAcross * tilesDown > MaximumSamples)
+        {
+            return JpxSampleOutcome.Damaged;
+        }
+
+        var state = new TileDecodeState
+        {
+            Layout = layout,
+            TilesAcross = tilesAcross,
+            Bounds = bounds,
+            Planes = planes,
+            Decoded = new bool[tilesAcross * tilesDown],
+            Position = layout.TilePartOffset,
+        };
+
+        var loopOutcome = DecodeTileParts(codestream, state);
+
+        if (loopOutcome is not null)
+        {
+            return loopOutcome.Value;
+        }
+
+        if (!state.SawEnd || state.DecodedCount != state.Decoded.Length || !FinishTiles(state, components))
+        {
+            return JpxSampleOutcome.Damaged;
+        }
+
+        image = new JpxSampleImage(layout.Width, layout.Height, components[0].Precision, state.Planes);
+        return JpxSampleOutcome.Decoded;
+    }
+
+    private static bool TryCreatePlanes(
+        JpxLayout layout,
+        JpxComponent[] components,
+        out PlaneBounds[] bounds,
+        out JpxPlane[] planes)
+    {
+        bounds = new PlaneBounds[components.Length];
+        planes = new JpxPlane[components.Length];
         long total = 0;
 
         for (var index = 0; index < components.Length; index++)
@@ -283,122 +329,131 @@ internal static class JpxSamples
 
             if (width <= 0 || height <= 0)
             {
-                return JpxSampleOutcome.Damaged;
+                return false;
             }
 
             total += (long)width * height;
 
             if (total > MaximumSamples)
             {
-                return JpxSampleOutcome.Damaged;
+                return false;
             }
 
             bounds[index] = new PlaneBounds(x0, y0, width, height);
             planes[index] = new JpxPlane(width, height, new int[width * height]);
         }
 
-        var tilesAcross = CeilDiv(layout.OriginX + layout.Width - layout.TileOriginX, layout.TileWidth);
-        var tilesDown = CeilDiv(layout.OriginY + layout.Height - layout.TileOriginY, layout.TileHeight);
+        return true;
+    }
 
-        if (tilesAcross <= 0 || tilesDown <= 0 || (long)tilesAcross * tilesDown > MaximumSamples)
+    private static JpxSampleOutcome? DecodeTileParts(ReadOnlySpan<byte> codestream, TileDecodeState state)
+    {
+        while (state.Position + 2 <= codestream.Length)
         {
-            return JpxSampleOutcome.Damaged;
-        }
-
-        var decoded = new bool[tilesAcross * tilesDown];
-        var decodedCount = 0;
-        var position = layout.TilePartOffset;
-        var sawEnd = false;
-
-        while (position + 2 <= codestream.Length)
-        {
-            if (codestream[position] != 0xFF)
+            if (codestream[state.Position] != 0xFF)
             {
                 return JpxSampleOutcome.Damaged;
             }
 
-            var marker = codestream[position + 1];
+            var marker = codestream[state.Position + 1];
 
             if (marker == EndOfCodestreamMarker)
             {
-                sawEnd = true;
+                state.SawEnd = true;
                 break;
             }
 
             if (marker == 0xFF)
             {
-                position++;
+                state.Position++;
                 continue;
             }
 
-            if (marker != StartOfTilePartMarker || position + 14 > codestream.Length)
+            var outcome = DecodeTilePartAt(codestream, marker, state);
+
+            if (outcome is not null)
             {
-                return JpxSampleOutcome.Damaged;
+                return outcome;
             }
-
-            if (BinaryPrimitives.ReadUInt16BigEndian(codestream.Slice(position + 2, 2)) != 10)
-            {
-                return JpxSampleOutcome.Damaged;
-            }
-
-            var tileIndex = BinaryPrimitives.ReadUInt16BigEndian(codestream.Slice(position + 4, 2));
-            var tilePartBytes = BinaryPrimitives.ReadUInt32BigEndian(codestream.Slice(position + 6, 4));
-            var tilePartIndex = codestream[position + 10];
-            var tilePartCount = codestream[position + 11];
-
-            if (tileIndex >= decoded.Length)
-            {
-                return JpxSampleOutcome.Damaged;
-            }
-
-            // A codestream that states more than one tile-part for a tile, or a tile-part numbered above zero,
-            // is split across a progression this build does not join. It is a variant, not damage.
-            if (tilePartCount > 1 || tilePartIndex != 0 || decoded[tileIndex])
-            {
-                return JpxSampleOutcome.Variant;
-            }
-
-            if (codestream[position + 12] != 0xFF || codestream[position + 13] != StartOfDataMarker)
-            {
-                return JpxSampleOutcome.Damaged;
-            }
-
-            var end = tilePartBytes == 0 ? codestream.Length : position + (long)tilePartBytes;
-
-            if (end > codestream.Length || end < position + 14)
-            {
-                return JpxSampleOutcome.Damaged;
-            }
-
-            var data = codestream.Slice(position + 14, (int)end - position - 14);
-
-            if (!DecodeTilePart(data, layout, tileIndex, tilesAcross, bounds, planes))
-            {
-                return JpxSampleOutcome.Damaged;
-            }
-
-            decoded[tileIndex] = true;
-            decodedCount++;
-            position = (int)end;
         }
 
-        if (!sawEnd || decodedCount != decoded.Length)
+        return null;
+    }
+
+    private static JpxSampleOutcome? DecodeTilePartAt(
+        ReadOnlySpan<byte> codestream,
+        byte marker,
+        TileDecodeState state)
+    {
+        var position = state.Position;
+
+        if (marker != StartOfTilePartMarker || position + 14 > codestream.Length)
         {
             return JpxSampleOutcome.Damaged;
         }
 
-        if (layout.ComponentTransform && layout.Reversible && !JpxColourTransform.InverseRct(planes))
+        if (BinaryPrimitives.ReadUInt16BigEndian(codestream.Slice(position + 2, 2)) != 10)
         {
             return JpxSampleOutcome.Damaged;
         }
 
-        for (var index = 0; index < planes.Length; index++)
+        var tileIndex = BinaryPrimitives.ReadUInt16BigEndian(codestream.Slice(position + 4, 2));
+        var tilePartBytes = BinaryPrimitives.ReadUInt32BigEndian(codestream.Slice(position + 6, 4));
+        var tilePartIndex = codestream[position + 10];
+        var tilePartCount = codestream[position + 11];
+
+        if (tileIndex >= state.Decoded.Length)
         {
-            LevelShift(planes[index], components[index]);
+            return JpxSampleOutcome.Damaged;
         }
 
-        image = new JpxSampleImage(layout.Width, layout.Height, components[0].Precision, planes);
-        return JpxSampleOutcome.Decoded;
+        // A codestream that states more than one tile-part for a tile, or a tile-part numbered above zero,
+        // is split across a progression this build does not join. It is a variant, not damage.
+        if (tilePartCount > 1 || tilePartIndex != 0 || state.Decoded[tileIndex])
+        {
+            return JpxSampleOutcome.Variant;
+        }
+
+        if (codestream[position + 12] != 0xFF || codestream[position + 13] != StartOfDataMarker)
+        {
+            return JpxSampleOutcome.Damaged;
+        }
+
+        var end = tilePartBytes == 0 ? codestream.Length : position + (long)tilePartBytes;
+
+        if (end > codestream.Length || end < position + 14)
+        {
+            return JpxSampleOutcome.Damaged;
+        }
+
+        var data = codestream.Slice(position + 14, (int)end - position - 14);
+
+        if (!DecodeTilePart(data, state.Layout, tileIndex, state.TilesAcross, state.Bounds, state.Planes))
+        {
+            return JpxSampleOutcome.Damaged;
+        }
+
+        state.Decoded[tileIndex] = true;
+        state.DecodedCount++;
+        state.Position = (int)end;
+        return null;
+    }
+
+    private static bool FinishTiles(TileDecodeState state, JpxComponent[] components)
+    {
+        if (state.Layout.ComponentTransform
+            && state.Layout.Reversible
+            && !JpxColourTransform.InverseRct(state.Planes))
+        {
+            return false;
+        }
+
+        for (var index = 0; index < state.Planes.Length; index++)
+        {
+            LevelShift(state.Planes[index], components[index]);
+        }
+
+        return true;
     }
 
     /// <summary>Reads one tile-part's packets and writes the decoded samples of every component.</summary>
@@ -1018,6 +1073,25 @@ internal static class JpxSamples
     private readonly record struct BandBounds(int X0, int Y0, int X1, int Y1, int BufferX, int BufferY);
 
     private readonly record struct BandGrid(int ExponentIndex, int Orientation, int BlockWidth, int BlockHeight);
+
+    private sealed class TileDecodeState
+    {
+        public required JpxLayout Layout { get; init; }
+
+        public required int TilesAcross { get; init; }
+
+        public required PlaneBounds[] Bounds { get; init; }
+
+        public required JpxPlane[] Planes { get; init; }
+
+        public required bool[] Decoded { get; init; }
+
+        public int DecodedCount { get; set; }
+
+        public int Position { get; set; }
+
+        public bool SawEnd { get; set; }
+    }
 
     /// <summary>What one packet contributes to one code-block: how many passes and how many bytes.</summary>
     /// <param name="Passes">The number of coding passes the packet adds.</param>
