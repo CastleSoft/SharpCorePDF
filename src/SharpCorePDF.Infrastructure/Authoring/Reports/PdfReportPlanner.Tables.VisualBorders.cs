@@ -94,6 +94,38 @@ internal sealed partial class PdfReportPlanner
     private void EmitCollapsedBorders(PdfReportVisualPageChunk chunk)
     {
         var segments = collapsedSegments;
+        CollectCollapsedSegments(chunk);
+
+        if (segments.Count == 0)
+        {
+            return;
+        }
+
+        segments.Sort(CompareCollapsedSegments);
+
+        var groupStart = 0;
+
+        while (groupStart < segments.Count)
+        {
+            var horizontal = segments[groupStart].Horizontal;
+            var coordinate = segments[groupStart].Coordinate;
+            var groupEnd = groupStart + 1;
+
+            while (groupEnd < segments.Count
+                && segments[groupEnd].Horizontal == horizontal
+                && segments[groupEnd].Coordinate.CompareTo(coordinate) == 0)
+            {
+                groupEnd++;
+            }
+
+            EmitCollapsedGroup(segments, groupStart, groupEnd, horizontal, coordinate);
+            groupStart = groupEnd;
+        }
+    }
+
+    private void CollectCollapsedSegments(PdfReportVisualPageChunk chunk)
+    {
+        var segments = collapsedSegments;
         segments.Clear();
         var order = 0;
 
@@ -115,100 +147,102 @@ internal sealed partial class PdfReportPlanner
             AddBorderSegment(segments, true, bottom, roundedLeft, right, border.Bottom, order++);
             AddBorderSegment(segments, false, roundedLeft, roundedTop, bottom, border.Left, order++);
         }
+    }
 
-        if (segments.Count == 0)
+    private static int CompareCollapsedSegments(CollapsedSegment left, CollapsedSegment right)
+    {
+        var compare = (left.Horizontal ? 0 : 1).CompareTo(right.Horizontal ? 0 : 1);
+
+        if (compare != 0)
         {
-            return;
+            return compare;
         }
 
-        segments.Sort(static (left, right) =>
+        compare = left.Coordinate.CompareTo(right.Coordinate);
+        return compare != 0 ? compare : left.Order.CompareTo(right.Order);
+    }
+
+    private void EmitCollapsedGroup(
+        List<CollapsedSegment> segments,
+        int groupStart,
+        int groupEnd,
+        bool horizontal,
+        double coordinate)
+    {
+        var endpoints = CollectGroupEndpoints(segments, groupStart, groupEnd);
+        var merged = new ResolvedSegment?();
+
+        for (var index = 0; index + 1 < endpoints.Count; index++)
         {
-            var compare = (left.Horizontal ? 0 : 1).CompareTo(right.Horizontal ? 0 : 1);
+            var start = endpoints[index];
+            var end = endpoints[index + 1];
 
-            if (compare != 0)
+            if (end - start <= GeometryTolerance)
             {
-                return compare;
+                continue;
             }
 
-            compare = left.Coordinate.CompareTo(right.Coordinate);
-            return compare != 0 ? compare : left.Order.CompareTo(right.Order);
-        });
+            var midpoint = (start + end) / 2d;
+            var winner = FindSegmentWinner(segments, groupStart, groupEnd, midpoint);
 
-        var groupStart = 0;
-
-        while (groupStart < segments.Count)
-        {
-            var horizontal = segments[groupStart].Horizontal;
-            var coordinate = segments[groupStart].Coordinate;
-            var groupEnd = groupStart + 1;
-
-            while (groupEnd < segments.Count
-                && segments[groupEnd].Horizontal == horizontal
-                && segments[groupEnd].Coordinate.CompareTo(coordinate) == 0)
+            if (winner is null || winner.Value.IsNone)
             {
-                groupEnd++;
-            }
-
-            var endpoints = collapsedEndpoints;
-            endpoints.Clear();
-
-            for (var index = groupStart; index < groupEnd; index++)
-            {
-                endpoints.Add(segments[index].Start);
-                endpoints.Add(segments[index].End);
-            }
-
-            endpoints.Sort();
-            CompactEndpoints(endpoints);
-
-            var merged = new ResolvedSegment?();
-
-            for (var index = 0; index + 1 < endpoints.Count; index++)
-            {
-                var start = endpoints[index];
-                var end = endpoints[index + 1];
-
-                if (end - start <= GeometryTolerance)
-                {
-                    continue;
-                }
-
-                var midpoint = (start + end) / 2d;
-                PdfReportBorderSide? winner = null;
-
-                for (var segmentIndex = groupStart; segmentIndex < groupEnd; segmentIndex++)
-                {
-                    var segment = segments[segmentIndex];
-
-                    if (midpoint < segment.Start - GeometryTolerance || midpoint > segment.End + GeometryTolerance)
-                    {
-                        continue;
-                    }
-
-                    winner = winner is null ? segment.Side : PdfReportBorderSide.Collapse(winner.Value, segment.Side);
-                }
-
-                if (winner is null || winner.Value.IsNone)
-                {
-                    EmitResolvedBorder(ref merged, horizontal, coordinate);
-                    continue;
-                }
-
-                if (merged is { } current
-                    && current.Side == winner.Value
-                    && Math.Abs(current.End - start) <= GeometryTolerance)
-                {
-                    merged = current with { End = end };
-                    continue;
-                }
-
                 EmitResolvedBorder(ref merged, horizontal, coordinate);
-                merged = new ResolvedSegment(horizontal, coordinate, start, end, winner.Value);
+                continue;
+            }
+
+            if (merged is { } current
+                && current.Side == winner.Value
+                && Math.Abs(current.End - start) <= GeometryTolerance)
+            {
+                merged = current with { End = end };
+                continue;
             }
 
             EmitResolvedBorder(ref merged, horizontal, coordinate);
-            groupStart = groupEnd;
+            merged = new ResolvedSegment(horizontal, coordinate, start, end, winner.Value);
         }
+
+        EmitResolvedBorder(ref merged, horizontal, coordinate);
+    }
+
+    private List<double> CollectGroupEndpoints(List<CollapsedSegment> segments, int groupStart, int groupEnd)
+    {
+        var endpoints = collapsedEndpoints;
+        endpoints.Clear();
+
+        for (var index = groupStart; index < groupEnd; index++)
+        {
+            endpoints.Add(segments[index].Start);
+            endpoints.Add(segments[index].End);
+        }
+
+        endpoints.Sort();
+        CompactEndpoints(endpoints);
+        return endpoints;
+    }
+
+    private static PdfReportBorderSide? FindSegmentWinner(
+        List<CollapsedSegment> segments,
+        int groupStart,
+        int groupEnd,
+        double midpoint)
+    {
+        PdfReportBorderSide? winner = null;
+
+        for (var segmentIndex = groupStart; segmentIndex < groupEnd; segmentIndex++)
+        {
+            var segment = segments[segmentIndex];
+
+            if (midpoint < segment.Start - GeometryTolerance || midpoint > segment.End + GeometryTolerance)
+            {
+                continue;
+            }
+
+            winner = winner is null ? segment.Side : PdfReportBorderSide.Collapse(winner.Value, segment.Side);
+        }
+
+        return winner;
     }
 
     private static void AddBorderSegment(
