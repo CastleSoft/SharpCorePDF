@@ -90,33 +90,55 @@ internal sealed class CffFont
     private readonly Dictionary<int, int> identifiers = [];
     private readonly double scale;
 
-    private CffFont(
-        byte[] data,
-        string[] strings,
-        int[] charStrings,
-        int[] glyphIds,
-        bool cidKeyed,
-        double scale,
-        PrivateDictionary[] privates,
-        int[]? selectors,
-        List<Range> globalSubrs)
+    /// <summary>The parsed values one CFF program's constructor works from.</summary>
+    private sealed class CffSource
     {
-        this.data = data;
-        this.charStrings = charStrings;
-        this.scale = scale;
-        this.privates = privates;
-        this.selectors = selectors;
-        this.globalSubrs = globalSubrs;
+        /// <summary>Gets the bytes of the program.</summary>
+        public required byte[] Data { get; init; }
 
-        for (var glyph = 1; glyph < glyphIds.Length; glyph++)
+        /// <summary>Gets the custom strings.</summary>
+        public required string[] Strings { get; init; }
+
+        /// <summary>Gets the charstring offsets.</summary>
+        public required int[] CharStrings { get; init; }
+
+        /// <summary>Gets the string id or CID of each glyph.</summary>
+        public required int[] GlyphIds { get; init; }
+
+        /// <summary>Gets a value stating whether the program is CID-keyed.</summary>
+        public required bool CidKeyed { get; init; }
+
+        /// <summary>Gets the scale of the glyph space.</summary>
+        public required double Scale { get; init; }
+
+        /// <summary>Gets the private dictionaries.</summary>
+        public required PrivateDictionary[] Privates { get; init; }
+
+        /// <summary>Gets the per-glyph private dictionary selectors.</summary>
+        public int[]? Selectors { get; init; }
+
+        /// <summary>Gets the global subroutines.</summary>
+        public required List<Range> GlobalSubrs { get; init; }
+    }
+
+    private CffFont(CffSource source)
+    {
+        data = source.Data;
+        charStrings = source.CharStrings;
+        scale = source.Scale;
+        privates = source.Privates;
+        selectors = source.Selectors;
+        globalSubrs = source.GlobalSubrs;
+
+        for (var glyph = 1; glyph < source.GlyphIds.Length; glyph++)
         {
-            if (cidKeyed)
+            if (source.CidKeyed)
             {
-                identifiers.TryAdd(glyphIds[glyph], glyph);
+                identifiers.TryAdd(source.GlyphIds[glyph], glyph);
                 continue;
             }
 
-            if (NameOf(glyphIds[glyph], strings) is { } name)
+            if (NameOf(source.GlyphIds[glyph], source.Strings) is { } name)
             {
                 names.TryAdd(name, glyph);
             }
@@ -168,16 +190,18 @@ internal sealed class CffFont
         var privates = cidKeyed ? ReadPrivateDictionaries(data, top) : [PrivateDictionary.Read(data, top)];
         var selectors = cidKeyed ? ReadSelectors(data, top, charStrings.Length - 1) : null;
 
-        return new CffFont(
-            data,
-            strings,
-            charStrings,
-            glyphIds,
-            cidKeyed,
-            ScaleOf(top),
-            privates,
-            selectors,
-            globalSubrs);
+        return new CffFont(new CffSource
+        {
+            Data = data,
+            Strings = strings,
+            CharStrings = charStrings,
+            GlyphIds = glyphIds,
+            CidKeyed = cidKeyed,
+            Scale = ScaleOf(top),
+            Privates = privates,
+            Selectors = selectors,
+            GlobalSubrs = globalSubrs,
+        });
     }
 
     /// <summary>Finds the glyph a glyph name paints.</summary>
@@ -564,24 +588,19 @@ internal sealed class CffFont
         {
             if (format == 0)
             {
-                if (position + 1 >= data.Length)
+                if (!TryReadFormat0Id(data, ref position, out var id))
                 {
                     return ids;
                 }
 
-                ids[glyph++] = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position));
-                position += 2;
+                ids[glyph++] = id;
                 continue;
             }
 
-            if (position + (format == 1 ? 2 : 3) >= data.Length)
+            if (!TryReadRange(data, ref position, format, out var first, out var left))
             {
                 return ids;
             }
-
-            var first = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position));
-            var left = format == 1 ? data[position + 2] : BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position + 2));
-            position += format == 1 ? 3 : 4;
 
             for (var index = 0; index <= left && glyph < ids.Length; index++)
             {
@@ -590,6 +609,34 @@ internal sealed class CffFont
         }
 
         return ids;
+    }
+
+    private static bool TryReadFormat0Id(byte[] data, ref int position, out int id)
+    {
+        if (position + 1 >= data.Length)
+        {
+            id = 0;
+            return false;
+        }
+
+        id = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position));
+        position += 2;
+        return true;
+    }
+
+    private static bool TryReadRange(byte[] data, ref int position, int format, out int first, out int left)
+    {
+        if (position + (format == 1 ? 2 : 3) >= data.Length)
+        {
+            first = 0;
+            left = 0;
+            return false;
+        }
+
+        first = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position));
+        left = format == 1 ? data[position + 2] : BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position + 2));
+        position += format == 1 ? 3 : 4;
+        return true;
     }
 
     /// <summary>Reads the private dictionaries of a CID-keyed program, one per font dictionary the array states.</summary>
@@ -751,44 +798,54 @@ internal sealed class CffFont
 
             position++;
 
-            switch (first)
+            if (!ApplyOperator(first, ref position, reader, own, depth))
             {
-                case 4 or 22:
-                    reader.Conclude(1);
-                    break;
-
-                case 21:
-                    reader.Conclude(2);
-                    break;
-
-                case 1 or 3 or 18 or 19 or 20 or 23:
-                    reader.ConcludeFromStems();
-                    break;
-
-                case 14:
-                    reader.Conclude(reader.Count == 5 ? 4 : 0);
-                    break;
-
-                case 10 or 29:
-                    // A subroutine may state the stems, so the walk follows it before deciding anything.
-                    Call(first, reader, own, depth);
-                    break;
-
-                case 11:
-                    return;
-
-                case 5 or 6 or 7 or 8 or 24 or 25 or 26 or 27 or 30 or 31:
-                    reader.ConcludeWithoutWidth();
-                    break;
-
-                case 12:
-                    position++;
-                    break;
-
-                default:
-                    break;
+                return;
             }
         }
+    }
+
+    private bool ApplyOperator(int first, ref int position, WidthReader reader, PrivateDictionary own, int depth)
+    {
+        switch (first)
+        {
+            case 4 or 22:
+                reader.Conclude(1);
+                break;
+
+            case 21:
+                reader.Conclude(2);
+                break;
+
+            case 1 or 3 or 18 or 19 or 20 or 23:
+                reader.ConcludeFromStems();
+                break;
+
+            case 14:
+                reader.Conclude(reader.Count == 5 ? 4 : 0);
+                break;
+
+            case 10 or 29:
+                // A subroutine may state the stems, so the walk follows it before deciding anything.
+                Call(first, reader, own, depth);
+                break;
+
+            case 11:
+                return false;
+
+            case 5 or 6 or 7 or 8 or 24 or 25 or 26 or 27 or 30 or 31:
+                reader.ConcludeWithoutWidth();
+                break;
+
+            case 12:
+                position++;
+                break;
+
+            default:
+                break;
+        }
+
+        return true;
     }
 
     /// <summary>Calls the subroutine one operand names, local or global.</summary>

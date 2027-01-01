@@ -170,67 +170,73 @@ internal static class PdfASyntaxChecks
         {
             var value = data[index];
 
-            if (IsWhitespace(value))
+            if (IsWhitespace(value) || value is (byte)'>' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}')
             {
                 index++;
                 continue;
             }
 
-            if (value == '%')
-            {
-                while (index < data.Length && data[index] is not ((byte)'\r' or (byte)'\n'))
-                {
-                    index++;
-                }
+            ScanToken(data, ref index, issues, limits, value);
+        }
+    }
 
-                continue;
-            }
+    private static void ScanToken(byte[] data, ref int index, SortedSet<string> issues, Limits limits, byte value)
+    {
+        switch (value)
+        {
+            case (byte)'%':
+                SkipComment(data, ref index);
+                break;
 
-            if (value == '(')
-            {
+            case (byte)'(':
                 ScanLiteralString(data, ref index, issues, limits);
-                continue;
-            }
+                break;
 
-            if (value == '<')
-            {
-                if (index + 1 < data.Length && data[index + 1] == '<')
-                {
-                    index += 2;
-                    continue;
-                }
+            case (byte)'<':
+                ScanAngle(data, ref index, issues, limits);
+                break;
 
-                ScanHexString(data, ref index, issues, limits);
-                continue;
-            }
-
-            if (value is (byte)'>' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}')
-            {
-                index++;
-                continue;
-            }
-
-            if (value == '/')
-            {
+            case (byte)'/':
                 ScanName(data, ref index, issues, limits);
-                continue;
-            }
+                break;
 
-            if (value is (byte)'+' or (byte)'-' or (byte)'.' or >= (byte)'0' and <= (byte)'9')
-            {
+            case (byte)'+' or (byte)'-' or (byte)'.' or >= (byte)'0' and <= (byte)'9':
                 ScanNumber(data, ref index, issues, limits);
-                continue;
-            }
+                break;
 
-            var start = index;
-            SkipRegular(data, ref index);
+            default:
+                ScanRegular(data, ref index);
+                break;
+        }
+    }
 
-            if (index > start && index - start == 6
-                && data[start] == 's' && data[start + 1] == 't' && data[start + 2] == 'r'
-                && data[start + 3] == 'e' && data[start + 4] == 'a' && data[start + 5] == 'm')
-            {
-                SkipStream(data, ref index);
-            }
+    private static void SkipComment(byte[] data, ref int index)
+    {
+        while (index < data.Length && data[index] is not ((byte)'\r' or (byte)'\n'))
+        {
+            index++;
+        }
+    }
+
+    private static void ScanAngle(byte[] data, ref int index, SortedSet<string> issues, Limits limits)
+    {
+        if (index + 1 < data.Length && data[index + 1] == '<')
+        {
+            index += 2;
+            return;
+        }
+
+        ScanHexString(data, ref index, issues, limits);
+    }
+
+    private static void ScanRegular(byte[] data, ref int index)
+    {
+        var start = index;
+        SkipRegular(data, ref index);
+
+        if (index - start == 6 && data.AsSpan(start, 6).SequenceEqual("stream"u8))
+        {
+            SkipStream(data, ref index);
         }
     }
 
@@ -246,33 +252,7 @@ internal static class PdfASyntaxChecks
 
             if (value == '\\')
             {
-                if (index < data.Length)
-                {
-                    var escaped = data[index++];
-
-                    if (escaped is (byte)'\r' or (byte)'\n')
-                    {
-                        if (escaped == '\r' && index < data.Length && data[index] == '\n')
-                        {
-                            index++;
-                        }
-                    }
-                    else if (escaped is >= (byte)'0' and <= (byte)'7')
-                    {
-                        for (var digit = 0; digit < 2 && index < data.Length
-                            && data[index] is >= (byte)'0' and <= (byte)'7'; digit++)
-                        {
-                            index++;
-                        }
-
-                        bytes++;
-                    }
-                    else
-                    {
-                        bytes++;
-                    }
-                }
-
+                bytes += SkipLiteralEscape(data, ref index);
                 continue;
             }
 
@@ -296,6 +276,37 @@ internal static class PdfASyntaxChecks
         {
             issues.Add(StringLengthMessage(limits));
         }
+    }
+
+    private static int SkipLiteralEscape(byte[] data, ref int index)
+    {
+        if (index >= data.Length)
+        {
+            return 0;
+        }
+
+        var escaped = data[index++];
+
+        if (escaped is (byte)'\r' or (byte)'\n')
+        {
+            if (escaped == '\r' && index < data.Length && data[index] == '\n')
+            {
+                index++;
+            }
+
+            return 0;
+        }
+
+        if (escaped is >= (byte)'0' and <= (byte)'7')
+        {
+            for (var digit = 0; digit < 2 && index < data.Length
+                && data[index] is >= (byte)'0' and <= (byte)'7'; digit++)
+            {
+                index++;
+            }
+        }
+
+        return 1;
     }
 
     /// <summary>States the string-length requirement of one profile.</summary>

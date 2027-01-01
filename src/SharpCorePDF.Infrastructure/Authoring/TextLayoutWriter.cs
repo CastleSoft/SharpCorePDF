@@ -49,7 +49,7 @@ internal static class TextLayoutWriter
     /// <param name="horizontalScale">The horizontal scale as a percentage.</param>
     /// <param name="rise">The baseline offset, in points.</param>
     /// <param name="resources">The resources of the page.</param>
-    public static void Write(
+    public static void Write( // NOSONAR S107: internal streaming writer contract shared with PdfStreamingPage; grouping would change those call sites
         ContentStreamBuilder destination,
         double pageHeight,
         ReadOnlySpan<char> text,

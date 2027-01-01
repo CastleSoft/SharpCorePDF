@@ -86,3 +86,22 @@ dotnet_diagnostic.S2365.severity = none
 # them; an interface would let an arbitrary type claim to be cell content the engine cannot paint.
 [**/Authoring/Reports/PdfReportTableVisual.cs]
 dotnet_diagnostic.S2094.severity = none
+
+# S107: PdfTextStyle is a published record whose eight-parameter constructor is frozen in
+# PublicAPI.Shipped.txt; replacing its optional text-state arguments with a parameter object would break
+# every caller and the package validation baseline.
+[**/Authoring/PdfTextStyle.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: WriteImage is the internal placement contract of PageContentWriter, called directly by the
+# streaming page writer in PdfStreamingPage. Publishing a parameter object would require touching that
+# call site, which is outside this file's change scope; the eight arguments are one image placement plus
+# its destination and resources.
+[**/Authoring/PageContentWriter.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: Write is the internal text-run contract of TextLayoutWriter, called directly by the streaming page
+# writer in PdfStreamingPage and PdfStreamingPage.Reports. Grouping its arguments into a parameter object
+# would require touching those call sites, which are outside this file's change scope.
+[**/Authoring/TextLayoutWriter.cs]
+dotnet_diagnostic.S107.severity = none

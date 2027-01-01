@@ -1,4 +1,4 @@
-﻿using SharpCorePDF.Domain.Exceptions;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
 
@@ -42,6 +42,28 @@ internal static partial class PdfARequirements
 
         /// <summary>The code names a glyph the program does not carry.</summary>
         Missing,
+    }
+
+    /// <summary>The context a glyph lookup needs for one font and its embedded program.</summary>
+    private sealed class GlyphLookup
+    {
+        /// <summary>Gets the source document.</summary>
+        public required PdfFileReader Reader { get; init; }
+
+        /// <summary>Gets the font dictionary.</summary>
+        public required PdfDictionary Font { get; init; }
+
+        /// <summary>Gets the codes collected for the font.</summary>
+        public required FontUse Use { get; init; }
+
+        /// <summary>Gets the embedded program.</summary>
+        public required FontProgram EmbeddedProgram { get; init; }
+
+        /// <summary>Gets a value stating whether the font is a composite one.</summary>
+        public required bool Composite { get; init; }
+
+        /// <summary>Gets the CID map of an embedded CMap stream, or <see langword="null"/>.</summary>
+        public PdfCidMap? CidMap { get; init; }
     }
 
     /// <summary>The program a font embeds, either a TrueType one or a Compact Font Format one.</summary>
@@ -116,7 +138,7 @@ internal static partial class PdfARequirements
 
         foreach (var entry in used.Where(entry => entry.Value.Painted && !IsEmbedded(reader, entry.Key)))
         {
-            var name = entry.Key.GetName("BaseFont") ?? "(unnamed)";
+            var name = entry.Key.GetName(BaseFontEntry) ?? UnnamedFontName;
 
             unsatisfied.Add(
                 $"the font '{name}' is not embedded; {PdfAProfileRules.Name(profile)} requires the program of every font a text-showing operator paints with.");
@@ -207,7 +229,7 @@ internal static partial class PdfARequirements
     {
         if (reader.ResolveDictionary(resources?.Get("XObject"))?.Get(name) is not { } value
             || reader.Resolve(value) is not PdfStream form
-            || !string.Equals(form.Dictionary.GetName("Subtype"), "Form", StringComparison.Ordinal)
+            || !string.Equals(form.Dictionary.GetName(SubtypeEntry), "Form", StringComparison.Ordinal)
             || (value is PdfReference reference && !visited.Add(reference.ObjectNumber)))
         {
             return;
@@ -310,9 +332,9 @@ internal static partial class PdfARequirements
         PdfAProfile profile,
         List<string> unsatisfied)
     {
-        var name = font.GetName("BaseFont") ?? "(unnamed)";
+        var name = font.GetName(BaseFontEntry) ?? UnnamedFontName;
         var profileName = PdfAProfileRules.Name(profile);
-        var subtype = font.GetName("Subtype");
+        var subtype = font.GetName(SubtypeEntry);
         var composite = string.Equals(subtype, "Type0", StringComparison.Ordinal);
 
         if (!composite && subtype is not ("TrueType" or "Type1" or "MMType1" or "Type3"))
@@ -343,55 +365,23 @@ internal static partial class PdfARequirements
         // 6.2.11.8-1 states its clause over the glyph name, which a simple font's encoding states without
         // the program: a code the encoding names ".notdef" is the reference the clause forbids whatever the
         // program's character map would have made of the name.
-        if (!composite && GlyphNames(reader, font) is { } glyphNames)
-        {
-            foreach (var code in use.Any.Where(code => code >= 0 && code < glyphNames.Length
-                && string.Equals(glyphNames[code], ".notdef", StringComparison.Ordinal)))
-            {
-                notdef.Add(code);
-            }
-        }
+        CollectNamedNotDefs(reader, font, use, composite, notdef);
 
         var program = Program(reader, font);
         var cidMap = composite ? CidMapOf(reader, font) : null;
 
         if (program is not null)
         {
-            foreach (var code in use.Any)
+            var lookup = new GlyphLookup
             {
-                if (GlyphOf(reader, font, use, program, code, composite, cidMap, out _) == GlyphReach.NotDef)
-                {
-                    notdef.Add(code);
-                }
-            }
-
-            foreach (var code in use.Rendered)
-            {
-                var reach = GlyphOf(reader, font, use, program, code, composite, cidMap, out var glyph);
-
-                if (reach == GlyphReach.Missing)
-                {
-                    missing.Add(code);
-                    continue;
-                }
-
-                if (reach != GlyphReach.Glyph)
-                {
-                    continue;
-                }
-
-                if (glyph >= program.GlyphCount)
-                {
-                    missing.Add(code);
-                    continue;
-                }
-
-                if (DictionaryWidth(reader, font, code, composite) is { } stated
-                    && Math.Abs(program.AdvanceWidth(glyph) - stated) > 1d)
-                {
-                    widths.Add(code);
-                }
-            }
+                Reader = reader,
+                Font = font,
+                Use = use,
+                EmbeddedProgram = program,
+                Composite = composite,
+                CidMap = cidMap,
+            };
+            CollectProgramProblems(lookup, notdef, missing, widths);
         }
 
         Report(unsatisfied, notdef, "a text-showing operator reaches the .notdef glyph", name, profileName);
@@ -403,16 +393,87 @@ internal static partial class PdfARequirements
         if (composite && CidSet(reader, font) is { } bits)
         {
             var omitted = new SortedSet<int>();
+            CollectOmittedCids(reader, font, use, cidMap, bits, omitted);
+            Report(unsatisfied, omitted, "states a CID its /CIDSet omits", name, profileName);
+        }
+    }
 
-            foreach (var code in use.Rendered.Where(code => CidOf(reader, font, cidMap, code) is not null))
+    private static void CollectNamedNotDefs(
+        PdfFileReader reader,
+        PdfDictionary font,
+        FontUse use,
+        bool composite,
+        SortedSet<int> notdef)
+    {
+        if (composite || GlyphNames(reader, font) is not { } glyphNames)
+        {
+            return;
+        }
+
+        foreach (var code in use.Any.Where(code => code >= 0 && code < glyphNames.Length
+            && string.Equals(glyphNames[code], ".notdef", StringComparison.Ordinal)))
+        {
+            notdef.Add(code);
+        }
+    }
+
+    private static void CollectProgramProblems(
+        GlyphLookup lookup,
+        SortedSet<int> notdef,
+        SortedSet<int> missing,
+        SortedSet<int> widths)
+    {
+        foreach (var code in lookup.Use.Any)
+        {
+            if (GlyphOf(lookup, code, out _) == GlyphReach.NotDef)
             {
-                if (code / 8 >= bits.Length || (bits[code / 8] & (0x80 >> (code % 8))) == 0)
-                {
-                    omitted.Add(code);
-                }
+                notdef.Add(code);
+            }
+        }
+
+        foreach (var code in lookup.Use.Rendered)
+        {
+            var reach = GlyphOf(lookup, code, out var glyph);
+
+            if (reach == GlyphReach.Missing)
+            {
+                missing.Add(code);
+                continue;
             }
 
-            Report(unsatisfied, omitted, "states a CID its /CIDSet omits", name, profileName);
+            if (reach != GlyphReach.Glyph)
+            {
+                continue;
+            }
+
+            if (glyph >= lookup.EmbeddedProgram.GlyphCount)
+            {
+                missing.Add(code);
+                continue;
+            }
+
+            if (DictionaryWidth(lookup.Reader, lookup.Font, code, lookup.Composite) is { } stated
+                && Math.Abs(lookup.EmbeddedProgram.AdvanceWidth(glyph) - stated) > 1d)
+            {
+                widths.Add(code);
+            }
+        }
+    }
+
+    private static void CollectOmittedCids(
+        PdfFileReader reader,
+        PdfDictionary font,
+        FontUse use,
+        PdfCidMap? cidMap,
+        byte[] bits,
+        SortedSet<int> omitted)
+    {
+        foreach (var code in use.Rendered.Where(code => CidOf(reader, font, cidMap, code) is not null))
+        {
+            if (code / 8 >= bits.Length || (bits[code / 8] & (0x80 >> (code % 8))) == 0)
+            {
+                omitted.Add(code);
+            }
         }
     }
 
@@ -443,8 +504,8 @@ internal static partial class PdfARequirements
         PdfAProfile profile,
         List<string> unsatisfied)
     {
-        var subtype = font.GetName("Subtype");
-        var name = font.GetName("BaseFont") ?? "(unnamed)";
+        var subtype = font.GetName(SubtypeEntry);
+        var name = font.GetName(BaseFontEntry) ?? UnnamedFontName;
         var profileName = PdfAProfileRules.Name(profile);
 
         if (string.Equals(subtype, "TrueType", StringComparison.Ordinal)
@@ -484,7 +545,7 @@ internal static partial class PdfARequirements
     /// <param name="font">The font dictionary.</param>
     /// <returns>The names, or <see langword="null"/> when the font states no differences.</returns>
     private static List<string>? DifferencesNames(PdfFileReader reader, PdfDictionary font) =>
-        reader.ResolveDictionary(font.Get("Encoding")) is { } encoding
+        reader.ResolveDictionary(font.Get(EncodingEntry)) is { } encoding
         && reader.ResolveArray(encoding.Get("Differences")) is { } differences
             ? [.. differences.Items.Select(reader.Resolve).OfType<PdfName>().Select(glyph => glyph.Value)]
             : null;
@@ -521,7 +582,7 @@ internal static partial class PdfARequirements
 
         foreach (var entry in used)
         {
-            var name = entry.Key.GetName("BaseFont") ?? "(unnamed)";
+            var name = entry.Key.GetName(BaseFontEntry) ?? UnnamedFontName;
 
             if (ToUnicodeMap(reader, entry.Key) is not { } map)
             {
@@ -541,7 +602,7 @@ internal static partial class PdfARequirements
                 continue;
             }
 
-            var composite = string.Equals(entry.Key.GetName("Subtype"), "Type0", StringComparison.Ordinal);
+            var composite = string.Equals(entry.Key.GetName(SubtypeEntry), "Type0", StringComparison.Ordinal);
             var length = composite ? entry.Value.Font?.CodeLength ?? 2 : 1;
             var invalid = new SortedSet<int>(
                 entry.Value.Rendered.Where(code => map.UnicodeOf(code, length) is 0 or 0xFEFF or 0xFFFE));
@@ -580,11 +641,11 @@ internal static partial class PdfARequirements
     {
         var unmapped = new SortedSet<int>();
 
-        if (string.Equals(font.GetName("Subtype"), "Type0", StringComparison.Ordinal))
+        if (string.Equals(font.GetName(SubtypeEntry), "Type0", StringComparison.Ordinal))
         {
             // An identity CMap names a CID and nothing else, whatever character collection the descendant
             // states, so a code it paints has no Unicode value at all.
-            if (reader.Resolve(font.Get("Encoding")) is PdfName { Value: "Identity-H" or "Identity-V" })
+            if (reader.Resolve(font.Get(EncodingEntry)) is PdfName { Value: "Identity-H" or "Identity-V" })
             {
                 unmapped.UnionWith(use.Rendered);
             }
@@ -594,8 +655,8 @@ internal static partial class PdfARequirements
 
         // A symbolic TrueType program states its glyphs by code in its own character map, which names no
         // character; the corpus carries such a font both without a map (6-2-11-7-2-t01-fail-e) and with one.
-        if (string.Equals(font.GetName("Subtype"), "TrueType", StringComparison.Ordinal)
-            && reader.Resolve(font.Get("Encoding")) is null
+        if (string.Equals(font.GetName(SubtypeEntry), "TrueType", StringComparison.Ordinal)
+            && reader.Resolve(font.Get(EncodingEntry)) is null
             && IsSymbolic(reader, font))
         {
             unmapped.UnionWith(use.Rendered);
@@ -631,7 +692,7 @@ internal static partial class PdfARequirements
     /// </remarks>
     private static string?[]? SimpleGlyphNameTable(PdfFileReader reader, PdfDictionary font)
     {
-        if (reader.Resolve(font.Get("Encoding")) is not null)
+        if (reader.Resolve(font.Get(EncodingEntry)) is not null)
         {
             return GlyphNames(reader, font);
         }
@@ -654,7 +715,7 @@ internal static partial class PdfARequirements
     /// <param name="font">The Type 0 font dictionary.</param>
     /// <returns>The map, or <see langword="null"/> for a predefined CMap, which the caller reads by name.</returns>
     private static PdfCidMap? CidMapOf(PdfFileReader reader, PdfDictionary font) =>
-        reader.Resolve(font.Get("Encoding")) is PdfStream stream && TryDecode(reader, stream, out var bytes)
+        reader.Resolve(font.Get(EncodingEntry)) is PdfStream stream && TryDecode(reader, stream, out var bytes)
             ? PdfCidMap.Read(bytes)
             : null;
 
@@ -694,7 +755,7 @@ internal static partial class PdfARequirements
     /// </remarks>
     private static string?[]? GlyphNames(PdfFileReader reader, PdfDictionary font)
     {
-        switch (reader.Resolve(font.Get("Encoding")))
+        switch (reader.Resolve(font.Get(EncodingEntry)))
         {
             case null:
                 return PdfGlyphEncodings.TryGetBaseGlyphNames(null, out var fallback) ? fallback : null;
@@ -779,7 +840,7 @@ internal static partial class PdfARequirements
         }
 
         if (reader.Resolve(descriptor.Get("FontFile3")) is not PdfStream compact
-            || compact.Dictionary.GetName("Subtype") is not ("Type1C" or "CIDFontType0C")
+            || compact.Dictionary.GetName(SubtypeEntry) is not ("Type1C" or "CIDFontType0C")
             || !TryDecode(reader, compact, out var program))
         {
             return null;
@@ -796,27 +857,14 @@ internal static partial class PdfARequirements
     }
 
     /// <summary>Finds the glyph one code paints, or what the code reaches when it reaches none.</summary>
-    /// <param name="reader">The source document.</param>
-    /// <param name="font">The font dictionary.</param>
-    /// <param name="use">The codes collected for the font, which carry the encoding table.</param>
-    /// <param name="program">The embedded program.</param>
+    /// <param name="lookup">The context of the font and its embedded program.</param>
     /// <param name="code">The code.</param>
-    /// <param name="composite">Whether the font is a composite one.</param>
-    /// <param name="cidMap">The CID map of an embedded CMap stream, or <see langword="null"/>.</param>
     /// <param name="glyph">The glyph the code maps to.</param>
     /// <returns>What the code reaches.</returns>
-    private static GlyphReach GlyphOf(
-        PdfFileReader reader,
-        PdfDictionary font,
-        FontUse use,
-        FontProgram program,
-        int code,
-        bool composite,
-        PdfCidMap? cidMap,
-        out int glyph) =>
-        composite
-            ? CompositeReach(reader, font, program, code, cidMap, out glyph)
-            : SimpleReach(reader, font, use, program, code, out glyph);
+    private static GlyphReach GlyphOf(GlyphLookup lookup, int code, out int glyph) =>
+        lookup.Composite
+            ? CompositeReach(lookup.Reader, lookup.Font, lookup.EmbeddedProgram, code, lookup.CidMap, out glyph)
+            : SimpleReach(lookup.Reader, lookup.Font, lookup.Use, lookup.EmbeddedProgram, code, out glyph);
 
     /// <summary>Maps a code of a simple font to a glyph of the program, through the font's encoding.</summary>
     /// <param name="reader">The source document.</param>
@@ -836,28 +884,50 @@ internal static partial class PdfARequirements
     {
         glyph = 0;
 
-        if (program.Compact is { } compact)
+        return program.Compact is { } compact
+            ? CompactSimpleReach(reader, font, compact, code, out glyph)
+            : TrueTypeSimpleReach(reader, font, use, program, code, out glyph);
+    }
+
+    private static GlyphReach CompactSimpleReach(
+        PdfFileReader reader,
+        PdfDictionary font,
+        CffFont compact,
+        int code,
+        out int glyph)
+    {
+        glyph = 0;
+
+        // A CFF names its glyphs, so the name the encoding gives the code is what the program is asked for.
+        if (GlyphNames(reader, font) is not { } names || code < 0 || code >= names.Length)
         {
-            // A CFF names its glyphs, so the name the encoding gives the code is what the program is asked for.
-            if (GlyphNames(reader, font) is not { } names || code < 0 || code >= names.Length)
-            {
-                return GlyphReach.Unknown;
-            }
-
-            if (names[code] is not { } name)
-            {
-                return GlyphReach.NotDef;
-            }
-
-            if (compact.GlyphForName(name) is not { } found)
-            {
-                return GlyphReach.Missing;
-            }
-
-            glyph = found;
-
-            return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
+            return GlyphReach.Unknown;
         }
+
+        if (names[code] is not { } name)
+        {
+            return GlyphReach.NotDef;
+        }
+
+        if (compact.GlyphForName(name) is not { } found)
+        {
+            return GlyphReach.Missing;
+        }
+
+        glyph = found;
+
+        return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
+    }
+
+    private static GlyphReach TrueTypeSimpleReach(
+        PdfFileReader reader,
+        PdfDictionary font,
+        FontUse use,
+        FontProgram program,
+        int code,
+        out int glyph)
+    {
+        glyph = 0;
 
         // A TrueType program is asked for the character the name stands for, which is what its character map
         // is keyed by. A code the encoding leaves unmapped has no glyph name, and ISO 32000-1 9.6.6.4 gives
@@ -969,7 +1039,7 @@ internal static partial class PdfARequirements
             return null;
         }
 
-        return reader.Resolve(font.Get("Encoding")) switch
+        return reader.Resolve(font.Get(EncodingEntry)) switch
         {
             PdfName { Value: "Identity-H" or "Identity-V" } => code,
             PdfStream => cidMap?.Cid(code),
@@ -991,7 +1061,7 @@ internal static partial class PdfARequirements
         // Only the identity encodings are read: under any other CMap a code is not a CID, and guessing one
         // would judge a code the font never meant.
         if (code > ushort.MaxValue
-            || reader.Resolve(font.Get("Encoding")) is not PdfName { Value: "Identity-H" or "Identity-V" }
+            || reader.Resolve(font.Get(EncodingEntry)) is not PdfName { Value: "Identity-H" or "Identity-V" }
             || reader.ResolveArray(font.Get("DescendantFonts"))?.Items is not [var descendant, ..]
             || reader.ResolveDictionary(descendant) is not { } cidFont)
         {
@@ -1035,16 +1105,19 @@ internal static partial class PdfARequirements
     /// <param name="code">The code.</param>
     /// <param name="composite">Whether the font is a composite one.</param>
     /// <returns>The width, or <see langword="null"/> when the dictionary states none for that code.</returns>
-    private static double? DictionaryWidth(PdfFileReader reader, PdfDictionary font, int code, bool composite)
-    {
-        if (!composite)
-        {
-            return font.GetInteger("FirstChar") is { } first && reader.ResolveArray(font.Get("Widths")) is { } widths
-                && code - first is >= 0 and var offset && offset < widths.Items.Count
-                ? ReadNumber(reader.Resolve(widths.Items[(int)offset]))
-                : null;
-        }
+    private static double? DictionaryWidth(PdfFileReader reader, PdfDictionary font, int code, bool composite) =>
+        composite
+            ? CompositeDictionaryWidth(reader, font, code)
+            : SimpleDictionaryWidth(reader, font, code);
 
+    private static double? SimpleDictionaryWidth(PdfFileReader reader, PdfDictionary font, int code) =>
+        font.GetInteger("FirstChar") is { } first && reader.ResolveArray(font.Get("Widths")) is { } widths
+        && code - first is >= 0 and var offset && offset < widths.Items.Count
+            ? ReadNumber(reader.Resolve(widths.Items[(int)offset]))
+            : null;
+
+    private static double? CompositeDictionaryWidth(PdfFileReader reader, PdfDictionary font, int code)
+    {
         if (reader.ResolveArray(font.Get("DescendantFonts"))?.Items is not [var descendant, ..]
             || reader.ResolveDictionary(descendant) is not { } cidFont
             || reader.ResolveArray(cidFont.Get("W")) is not { } entries)

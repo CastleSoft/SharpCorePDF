@@ -116,39 +116,28 @@ internal sealed partial class GraphicsState
         builder.WriteNameOperator("gs", name);
     }
 
-    private readonly struct StateSnapshot(
-        PdfAffine transform,
-        PdfPaint fill,
-        PdfStroke? stroke,
-        double publicAlpha,
-        PdfBlendMode publicBlendMode,
-        PdfPath? clipPath,
-        ClipRectangle? clipRectangle,
-        PdfFillRule clipFillRule,
-        double fillAlpha,
-        double strokeAlpha,
-        PdfStrokeAdjustment? strokeAdjustment)
+    private struct StateSnapshot
     {
-        public PdfAffine Transform { get; } = transform;
+        public PdfAffine Transform { get; init; }
 
-        public PdfPaint Fill { get; } = fill;
+        public PdfPaint Fill { get; init; }
 
-        public PdfStroke? Stroke { get; } = stroke;
+        public PdfStroke? Stroke { get; init; }
 
-        public double PublicAlpha { get; } = publicAlpha;
+        public double PublicAlpha { get; init; }
 
-        public PdfBlendMode PublicBlendMode { get; } = publicBlendMode;
+        public PdfBlendMode PublicBlendMode { get; init; }
 
-        public PdfPath? ClipPath { get; } = clipPath;
+        public PdfPath? ClipPath { get; init; }
 
-        public ClipRectangle? ClipRectangle { get; } = clipRectangle;
+        public ClipRectangle? ClipRectangle { get; init; }
 
-        public PdfFillRule ClipFillRule { get; } = clipFillRule;
+        public PdfFillRule ClipFillRule { get; init; }
 
-        public double FillAlpha { get; } = fillAlpha;
+        public double FillAlpha { get; init; }
 
-        public double StrokeAlpha { get; } = strokeAlpha;
+        public double StrokeAlpha { get; init; }
 
-        public PdfStrokeAdjustment? StrokeAdjustment { get; } = strokeAdjustment;
+        public PdfStrokeAdjustment? StrokeAdjustment { get; init; }
     }
 }

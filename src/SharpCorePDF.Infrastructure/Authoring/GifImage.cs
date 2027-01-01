@@ -85,6 +85,74 @@ internal sealed class GifImage : IEmbeddedImage
     public static GifImage Parse(ReadOnlyMemory<byte> data)
     {
         var span = data.Span;
+        var position = HeaderLength;
+        var state = new GifParseState
+        {
+            GlobalPalette = ReadLogicalScreen(data, ref position),
+            TransparentIndex = -1,
+        };
+
+        while (position < span.Length)
+        {
+            var block = span[position++];
+
+            if (block == 0x3B)
+            {
+                break;
+            }
+
+            if (block == 0x21)
+            {
+                state.TransparentIndex = ReadExtension(span, ref position, state.TransparentIndex);
+                continue;
+            }
+
+            if (block != 0x2C)
+            {
+                throw new ArgumentException(
+                    $"The GIF holds block 0x{block:X2} where an extension, an image descriptor or the trailer belongs.",
+                    nameof(data));
+            }
+
+            ReadImageBlock(data, ref position, state);
+        }
+
+        if (state.ColorData is null)
+        {
+            throw new ArgumentException("The GIF holds no image descriptor, so there is nothing to draw.", nameof(data));
+        }
+
+        return new GifImage(state.FrameWidth, state.FrameHeight, state.Frames, state.ColorData, state.AlphaData);
+    }
+
+    /// <summary>The state a GIF parse carries across its blocks.</summary>
+    private sealed class GifParseState
+    {
+        /// <summary>Gets or sets the global palette.</summary>
+        public byte[]? GlobalPalette { get; set; }
+
+        /// <summary>Gets or sets the transparent palette index.</summary>
+        public int TransparentIndex { get; set; }
+
+        /// <summary>Gets or sets the number of frames seen.</summary>
+        public int Frames { get; set; }
+
+        /// <summary>Gets or sets the width of the first frame.</summary>
+        public int FrameWidth { get; set; }
+
+        /// <summary>Gets or sets the height of the first frame.</summary>
+        public int FrameHeight { get; set; }
+
+        /// <summary>Gets or sets the compressed colour samples of the first frame.</summary>
+        public byte[]? ColorData { get; set; }
+
+        /// <summary>Gets or sets the compressed alpha samples of the first frame.</summary>
+        public byte[]? AlphaData { get; set; }
+    }
+
+    private static byte[]? ReadLogicalScreen(ReadOnlyMemory<byte> data, ref int position)
+    {
+        var span = data.Span;
 
         if (span.Length < HeaderLength || !IsGif(span))
         {
@@ -102,96 +170,63 @@ internal sealed class GifImage : IEmbeddedImage
                 nameof(data));
         }
 
-        var position = HeaderLength;
-        byte[]? globalPalette = null;
-
         if ((packed & 0x80) != 0)
         {
-            globalPalette = ReadPalette(span, ref position, 1 << ((packed & 0x07) + 1));
+            return ReadPalette(span, ref position, 1 << ((packed & 0x07) + 1));
         }
 
-        var transparentIndex = -1;
-        var frames = 0;
-        var frameWidth = 0;
-        var frameHeight = 0;
-        byte[]? colorData = null;
-        byte[]? alphaData = null;
+        return null;
+    }
 
-        while (position < span.Length)
+    private static void ReadImageBlock(ReadOnlyMemory<byte> data, ref int position, GifParseState state)
+    {
+        var span = data.Span;
+
+        if (position + 9 > span.Length)
         {
-            var block = span[position++];
-
-            if (block == 0x3B)
-            {
-                break;
-            }
-
-            if (block == 0x21)
-            {
-                transparentIndex = ReadExtension(span, ref position, transparentIndex);
-                continue;
-            }
-
-            if (block != 0x2C)
-            {
-                throw new ArgumentException(
-                    $"The GIF holds block 0x{block:X2} where an extension, an image descriptor or the trailer belongs.",
-                    nameof(data));
-            }
-
-            if (position + 9 > span.Length)
-            {
-                throw new ArgumentException("The GIF image descriptor is truncated.", nameof(data));
-            }
-
-            var imageWidth = ReadUInt16(span, position + 4);
-            var imageHeight = ReadUInt16(span, position + 6);
-            var imagePacked = span[position + 8];
-            position += 9;
-
-            var palette = globalPalette;
-
-            if ((imagePacked & 0x80) != 0)
-            {
-                palette = ReadPalette(span, ref position, 1 << ((imagePacked & 0x07) + 1));
-            }
-
-            if (position >= span.Length)
-            {
-                throw new ArgumentException("The GIF image descriptor runs past the end of the file.", nameof(data));
-            }
-
-            var minimumCodeSize = span[position++];
-            var compressed = ReadSubBlocks(span, ref position);
-            frames++;
-
-            if (frames > 1)
-            {
-                continue;
-            }
-
-            frameWidth = imageWidth;
-            frameHeight = imageHeight;
-            DecodeFrame(
-                compressed,
-                minimumCodeSize,
-                frameWidth,
-                frameHeight,
-                (imagePacked & 0x40) != 0,
-                palette ?? throw new ArgumentException(
-                    "The GIF holds an image that selects no local palette and the file states no global one.",
-                    nameof(data)),
-                transparentIndex,
-                out colorData,
-                out alphaData);
+            throw new ArgumentException("The GIF image descriptor is truncated.", nameof(data));
         }
 
-        if (colorData is null)
+        var imageWidth = ReadUInt16(span, position + 4);
+        var imageHeight = ReadUInt16(span, position + 6);
+        var imagePacked = span[position + 8];
+        position += 9;
+
+        var palette = state.GlobalPalette;
+
+        if ((imagePacked & 0x80) != 0)
         {
-            throw new ArgumentException("The GIF holds no image descriptor, so there is nothing to draw.", nameof(data));
+            palette = ReadPalette(span, ref position, 1 << ((imagePacked & 0x07) + 1));
         }
 
-        return new GifImage(frameWidth, frameHeight, frames, colorData, alphaData);
+        if (position >= span.Length)
+        {
+            throw new ArgumentException("The GIF image descriptor runs past the end of the file.", nameof(data));
+        }
+
+        var minimumCodeSize = span[position++];
+        var compressed = ReadSubBlocks(span, ref position);
+        state.Frames++;
+
+        if (state.Frames > 1)
+        {
+            return;
+        }
+
+        state.FrameWidth = imageWidth;
+        state.FrameHeight = imageHeight;
+        var frame = DecodeFrame(
+            compressed,
+            minimumCodeSize,
+            imageWidth,
+            imageHeight,
+            (imagePacked & 0x40) != 0,
+            palette ?? throw new ArgumentException(
+                "The GIF holds an image that selects no local palette and the file states no global one.",
+                nameof(data)),
+            state.TransparentIndex);
+        state.ColorData = frame.ColorData;
+        state.AlphaData = frame.AlphaData;
     }
 
     /// <summary>Reads an extension block and reports the transparency it states.</summary>
@@ -298,6 +333,9 @@ internal sealed class GifImage : IEmbeddedImage
     private static int ReadUInt16(ReadOnlySpan<byte> span, int offset) =>
         BinaryPrimitives.ReadUInt16LittleEndian(span[offset..]);
 
+    /// <summary>The compressed samples decoded from one GIF frame.</summary>
+    private readonly record struct DecodedFrame(byte[] ColorData, byte[]? AlphaData);
+
     /// <summary>Decodes a frame into the samples a PDF image stream holds.</summary>
     /// <param name="compressed">The LZW data of the frame, joined from its sub-blocks.</param>
     /// <param name="minimumCodeSize">The LZW minimum code size the frame states.</param>
@@ -306,18 +344,15 @@ internal sealed class GifImage : IEmbeddedImage
     /// <param name="interlaced">Whether the rows are stored in the four passes of an interlaced GIF.</param>
     /// <param name="palette">The colour table in force, as red, green and blue triples.</param>
     /// <param name="transparentIndex">The palette index that is transparent, or minus one when nothing is.</param>
-    /// <param name="colorData">The compressed RGB samples.</param>
-    /// <param name="alphaData">The compressed alpha samples, or <see langword="null"/> for an opaque frame.</param>
-    private static void DecodeFrame(
+    /// <returns>The compressed colour and alpha samples.</returns>
+    private static DecodedFrame DecodeFrame(
         byte[] compressed,
         int minimumCodeSize,
         int width,
         int height,
         bool interlaced,
         byte[] palette,
-        int transparentIndex,
-        out byte[] colorData,
-        out byte[]? alphaData)
+        int transparentIndex)
     {
         if (minimumCodeSize is < 2 or > 8)
         {
@@ -364,8 +399,58 @@ internal sealed class GifImage : IEmbeddedImage
             }
         }
 
-        colorData = EmbeddedImage.CompressWithPredictor(rgb, width, ComponentsPerPixel);
-        alphaData = alpha is null ? null : EmbeddedImage.CompressWithPredictor(alpha, width, 1);
+        var colorData = EmbeddedImage.CompressWithPredictor(rgb, width, ComponentsPerPixel);
+        var alphaData = alpha is null ? null : EmbeddedImage.CompressWithPredictor(alpha, width, 1);
+        return new DecodedFrame(colorData, alphaData);
+    }
+
+    /// <summary>The state of one LZW decode.</summary>
+    private sealed class LzwState
+    {
+        /// <summary>Gets the number of pixels the frame states.</summary>
+        public required int Pixels { get; init; }
+
+        /// <summary>Gets the clear code.</summary>
+        public required int ClearCode { get; init; }
+
+        /// <summary>Gets the end code.</summary>
+        public required int EndCode { get; init; }
+
+        /// <summary>Gets the LZW minimum code size.</summary>
+        public required int MinimumCodeSize { get; init; }
+
+        /// <summary>Gets or sets the current code size.</summary>
+        public int CodeSize { get; set; }
+
+        /// <summary>Gets or sets the next free table entry.</summary>
+        public int Next { get; set; }
+
+        /// <summary>Gets the prefix table.</summary>
+        public int[] Prefix { get; } = new int[MaximumCodes];
+
+        /// <summary>Gets the suffix table.</summary>
+        public byte[] Suffix { get; } = new byte[MaximumCodes];
+
+        /// <summary>Gets the stack used to reverse a code's string.</summary>
+        public byte[] Stack { get; } = new byte[MaximumCodes];
+
+        /// <summary>Gets or sets the output indices.</summary>
+        public byte[] Output { get; set; } = [];
+
+        /// <summary>Gets or sets the number of pixels written.</summary>
+        public int Written { get; set; }
+
+        /// <summary>Gets or sets the bit buffer.</summary>
+        public int Buffer { get; set; }
+
+        /// <summary>Gets or sets the number of bits in the buffer.</summary>
+        public int Bits { get; set; }
+
+        /// <summary>Gets or sets the input position.</summary>
+        public int Position { get; set; }
+
+        /// <summary>Gets or sets the previous code.</summary>
+        public int Previous { get; set; }
     }
 
     /// <summary>Decodes the variable-length LZW codes of a frame into palette indices.</summary>
@@ -377,119 +462,132 @@ internal sealed class GifImage : IEmbeddedImage
     {
         var clearCode = 1 << minimumCodeSize;
         var endCode = clearCode + 1;
-        var codeSize = minimumCodeSize + 1;
-        var next = endCode + 1;
-
-        var prefix = new int[MaximumCodes];
-        var suffix = new byte[MaximumCodes];
-        var stack = new byte[MaximumCodes];
+        var state = new LzwState
+        {
+            Pixels = pixels,
+            ClearCode = clearCode,
+            EndCode = endCode,
+            MinimumCodeSize = minimumCodeSize,
+            CodeSize = minimumCodeSize + 1,
+            Next = endCode + 1,
+            Output = new byte[pixels],
+            Previous = -1,
+        };
 
         for (var code = 0; code < clearCode; code++)
         {
             // A root code stands for itself, and its chain of prefixes ends here.
-            prefix[code] = -1;
-            suffix[code] = (byte)code;
+            state.Prefix[code] = -1;
+            state.Suffix[code] = (byte)code;
         }
 
-        var output = new byte[pixels];
-        var written = 0;
-        var buffer = 0;
-        var bits = 0;
-        var position = 0;
-        var previous = -1;
-
-        while (written < pixels)
+        while (state.Written < state.Pixels)
         {
-            while (bits < codeSize)
+            var code = ReadLzwCode(state, compressed);
+
+            if (code == state.ClearCode)
             {
-                if (position >= compressed.Length)
-                {
-                    throw new ArgumentException(
-                        $"The GIF pixel data ends after {written} of the {pixels} pixels the frame states.",
-                        nameof(compressed));
-                }
-
-                buffer |= compressed[position++] << bits;
-                bits += 8;
-            }
-
-            var code = buffer & ((1 << codeSize) - 1);
-            buffer >>= codeSize;
-            bits -= codeSize;
-
-            if (code == clearCode)
-            {
-                codeSize = minimumCodeSize + 1;
-                next = endCode + 1;
-                previous = -1;
+                state.CodeSize = state.MinimumCodeSize + 1;
+                state.Next = state.EndCode + 1;
+                state.Previous = -1;
                 continue;
             }
 
-            if (code == endCode)
+            if (code == state.EndCode)
             {
                 break;
             }
 
-            if (code > next || (code == next && previous < 0))
+            if (code > state.Next || (code == state.Next && state.Previous < 0))
             {
                 throw new ArgumentException(
                     $"The GIF pixel data names code {code} before it is defined.",
                     nameof(compressed));
             }
 
-            // A code equal to the next free entry names that entry, whose last byte is the first byte
-            // of the string it extends; every other code names an entry that is already defined.
-            var value = code < next ? code : previous;
-            var top = 0;
-
-            while (value >= 0)
+            if (!EmitLzwCode(state, code))
             {
-                if (top == stack.Length)
-                {
-                    throw new ArgumentException(
-                        "The GIF pixel data defines a string longer than the format allows.",
-                        nameof(compressed));
-                }
-
-                stack[top++] = suffix[value];
-                value = prefix[value];
+                throw new ArgumentException(
+                    "The GIF pixel data defines a string longer than the format allows.",
+                    nameof(compressed));
             }
-
-            var first = stack[top - 1];
-
-            while (top > 0 && written < pixels)
-            {
-                output[written++] = stack[--top];
-            }
-
-            if (code == next && written < pixels)
-            {
-                output[written++] = first;
-            }
-
-            if (previous >= 0 && next < MaximumCodes)
-            {
-                prefix[next] = previous;
-                suffix[next] = first;
-                next++;
-
-                if (next == (1 << codeSize) && codeSize < 12)
-                {
-                    codeSize++;
-                }
-            }
-
-            previous = code;
         }
 
-        if (written < pixels)
+        if (state.Written < state.Pixels)
         {
             throw new ArgumentException(
-                $"The GIF pixel data decodes {written} of the {pixels} pixels the frame states.",
+                $"The GIF pixel data decodes {state.Written} of the {state.Pixels} pixels the frame states.",
                 nameof(compressed));
         }
 
-        return output;
+        return state.Output;
+    }
+
+    private static int ReadLzwCode(LzwState state, byte[] compressed)
+    {
+        while (state.Bits < state.CodeSize)
+        {
+            if (state.Position >= compressed.Length)
+            {
+                throw new ArgumentException(
+                    $"The GIF pixel data ends after {state.Written} of the {state.Pixels} pixels the frame states.",
+                    nameof(compressed));
+            }
+
+            state.Buffer |= compressed[state.Position++] << state.Bits;
+            state.Bits += 8;
+        }
+
+        var code = state.Buffer & ((1 << state.CodeSize) - 1);
+        state.Buffer >>= state.CodeSize;
+        state.Bits -= state.CodeSize;
+        return code;
+    }
+
+    private static bool EmitLzwCode(LzwState state, int code)
+    {
+        // A code equal to the next free entry names that entry, whose last byte is the first byte
+        // of the string it extends; every other code names an entry that is already defined.
+        var value = code < state.Next ? code : state.Previous;
+        var top = 0;
+
+        while (value >= 0)
+        {
+            if (top == state.Stack.Length)
+            {
+                return false;
+            }
+
+            state.Stack[top++] = state.Suffix[value];
+            value = state.Prefix[value];
+        }
+
+        var first = state.Stack[top - 1];
+
+        while (top > 0 && state.Written < state.Pixels)
+        {
+            state.Output[state.Written++] = state.Stack[--top];
+        }
+
+        if (code == state.Next && state.Written < state.Pixels)
+        {
+            state.Output[state.Written++] = first;
+        }
+
+        if (state.Previous >= 0 && state.Next < MaximumCodes)
+        {
+            state.Prefix[state.Next] = state.Previous;
+            state.Suffix[state.Next] = first;
+            state.Next++;
+
+            if (state.Next == (1 << state.CodeSize) && state.CodeSize < 12)
+            {
+                state.CodeSize++;
+            }
+        }
+
+        state.Previous = code;
+        return true;
     }
 
     /// <summary>Puts the four passes of an interlaced frame back into row order.</summary>
