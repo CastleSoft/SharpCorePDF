@@ -11,6 +11,9 @@ namespace SharpCorePDF.Infrastructure;
 // The page tree: allocates each page's object number, redirects the source tree and writes the pages node.
 public sealed partial class PdfEditEngine
 {
+    /// <summary>The page entry that names the content streams of a page.</summary>
+    private const string ContentsEntry = "Contents";
+
     /// <summary>Reserves the object number of every page that is written.</summary>
     /// <param name="writer">The writer of the result.</param>
     /// <param name="layout">The pages in output order.</param>
@@ -131,15 +134,11 @@ public sealed partial class PdfEditEngine
 
         // Attributes the page inherited from its ancestors travel with the page, because the edited
         // document has one flat page tree; the page's own entries always win.
-        foreach (var inherited in entry.Source.Inherited.Entries.Where(item =>
-            !source.ContainsKey(item.Key) && !(layered && item.Key is "Resources")))
-        {
-            page.Set(inherited.Key, copier.Clone(inherited.Value));
-        }
+        CopyInheritedEntries(copier, page, entry);
 
         foreach (var item in source.Entries)
         {
-            if (item.Key is "Parent" or "Rotate" or "MediaBox" or "CropBox" or "Contents"
+            if (item.Key is "Parent" or "Rotate" or "MediaBox" or "CropBox" or ContentsEntry
                 || (layered && item.Key is "Resources")
                 || (entry.AnnotationSlots is not null && item.Key is "Annots"))
             {
@@ -170,16 +169,16 @@ public sealed partial class PdfEditEngine
             // An overlay or underlay is content, not an annotation: the streams the page already had
             // are kept byte for byte and wrapped in q/Q, so a reader that ignores the layer still
             // shows every byte the page carried before the edit.
-            page.Set("Contents", LayeredContents(copier, writer, entry));
+            page.Set(ContentsEntry, LayeredContents(copier, writer, entry));
             page.Set("Resources", LayeredResources(copier, entry));
         }
         else if (entry.HasContentFrame)
         {
-            page.Set("Contents", FramedContents(entry.Reader, copier, writer, entry, source.Get("Contents")));
+            page.Set(ContentsEntry, FramedContents(entry.Reader, copier, writer, entry, source.Get(ContentsEntry)));
         }
-        else if (source.Get("Contents") is { } content)
+        else if (source.Get(ContentsEntry) is { } content)
         {
-            page.Set("Contents", copier.Clone(content));
+            page.Set(ContentsEntry, copier.Clone(content));
         }
 
         // The array is rebuilt from the slots the page kept, so a removed annotation is simply absent
@@ -190,6 +189,22 @@ public sealed partial class PdfEditEngine
         }
 
         return page;
+    }
+
+    /// <summary>Copies the attributes the page inherited from its ancestors, unless the page states them itself.</summary>
+    /// <param name="copier">The copier that writes the objects of the document the page comes from.</param>
+    /// <param name="page">The page dictionary being built.</param>
+    /// <param name="entry">The page and the changes the plan applied to it.</param>
+    private static void CopyInheritedEntries(PdfObjectCopier copier, PdfDictionary page, EditedPage entry)
+    {
+        var own = entry.Source.Dictionary;
+        var layered = entry.HasLayer;
+
+        foreach (var inherited in entry.Source.Inherited.Entries.Where(item =>
+            !own.ContainsKey(item.Key) && !(layered && item.Key is "Resources")))
+        {
+            page.Set(inherited.Key, copier.Clone(inherited.Value));
+        }
     }
 
     /// <summary>Writes the single page tree node of the edited document.</summary>
