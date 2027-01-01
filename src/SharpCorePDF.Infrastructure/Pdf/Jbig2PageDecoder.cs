@@ -68,88 +68,14 @@ internal static class Jbig2PageDecoder
             var flags = source[offset++];
             var type = flags & 0x3F;
             var pageAssociationSize = (flags & 0x40) != 0 ? 4 : 1;
-            var countsByte = source[offset];
-            long referred;
 
-            if ((countsByte & 0xE0) == 0xE0)
-            {
-                if (source.Length - offset < 4)
-                {
-                    return false;
-                }
-
-                referred = BinaryPrimitives.ReadUInt32BigEndian(source[offset..]) & 0x1FFFFFFF;
-                offset += 4 + (int)((referred + 1) / 8);
-            }
-            else
-            {
-                referred = countsByte >> 5;
-                offset += 1;
-            }
-
-            if (offset > source.Length)
+            if (!TryReadSegmentReferencesHeader(source, ref offset, out var referred)
+                || !TryReadReferences(source, ref offset, referred, number, out var references)
+                || !TryReadPageAssociation(source, ref offset, pageAssociationSize, out var pageAssociation)
+                || !TryReadSegmentData(source, ref offset, out var bytes))
             {
                 return false;
             }
-
-            int referredSize;
-
-            if (number <= 256)
-            {
-                referredSize = 1;
-            }
-            else if (number <= 65536)
-            {
-                referredSize = 2;
-            }
-            else
-            {
-                referredSize = 4;
-            }
-
-            if (referred * referredSize > source.Length - offset)
-            {
-                return false;
-            }
-
-            var references = new uint[(int)referred];
-
-            for (var index = 0; index < references.Length; index++)
-            {
-                references[index] = referredSize switch
-                {
-                    1 => source[offset],
-                    2 => BinaryPrimitives.ReadUInt16BigEndian(source[offset..]),
-                    _ => BinaryPrimitives.ReadUInt32BigEndian(source[offset..]),
-                };
-                offset += referredSize;
-            }
-
-            if (source.Length - offset < pageAssociationSize)
-            {
-                return false;
-            }
-
-            var pageAssociation = pageAssociationSize == 4
-                ? (int)BinaryPrimitives.ReadUInt32BigEndian(source[offset..])
-                : source[offset];
-            offset += pageAssociationSize;
-
-            if (source.Length - offset < 4)
-            {
-                return false;
-            }
-
-            var segmentLength = BinaryPrimitives.ReadUInt32BigEndian(source[offset..]);
-            offset += 4;
-
-            if (segmentLength > (uint)(source.Length - offset))
-            {
-                return false;
-            }
-
-            var bytes = source.Slice(offset, (int)segmentLength).ToArray();
-            offset += (int)segmentLength;
 
             var record = new Jbig2RawSegment(number, type, pageAssociation, references, bytes);
             registry[number] = record;
@@ -161,6 +87,120 @@ internal static class Jbig2PageDecoder
             }
         }
 
+        return true;
+    }
+
+    private static bool TryReadSegmentReferencesHeader(
+        ReadOnlySpan<byte> source,
+        ref int offset,
+        out long referred)
+    {
+        var countsByte = source[offset];
+
+        if ((countsByte & 0xE0) == 0xE0)
+        {
+            if (source.Length - offset < 4)
+            {
+                referred = 0;
+                return false;
+            }
+
+            referred = BinaryPrimitives.ReadUInt32BigEndian(source[offset..]) & 0x1FFFFFFF;
+            offset += 4 + (int)((referred + 1) / 8);
+        }
+        else
+        {
+            referred = countsByte >> 5;
+            offset += 1;
+        }
+
+        return offset <= source.Length;
+    }
+
+    private static bool TryReadReferences(
+        ReadOnlySpan<byte> source,
+        ref int offset,
+        long referred,
+        uint number,
+        out uint[] references)
+    {
+        references = [];
+        int referredSize;
+
+        if (number <= 256)
+        {
+            referredSize = 1;
+        }
+        else if (number <= 65536)
+        {
+            referredSize = 2;
+        }
+        else
+        {
+            referredSize = 4;
+        }
+
+        if (referred * referredSize > source.Length - offset)
+        {
+            return false;
+        }
+
+        references = new uint[(int)referred];
+
+        for (var index = 0; index < references.Length; index++)
+        {
+            references[index] = ReadReference(source[offset..], referredSize);
+            offset += referredSize;
+        }
+
+        return true;
+    }
+
+    private static uint ReadReference(ReadOnlySpan<byte> source, int size) => size switch
+    {
+        1 => source[0],
+        2 => BinaryPrimitives.ReadUInt16BigEndian(source),
+        _ => BinaryPrimitives.ReadUInt32BigEndian(source),
+    };
+
+    private static bool TryReadPageAssociation(
+        ReadOnlySpan<byte> source,
+        ref int offset,
+        int size,
+        out int pageAssociation)
+    {
+        if (source.Length - offset < size)
+        {
+            pageAssociation = 0;
+            return false;
+        }
+
+        pageAssociation = size == 4
+            ? (int)BinaryPrimitives.ReadUInt32BigEndian(source[offset..])
+            : source[offset];
+        offset += size;
+        return true;
+    }
+
+    private static bool TryReadSegmentData(ReadOnlySpan<byte> source, ref int offset, out byte[] bytes)
+    {
+        bytes = [];
+
+        if (source.Length - offset < 4)
+        {
+            return false;
+        }
+
+        var segmentLength = BinaryPrimitives.ReadUInt32BigEndian(source[offset..]);
+        offset += 4;
+
+        if (segmentLength > (uint)(source.Length - offset))
+        {
+            return false;
+        }
+
+        bytes = source.Slice(offset, (int)segmentLength).ToArray();
+        offset += (int)segmentLength;
         return true;
     }
 
