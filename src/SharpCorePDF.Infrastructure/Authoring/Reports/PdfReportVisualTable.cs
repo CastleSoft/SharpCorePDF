@@ -5,53 +5,29 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <summary>One resolved cell of a visual table, placed in the table grid.</summary>
 internal sealed class PdfReportVisualCell
 {
-    public PdfReportVisualCell(
-        int rowIndex,
-        int columnIndex,
-        PdfReportTableCell cell,
-        PdfReportTableColumn column,
-        PdfReportTableRow row,
-        PdfReportStyle style,
-        PdfReportTextStyle textStyle,
-        PdfTextStyle resolvedTextStyle,
-        PdfTextAlignment horizontalAlignment,
-        PdfReportVerticalAlignment verticalAlignment)
-    {
-        RowIndex = rowIndex;
-        ColumnIndex = columnIndex;
-        Cell = cell;
-        Column = column;
-        Row = row;
-        Style = style;
-        TextStyle = textStyle;
-        ResolvedTextStyle = resolvedTextStyle;
-        HorizontalAlignment = horizontalAlignment;
-        VerticalAlignment = verticalAlignment;
-    }
+    public required int RowIndex { get; init; }
 
-    public int RowIndex { get; }
-
-    public int ColumnIndex { get; }
+    public required int ColumnIndex { get; init; }
 
     public int ColumnSpan => Cell.ColumnSpan;
 
     public int RowSpan => Cell.RowSpan;
 
-    public PdfReportTableCell Cell { get; }
+    public required PdfReportTableCell Cell { get; init; }
 
-    public PdfReportTableColumn Column { get; }
+    public required PdfReportTableColumn Column { get; init; }
 
-    public PdfReportTableRow Row { get; }
+    public required PdfReportTableRow Row { get; init; }
 
-    public PdfReportStyle Style { get; }
+    public required PdfReportStyle Style { get; init; }
 
-    public PdfReportTextStyle TextStyle { get; }
+    public required PdfReportTextStyle TextStyle { get; init; }
 
-    public PdfTextStyle ResolvedTextStyle { get; }
+    public required PdfTextStyle ResolvedTextStyle { get; init; }
 
-    public PdfTextAlignment HorizontalAlignment { get; }
+    public required PdfTextAlignment HorizontalAlignment { get; init; }
 
-    public PdfReportVerticalAlignment VerticalAlignment { get; }
+    public required PdfReportVerticalAlignment VerticalAlignment { get; init; }
 
     public PdfReportThickness Padding => Style.Padding;
 
@@ -66,41 +42,21 @@ internal sealed class PdfReportVisualCell
 /// <summary>The measured content of one visual table cell at a given inner width.</summary>
 internal sealed class PdfReportVisualCellMetrics
 {
-    public PdfReportVisualCellMetrics(
-        PdfReportVisualCell cell,
-        PdfTextLayout? layout,
-        double preferredHeight,
-        int lineCount = 0,
-        double lineHeight = 0d,
-        bool isSingleLineText = false,
-        double singleLineStartX = 0d,
-        double singleLineWidth = 0d)
-    {
-        Cell = cell;
-        Layout = layout;
-        PreferredHeight = preferredHeight;
-        LineCount = lineCount;
-        LineHeight = lineHeight;
-        IsSingleLineText = isSingleLineText;
-        SingleLineStartX = singleLineStartX;
-        SingleLineWidth = singleLineWidth;
-    }
+    public required PdfReportVisualCell Cell { get; init; }
 
-    public PdfReportVisualCell Cell { get; }
+    public required PdfTextLayout? Layout { get; init; }
 
-    public PdfTextLayout? Layout { get; }
+    public required double PreferredHeight { get; init; }
 
-    public double PreferredHeight { get; }
+    public int LineCount { get; init; }
 
-    public int LineCount { get; }
+    public double LineHeight { get; init; }
 
-    public double LineHeight { get; }
+    public bool IsSingleLineText { get; init; }
 
-    public bool IsSingleLineText { get; }
+    public double SingleLineStartX { get; init; }
 
-    public double SingleLineStartX { get; }
-
-    public double SingleLineWidth { get; }
+    public double SingleLineWidth { get; init; }
 }
 
 /// <summary>The normalized grid, styles and resolved column widths of a visual table.</summary>
@@ -114,32 +70,23 @@ internal sealed partial class PdfReportVisualTable
         PdfReportTableOptions options,
         double contentLeft,
         double contentWidth,
-        List<PdfReportTableRow> rows,
-        List<PdfReportVisualCell>[] rowCells,
-        bool[] rowIsAtomic,
-        int[] rowBlockEnd,
-        int headerCount,
-        int bodyCount,
-        int footerCount,
-        double[] columnWidths,
-        double[] columnLefts,
-        bool hasRowSpans)
+        TableLayout layout)
     {
         Table = table;
         Options = options;
         ContentLeft = contentLeft;
         ContentWidth = contentWidth;
-        Rows = rows;
-        RowCells = rowCells;
-        RowIsAtomic = rowIsAtomic;
-        RowBlockEnd = rowBlockEnd;
-        HeaderRowCount = headerCount;
-        BodyRowCount = bodyCount;
-        FooterRowCount = footerCount;
-        ColumnWidths = columnWidths;
-        ColumnLefts = columnLefts;
-        HasRowSpans = hasRowSpans;
-        TableWidth = columnWidths.Sum();
+        Rows = layout.Rows;
+        RowCells = layout.RowCells;
+        RowIsAtomic = layout.RowIsAtomic;
+        RowBlockEnd = layout.RowBlockEnd;
+        HeaderRowCount = layout.HeaderCount;
+        BodyRowCount = layout.BodyCount;
+        FooterRowCount = layout.FooterCount;
+        ColumnWidths = layout.ColumnWidths;
+        ColumnLefts = layout.ColumnLefts;
+        HasRowSpans = layout.HasRowSpans;
+        TableWidth = layout.ColumnWidths.Sum();
     }
 
     public PdfReportTable Table { get; }
@@ -224,60 +171,11 @@ internal sealed partial class PdfReportVisualTable
             rowCells[row] = [];
         }
 
-        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
-        {
-            for (var columnIndex = 0; columnIndex < columns.Count; columnIndex++)
-            {
-                owner[rowIndex, columnIndex] = -1;
-            }
-        }
+        ClearOwners(owner, rows.Count, columns.Count);
 
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            var row = rows[rowIndex];
-            var column = 0;
-            var cellIndex = 0;
-
-            while (cellIndex < row.Cells.Count)
-            {
-                while (column < columns.Count && owner[rowIndex, column] >= 0)
-                {
-                    column++;
-                }
-
-                var cell = row.Cells[cellIndex++];
-                var columnModel = columns[column];
-                var (style, textStyle, resolvedTextStyle, horizontal, vertical) = ResolveStyle(
-                    options,
-                    columnModel,
-                    column,
-                    row,
-                    cell,
-                    styleCache);
-                var placement = new PdfReportVisualCell(
-                    rowIndex,
-                    column,
-                    cell,
-                    columnModel,
-                    row,
-                    style,
-                    textStyle,
-                    resolvedTextStyle,
-                    horizontal,
-                    vertical);
-                rowCells[rowIndex].Add(placement);
-                hasRowSpans |= cell.RowSpan > 1;
-
-                for (var targetRow = rowIndex; targetRow < rowIndex + cell.RowSpan; targetRow++)
-                {
-                    for (var targetColumn = column; targetColumn < column + cell.ColumnSpan; targetColumn++)
-                    {
-                        owner[targetRow, targetColumn] = rowCells[rowIndex].Count - 1;
-                    }
-                }
-
-                column += cell.ColumnSpan;
-            }
+            hasRowSpans |= PlaceRowCells(options, rows[rowIndex], rowIndex, columns, rowCells, owner, styleCache);
         }
 
         var rowIsAtomic = ComputeRowAtomicity(rows, rowCells, columns.Count);
@@ -292,16 +190,95 @@ internal sealed partial class PdfReportVisualTable
             options,
             contentLeft,
             contentWidth,
-            rows,
-            rowCells,
-            rowIsAtomic,
-            rowBlockEnd,
-            headerCount,
-            bodyCount,
-            footerCount,
-            widths,
-            lefts,
-            hasRowSpans);
+            new TableLayout
+            {
+                Rows = rows,
+                RowCells = rowCells,
+                RowIsAtomic = rowIsAtomic,
+                RowBlockEnd = rowBlockEnd,
+                HeaderCount = headerCount,
+                BodyCount = bodyCount,
+                FooterCount = footerCount,
+                ColumnWidths = widths,
+                ColumnLefts = lefts,
+                HasRowSpans = hasRowSpans,
+            });
+    }
+
+    private static void ClearOwners(int[,] owner, int rowCount, int columnCount)
+    {
+        for (var rowIndex = 0; rowIndex < rowCount; rowIndex++)
+        {
+            for (var columnIndex = 0; columnIndex < columnCount; columnIndex++)
+            {
+                owner[rowIndex, columnIndex] = -1;
+            }
+        }
+    }
+
+    private static bool PlaceRowCells(
+        PdfReportTableOptions options,
+        PdfReportTableRow row,
+        int rowIndex,
+        IReadOnlyList<PdfReportTableColumn> columns,
+        List<PdfReportVisualCell>[] rowCells,
+        int[,] owner,
+        Dictionary<
+            (PdfReportTableRowKind Kind, int Column, PdfReportStyleOverride? RowStyle, PdfReportVerticalAlignment? RowVertical, PdfReportStyleOverride? CellStyle, PdfTextAlignment? CellHorizontal, PdfReportVerticalAlignment? CellVertical),
+            (PdfReportStyle Style, PdfReportTextStyle TextStyle, PdfTextStyle ResolvedTextStyle, PdfTextAlignment Horizontal, PdfReportVerticalAlignment Vertical)> styleCache)
+    {
+        var hasRowSpans = false;
+        var column = 0;
+        var cellIndex = 0;
+
+        while (cellIndex < row.Cells.Count)
+        {
+            while (column < columns.Count && owner[rowIndex, column] >= 0)
+            {
+                column++;
+            }
+
+            var cell = row.Cells[cellIndex++];
+            var columnModel = columns[column];
+            var (style, textStyle, resolvedTextStyle, horizontal, vertical) = ResolveStyle(
+                options,
+                columnModel,
+                column,
+                row,
+                cell,
+                styleCache);
+            rowCells[rowIndex].Add(new PdfReportVisualCell
+            {
+                RowIndex = rowIndex,
+                ColumnIndex = column,
+                Cell = cell,
+                Column = columnModel,
+                Row = row,
+                Style = style,
+                TextStyle = textStyle,
+                ResolvedTextStyle = resolvedTextStyle,
+                HorizontalAlignment = horizontal,
+                VerticalAlignment = vertical,
+            });
+            hasRowSpans |= cell.RowSpan > 1;
+
+            MarkCellArea(owner, rowIndex, column, rowCells[rowIndex].Count - 1, cell);
+
+            column += cell.ColumnSpan;
+        }
+
+        return hasRowSpans;
+    }
+
+    private static void MarkCellArea(int[,] owner, int rowIndex, int column, int cellSlot, PdfReportTableCell cell)
+    {
+        for (var targetRow = rowIndex; targetRow < rowIndex + cell.RowSpan; targetRow++)
+        {
+            for (var targetColumn = column; targetColumn < column + cell.ColumnSpan; targetColumn++)
+            {
+                owner[targetRow, targetColumn] = cellSlot;
+            }
+        }
     }
 
 
@@ -477,4 +454,26 @@ internal sealed partial class PdfReportVisualTable
         return ends;
     }
 
+    private sealed class TableLayout
+    {
+        public required List<PdfReportTableRow> Rows { get; init; }
+
+        public required List<PdfReportVisualCell>[] RowCells { get; init; }
+
+        public required bool[] RowIsAtomic { get; init; }
+
+        public required int[] RowBlockEnd { get; init; }
+
+        public required int HeaderCount { get; init; }
+
+        public required int BodyCount { get; init; }
+
+        public required int FooterCount { get; init; }
+
+        public required double[] ColumnWidths { get; init; }
+
+        public required double[] ColumnLefts { get; init; }
+
+        public required bool HasRowSpans { get; init; }
+    }
 }

@@ -34,36 +34,50 @@ internal sealed partial class PdfReportVisualTable
                 var layout = includeLayout && !fastSingleLineText
                     ? BuildSingleLineLayout(text.Text, style, cell.HorizontalAlignment, innerWidth, width)
                     : null;
-                return new PdfReportVisualCellMetrics(
-                    cell,
-                    layout,
-                    lineHeight,
-                    lineCount: 1,
-                    lineHeight: lineHeight,
-                    isSingleLineText: true,
-                    singleLineStartX: start,
-                    singleLineWidth: width);
+                return new PdfReportVisualCellMetrics
+                {
+                    Cell = cell,
+                    Layout = layout,
+                    PreferredHeight = lineHeight,
+                    LineCount = 1,
+                    LineHeight = lineHeight,
+                    IsSingleLineText = true,
+                    SingleLineStartX = start,
+                    SingleLineWidth = width,
+                };
             }
 
             var wrapped = PdfTextLayouter.Layout(
                 text.Text,
                 style,
                 new PdfTextLayoutOptions(innerWidth, cell.HorizontalAlignment, breakWords: true));
-            return new PdfReportVisualCellMetrics(
-                cell,
-                includeLayout ? wrapped : null,
-                wrapped.LineCount * wrapped.LineHeight,
-                wrapped.LineCount,
-                wrapped.LineHeight);
+            return new PdfReportVisualCellMetrics
+            {
+                Cell = cell,
+                Layout = includeLayout ? wrapped : null,
+                PreferredHeight = wrapped.LineCount * wrapped.LineHeight,
+                LineCount = wrapped.LineCount,
+                LineHeight = wrapped.LineHeight,
+            };
         }
 
         if (cell.Cell.Content is PdfReportImageContent image)
         {
-            return new PdfReportVisualCellMetrics(cell, layout: null, PreferredImageHeight(cell.ImageStyle, image.Image, innerWidth));
+            return new PdfReportVisualCellMetrics
+            {
+                Cell = cell,
+                Layout = null,
+                PreferredHeight = PreferredImageHeight(cell.ImageStyle, image.Image, innerWidth),
+            };
         }
 
         var custom = (PdfReportCustomContent)cell.Cell.Content;
-        return new PdfReportVisualCellMetrics(cell, layout: null, custom.Size?.Height ?? 0d);
+        return new PdfReportVisualCellMetrics
+        {
+            Cell = cell,
+            Layout = null,
+            PreferredHeight = custom.Size?.Height ?? 0d,
+        };
     }
 
     private static bool TrySingleLine(string text, PdfTextStyle style, double innerWidth, out double width)
