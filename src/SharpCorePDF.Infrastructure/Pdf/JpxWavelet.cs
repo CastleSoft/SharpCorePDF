@@ -192,10 +192,8 @@ internal static class JpxWavelet
             return true;
         }
 
-        var line = new int[Math.Max(width, height)];
-        var output = new int[Math.Max(width, height)];
-        var work = new int[Math.Max(width, height)];
-        var levels = decompositionLevels + 1;
+        var workspace = new IntWorkspace(Math.Max(width, height));
+        var geometry = new LevelGeometry(width, height, originX, originY);
         var previousWidth = ResolutionExtent(originX, width, decompositionLevels);
         var previousHeight = ResolutionExtent(originY, height, decompositionLevels);
 
@@ -204,55 +202,86 @@ internal static class JpxWavelet
             return false;
         }
 
-        for (var resolution = 1; resolution < levels; resolution++)
+        for (var resolution = 1; resolution <= decompositionLevels; resolution++)
         {
             var levelNo = decompositionLevels - resolution;
-            var left = CeilDivPow2(originX, levelNo);
-            var top = CeilDivPow2(originY, levelNo);
-            var resolutionWidth = ResolutionExtent(originX, width, levelNo);
-            var resolutionHeight = ResolutionExtent(originY, height, levelNo);
 
-            if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+            if (!TryTransformLevel53(samples, geometry, levelNo, workspace, ref previousWidth, ref previousHeight))
             {
                 return false;
             }
-
-            var horizontalCas = left & 1;
-            var horizontalSn = previousWidth;
-            var horizontalDn = resolutionWidth - previousWidth;
-
-            for (var row = 0; row < resolutionHeight; row++)
-            {
-                var span = samples.AsSpan(row * width, resolutionWidth);
-
-                Inverse53Line(span, output, work, horizontalSn, horizontalDn, horizontalCas);
-                output.AsSpan(0, resolutionWidth).CopyTo(span);
-            }
-
-            var verticalCas = top & 1;
-            var verticalSn = previousHeight;
-            var verticalDn = resolutionHeight - previousHeight;
-
-            for (var column = 0; column < resolutionWidth; column++)
-            {
-                for (var row = 0; row < resolutionHeight; row++)
-                {
-                    line[row] = samples[(row * width) + column];
-                }
-
-                Inverse53Line(line, output, work, verticalSn, verticalDn, verticalCas);
-
-                for (var row = 0; row < resolutionHeight; row++)
-                {
-                    samples[(row * width) + column] = output[row];
-                }
-            }
-
-            previousWidth = resolutionWidth;
-            previousHeight = resolutionHeight;
         }
 
         return true;
+    }
+
+    private static bool TryTransformLevel53(
+        int[] samples,
+        LevelGeometry geometry,
+        int levelNo,
+        IntWorkspace workspace,
+        ref int previousWidth,
+        ref int previousHeight)
+    {
+        var left = CeilDivPow2(geometry.OriginX, levelNo);
+        var top = CeilDivPow2(geometry.OriginY, levelNo);
+        var resolutionWidth = ResolutionExtent(geometry.OriginX, geometry.Width, levelNo);
+        var resolutionHeight = ResolutionExtent(geometry.OriginY, geometry.Height, levelNo);
+
+        if (resolutionWidth < previousWidth || resolutionHeight < previousHeight)
+        {
+            return false;
+        }
+
+        var horizontal = new LinePass(
+            geometry.Width,
+            resolutionWidth,
+            resolutionHeight,
+            previousWidth,
+            resolutionWidth - previousWidth,
+            left & 1);
+        TransformRows53(samples, horizontal, workspace);
+
+        var vertical = horizontal with
+        {
+            Sn = previousHeight,
+            Dn = resolutionHeight - previousHeight,
+            Cas = top & 1,
+        };
+        TransformColumns53(samples, vertical, workspace);
+
+        previousWidth = resolutionWidth;
+        previousHeight = resolutionHeight;
+        return true;
+    }
+
+    private static void TransformRows53(int[] samples, LinePass pass, IntWorkspace workspace)
+    {
+        for (var row = 0; row < pass.ResolutionHeight; row++)
+        {
+            var span = samples.AsSpan(row * pass.Width, pass.ResolutionWidth);
+
+            Inverse53Line(span, workspace.Output, workspace.Work, pass.Sn, pass.Dn, pass.Cas);
+            workspace.Output.AsSpan(0, pass.ResolutionWidth).CopyTo(span);
+        }
+    }
+
+    private static void TransformColumns53(int[] samples, LinePass pass, IntWorkspace workspace)
+    {
+        for (var column = 0; column < pass.ResolutionWidth; column++)
+        {
+            for (var row = 0; row < pass.ResolutionHeight; row++)
+            {
+                workspace.Line[row] = samples[(row * pass.Width) + column];
+            }
+
+            Inverse53Line(workspace.Line, workspace.Output, workspace.Work, pass.Sn, pass.Dn, pass.Cas);
+
+            for (var row = 0; row < pass.ResolutionHeight; row++)
+            {
+                samples[(row * pass.Width) + column] = workspace.Output[row];
+            }
+        }
     }
 
     /// <summary>The width or height of a resolution level, from the tile component's extent and origin.</summary>
@@ -483,6 +512,22 @@ internal static class JpxWavelet
         public float[] Output { get; }
 
         public float[] Work { get; }
+    }
+
+    private sealed class IntWorkspace
+    {
+        public IntWorkspace(int capacity)
+        {
+            Line = new int[capacity];
+            Output = new int[capacity];
+            Work = new int[capacity];
+        }
+
+        public int[] Line { get; }
+
+        public int[] Output { get; }
+
+        public int[] Work { get; }
     }
 
     private readonly record struct LevelGeometry(int Width, int Height, int OriginX, int OriginY);
