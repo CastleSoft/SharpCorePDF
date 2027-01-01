@@ -61,8 +61,8 @@ public sealed partial class PdfContentReaderTests
 
         Assert.Equal("Sig", signature.FieldType);
         Assert.Null(signature.Value);
-        Assert.Single(signature.Widgets);
-        Assert.NotNull(signature.Widgets[0].Rectangle);
+        var widget = Assert.Single(signature.Widgets);
+        Assert.NotNull(widget.Rectangle);
     }
 
     /// <summary>A field with no value reports <see langword="null"/>, not an empty string.</summary>

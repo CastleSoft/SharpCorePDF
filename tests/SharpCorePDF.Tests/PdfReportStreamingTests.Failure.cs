@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure;
@@ -248,9 +249,10 @@ public sealed partial class PdfReportStreamingTests
     [Fact]
     public async Task Deadline_elapsed_during_a_callback_throws_timeout()
     {
+        var started = Stopwatch.GetTimestamp();
         var header = PdfReportBand.CustomSurface(12, (surface, context) =>
         {
-            Thread.Sleep(80);
+            SpinWait.SpinUntil(() => Stopwatch.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(80));
             surface.DrawText($"H {context.PageNumber}/{context.PageCount}", context.Left, context.Top + 8, Helvetica, 8);
         });
         var layout = new PdfReportLayout(Page(width: 300, height: 100, margin: 10, header: header));

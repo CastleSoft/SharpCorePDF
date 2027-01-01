@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using SharpCorePDF.Application.Services;
 using SharpCorePDF.Domain.Aggregates;
 using SharpCorePDF.Domain.ValueObjects;
@@ -20,7 +21,7 @@ namespace SharpCorePDF.Tests;
 /// incrementally updated"; only the second element changes. <c>docs/tools/validate-incremental.py</c>
 /// checks the same invariants with qpdf on the documents the validation corpus writes.
 /// </remarks>
-public sealed class PdfIncrementalInvariantTests
+public sealed partial class PdfIncrementalInvariantTests
 {
     private const string SourceId = "00112233445566778899AABBCCDDEEFF";
 
@@ -165,7 +166,7 @@ public sealed class PdfIncrementalInvariantTests
         var source = builder.Build(catalog, "/Info 4 0 R /ID [<00112233445566778899AABBCCDDEEFF> <00112233445566778899AABBCCDDEEFF>]");
         var updated = await AppendAsync(source, PdfEditPlan.Create().RotatePage(1, PageRotation.Clockwise90));
         var revision = System.Text.Encoding.Latin1.GetString(updated, source.Length, updated.Length - source.Length);
-        var declared = System.Text.RegularExpressions.Regex.Matches(revision, @"(?m)^(\d+) 0 obj\b")
+        var declared = ObjectHeader().Matches(revision)
             .Select(match => match.Groups[1].Value)
             .ToList();
 
@@ -174,9 +175,12 @@ public sealed class PdfIncrementalInvariantTests
     }
 
     private static SortedSet<int> ObjectNumbers(byte[] bytes) =>
-        [.. System.Text.RegularExpressions.Regex
-            .Matches(System.Text.Encoding.Latin1.GetString(bytes), @"(?m)^(\d+) 0 obj\b")
+        [.. ObjectHeader()
+            .Matches(System.Text.Encoding.Latin1.GetString(bytes))
             .Select(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))];
+
+    [GeneratedRegex(@"(?m)^(\d+) 0 obj\b")]
+    private static partial Regex ObjectHeader();
 
     private static byte[] Source() => PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with { DocumentId = SourceId })
         .AddPage(PdfPageSize.A5, page => page.DrawText("one", 72, 100, PdfTypeface.Standard(StandardFont.Helvetica), 12))

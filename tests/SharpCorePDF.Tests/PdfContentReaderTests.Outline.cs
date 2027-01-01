@@ -25,8 +25,8 @@ public sealed partial class PdfContentReaderTests
         Assert.True(chapter1.IsOpen);
         Assert.Equal(2, chapter1.Children.Count);
         Assert.Equal(["Section 1.1", "Section 1.2"], chapter1.Children.Select(item => item.Title));
-        Assert.Single(chapter1.Children[0].Children);
-        Assert.Equal("Topic 1.1.1", chapter1.Children[0].Children[0].Title);
+        var topic = Assert.Single(chapter1.Children[0].Children);
+        Assert.Equal("Topic 1.1.1", topic.Title);
     }
 
     /// <summary>A direct destination names a page and its coordinates.</summary>
@@ -82,8 +82,8 @@ public sealed partial class PdfContentReaderTests
 
         Assert.False(chapter2.IsOpen);
         Assert.Equal(2, chapter2.Destination!.PageNumber);
-        Assert.Single(chapter2.Children);
-        Assert.Equal("Hidden", chapter2.Children[0].Title);
+        var hidden = Assert.Single(chapter2.Children);
+        Assert.Equal("Hidden", hidden.Title);
     }
 
     /// <summary>A bookmark that targets another file is external, and names the file.</summary>

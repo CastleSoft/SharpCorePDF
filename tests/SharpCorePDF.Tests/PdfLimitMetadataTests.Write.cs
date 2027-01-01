@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ReadModels;
@@ -363,9 +364,10 @@ public sealed partial class PdfLimitMetadataTests
     [Fact]
     public async Task Report_deadline_and_cancellation_are_distinct()
     {
+        var started = Stopwatch.GetTimestamp();
         var header = PdfReportBand.CustomSurface(12, (surface, context) =>
         {
-            Thread.Sleep(80);
+            SpinWait.SpinUntil(() => Stopwatch.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(80));
             surface.DrawText($"H {context.PageNumber}", context.Left, context.Top + 8, Helvetica, 8);
         });
         var layout = new PdfReportLayout(Page(width: 300, height: 100, margin: 10, header: header));

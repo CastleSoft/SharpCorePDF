@@ -5,9 +5,15 @@
 #   uv venv && uv pip install -r docs/tools/validation-requirements.txt
 #
 # pikepdf carries qpdf; pyHanko validates signatures; pypdf, pdfminer.six and PyMuPDF extract text and open
-# encrypted files; pypdfium2 (PDFium) and PyMuPDF (MuPDF) render; fontTools and opentype-sanitizer (OTS, the
-# sanitizer browsers run on web fonts) read the embedded font programs; openpyxl reads the XLSX workbooks of
-# the font-adapter proof (specs/008-xlsx-font-metrics).
+# encrypted files; pypdfium2 (PDFium) and PyMuPDF (MuPDF) render; numpy compares and writes the raw renderer
+# samples; fontTools and opentype-sanitizer (OTS, the sanitizer browsers run on web fonts) read the embedded
+# font programs; openpyxl reads the XLSX workbooks of the font-adapter proof (specs/008-xlsx-font-metrics).
+#
+# Pillow is intentionally not a validation dependency: Pillow <= 13.0.0 is affected by CVE-2026-137940 /
+# GHSA-rr9w-vmjp-9cg9 (ImageMath integer division/modulo can trap on a crafted mode-I TIFF). The validators
+# read the raw PDFium/MuPDF buffers and opj_decompress's PNM output with numpy and the standard library. The
+# maintainer-only fixture generators (docs/tools/make_*_fixtures.py) may still be run ad hoc with
+# `uv run --with pillow`, but Pillow is not installed by CI or the validation container.
 pikepdf==10.19.0
 pyhanko==0.38.2
 pyhanko-certvalidator==0.33.2
@@ -15,7 +21,6 @@ pypdf==7.4.2
 pdfminer.six==20260107
 pymupdf==2.3
 pypdfium2==5.16.1
-pillow==13.0.0
 numpy==2.5.5
 fonttools==4.69.1
 opentype-sanitizer==9.2.0

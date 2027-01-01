@@ -38,6 +38,7 @@ DIFFERENCE = 48
 
 def render_pdfium(path: Path, dpi: int) -> list:
     import pypdfium2 as pdfium
+    import raster
 
     document = pdfium.PdfDocument(str(path))
 
@@ -45,21 +46,31 @@ def render_pdfium(path: Path, dpi: int) -> list:
     document.init_forms()
 
     try:
-        return [page.render(scale=dpi / 72, may_draw_forms=True).to_pil().convert("L") for page in document]
+        pages = []
+
+        for page in document:
+            bitmap = page.render(scale=dpi / 72, may_draw_forms=True)
+
+            try:
+                pages.append(raster.rgb_to_luma(raster.from_pdfium_rgb(bitmap)))
+            finally:
+                bitmap.close()
+
+        return pages
     finally:
         document.close()
 
 
 def render_mupdf(path: Path, dpi: int) -> list:
     import pymupdf
-    from PIL import Image
+    import raster
 
     images = []
 
     with pymupdf.open(str(path)) as document:
         for page in document:
             pixmap = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY, annots=True)
-            images.append(Image.frombytes("L", (pixmap.width, pixmap.height), pixmap.samples))
+            images.append(raster.from_mupdf_pixmap(pixmap))
 
     return images
 
@@ -72,16 +83,16 @@ DARKNESS_FLOOR = 1000 * 255
 def compare(first, second) -> tuple[int, float, float, bool]:
     """Returns the solid differing pixels, the darkness share, the darkness gap and whether one side is blank."""
     import numpy as np
-    from PIL import Image, ImageFilter
+    import raster
 
-    if first.size != second.size:
-        second = second.resize(first.size)
+    if first.shape != second.shape:
+        second = raster.resize(second, first.shape[0], first.shape[1])
 
-    a = np.asarray(first, dtype=np.int32)
-    b = np.asarray(second, dtype=np.int32)
+    a = first.astype(np.int32)
+    b = second.astype(np.int32)
 
-    mask = Image.fromarray(((np.abs(a - b) > DIFFERENCE) * 255).astype(np.uint8))
-    solid = int((np.asarray(mask.filter(ImageFilter.MinFilter(5))) > 0).sum())
+    mask = np.abs(a - b) > DIFFERENCE
+    solid = int(raster.erode_5(mask).sum())
 
     ink_a, ink_b = float((255 - a).sum()), float((255 - b).sum())
     gap = abs(ink_a - ink_b)
@@ -118,13 +129,16 @@ def check(path: Path, dpi: int, report: Path | None) -> int:
             failures += 1
 
             if report is not None:
-                from PIL import ImageChops
+                import numpy as np
+                import raster
 
                 report.mkdir(parents=True, exist_ok=True)
                 stem = f"{path.stem}-p{number}"
-                first.save(report / f"{stem}-pdfium.png")
-                second.resize(first.size).save(report / f"{stem}-mupdf.png")
-                ImageChops.difference(first, second.resize(first.size)).save(report / f"{stem}-difference.png")
+                resized = raster.resize(second, first.shape[0], first.shape[1])
+                difference = np.abs(first.astype(np.int32) - resized.astype(np.int32)).astype(np.uint8)
+                raster.write_png(report / f"{stem}-pdfium.png", first)
+                raster.write_png(report / f"{stem}-mupdf.png", resized)
+                raster.write_png(report / f"{stem}-difference.png", difference)
 
     return failures
 
