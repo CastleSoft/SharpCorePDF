@@ -27,17 +27,18 @@ public sealed record PdfJpegImage : PdfImageSource
         double? naturalWidthPoints = null,
         double? naturalHeightPoints = null)
         : base(
-            PdfImageFormat.Jpeg,
-            widthPixels,
-            heightPixels,
-            colorSpace,
-            bitsPerComponent,
-            hasAlpha,
-            isPassthrough,
-            jpeg,
-            "DCTDecode",
-            naturalWidthPoints,
-            naturalHeightPoints)
+            new PdfImageSourceData(
+                PdfImageFormat.Jpeg,
+                widthPixels,
+                heightPixels,
+                colorSpace,
+                bitsPerComponent,
+                hasAlpha,
+                isPassthrough,
+                jpeg,
+                "DCTDecode",
+                naturalWidthPoints,
+                naturalHeightPoints))
     {
     }
 }
