@@ -24,6 +24,8 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// </remarks>
 public sealed class PdfReportBand
 {
+    private const int DirectBufferLength = 1024;
+
     private readonly string? template;
     private readonly PdfTextStyle? style;
     private readonly PdfReportBandAlignment alignment;
@@ -182,36 +184,75 @@ public sealed class PdfReportBand
     private void DrawDirect(IPdfReportDirectTextSurface surface, PdfReportBandContext context)
     {
         var source = template!;
-        Span<char> buffer = stackalloc char[1024];
+        Span<char> buffer = stackalloc char[DirectBufferLength];
 
-        if (source.Contains("{section}", StringComparison.Ordinal)
-            || source.Contains("{title}", StringComparison.Ordinal)
-            || (source.Length * 2) + 24 > buffer.Length)
+        if (NeedsFallbackDirect(source))
         {
-            var fallbackOptions = new PdfTextLayoutOptions(context.Width, MapAlignment(alignment));
-            var fallback = PdfTextLayouter.Layout(Resolve(source, context), style!, fallbackOptions);
-
-            if (fallback.LineCount != 1)
-            {
-                throw new ArgumentException(
-                    $"The band text '{Resolve(source, context)}' is wider than the {context.Width:0.###} points of the content area and a band draws one line.",
-                    nameof(context));
-            }
-
-            surface.DrawSpanText(
-                style!,
-                fallback.Lines[0].Text,
-                context.Left + fallback.Lines[0].Start.X,
-                context.Top + fallback.Lines[0].Start.Y);
+            DrawFallbackDirect(surface, context, source);
             return;
         }
 
-        var resolved = ResolveTemplate(source, context, buffer);
-        var length = resolved;
+        var length = ResolveTemplate(source, context, buffer);
+        var write = CollapseBandSpaces(buffer, length, out var lineBreak);
 
+        if (lineBreak)
+        {
+            throw new ArgumentException(
+                "A band draws one line of text; the resolved placeholder contains a line break, so remove it or use a custom band.",
+                nameof(context));
+        }
+
+        var text = buffer[..write];
+        var textStyle = style!;
+        var alignmentValue = MapAlignment(alignment);
+        var space = Advance(" ", textStyle);
+        ValidateBandText(text, textStyle, space, context);
+
+        var lineWidth = Advance(text, textStyle);
+        var start = alignmentValue switch
+        {
+            PdfTextAlignment.Center => (context.Width - lineWidth) / 2d,
+            PdfTextAlignment.Right => context.Width - lineWidth,
+            _ => 0d,
+        };
+        var metrics = textStyle.Typeface.Metrics;
+        var ascent = metrics.Ascent * textStyle.FontSize / metrics.UnitsPerEm;
+        surface.DrawSpanText(textStyle, text, context.Left + start, context.Top + ascent);
+    }
+
+    private static bool NeedsFallbackDirect(string source) =>
+        source.Contains("{section}", StringComparison.Ordinal)
+        || source.Contains("{title}", StringComparison.Ordinal)
+        || (source.Length * 2) + 24 > DirectBufferLength;
+
+    private void DrawFallbackDirect(
+        IPdfReportDirectTextSurface surface,
+        PdfReportBandContext context,
+        string source)
+    {
+        var fallbackOptions = new PdfTextLayoutOptions(context.Width, MapAlignment(alignment));
+        var fallback = PdfTextLayouter.Layout(Resolve(source, context), style!, fallbackOptions);
+
+        if (fallback.LineCount != 1)
+        {
+            throw new ArgumentException(
+                $"The band text '{Resolve(source, context)}' is wider than the {context.Width:0.###} points of the content area and a band draws one line.",
+                nameof(context));
+        }
+
+        surface.DrawSpanText(
+            style!,
+            fallback.Lines[0].Text,
+            context.Left + fallback.Lines[0].Start.X,
+            context.Top + fallback.Lines[0].Start.Y);
+    }
+
+    private static int CollapseBandSpaces(Span<char> buffer, int length, out bool lineBreak)
+    {
         // Collapse spaces the same way PdfTextLayouter does before measuring.
         var write = 0;
         var pendingSpace = false;
+        lineBreak = false;
 
         for (var index = 0; index < length; index++)
         {
@@ -219,9 +260,8 @@ public sealed class PdfReportBand
 
             if (character is '\n' or '\r')
             {
-                throw new ArgumentException(
-                    "A band draws one line of text; the resolved placeholder contains a line break, so remove it or use a custom band.",
-                    nameof(context));
+                lineBreak = true;
+                break;
             }
 
             if (character == ' ')
@@ -239,65 +279,79 @@ public sealed class PdfReportBand
             buffer[write++] = character;
         }
 
-        var text = buffer[..write];
-        var textStyle = style!;
-        var alignmentValue = MapAlignment(alignment);
-        var space = Advance(" ", textStyle);
+        return write;
+    }
+
+    private static void ValidateBandText(
+        ReadOnlySpan<char> text,
+        PdfTextStyle textStyle,
+        double space,
+        PdfReportBandContext context)
+    {
         var used = 0d;
         var hasWord = false;
         var position = 0;
 
-        while (position < text.Length)
+        while (TryReadBandWord(text, ref position, out var word))
         {
-            while (position < text.Length && text[position] == ' ')
-            {
-                position++;
-            }
-
-            if (position >= text.Length)
-            {
-                break;
-            }
-
-            var wordStart = position;
-
-            while (position < text.Length && text[position] != ' ')
-            {
-                position++;
-            }
-
-            var word = text[wordStart..position];
             var width = Advance(word, textStyle);
+            ValidateBandWord(word, text, width, space, context, ref used, ref hasWord);
+        }
+    }
 
-            if (width > context.Width)
-            {
-                throw new ArgumentException(
-                    $"The word '{word.ToString()}' is {width:0.###} points wide, wider than the {context.Width:0.###} points a line may occupy, and the options do not allow breaking words.");
-            }
-
-            var candidate = hasWord ? used + space + width : width;
-
-            if (hasWord && candidate > context.Width)
-            {
-                throw new ArgumentException(
-                    $"The band text '{text.ToString()}' is wider than the {context.Width:0.###} points of the content area and a band draws one line.",
-                    nameof(context));
-            }
-
-            used = candidate;
-            hasWord = true;
+    private static bool TryReadBandWord(
+        ReadOnlySpan<char> text,
+        ref int position,
+        out ReadOnlySpan<char> word)
+    {
+        while (position < text.Length && text[position] == ' ')
+        {
+            position++;
         }
 
-        var lineWidth = Advance(text, textStyle);
-        var start = alignmentValue switch
+        if (position >= text.Length)
         {
-            PdfTextAlignment.Center => (context.Width - lineWidth) / 2d,
-            PdfTextAlignment.Right => context.Width - lineWidth,
-            _ => 0d,
-        };
-        var metrics = textStyle.Typeface.Metrics;
-        var ascent = metrics.Ascent * textStyle.FontSize / metrics.UnitsPerEm;
-        surface.DrawSpanText(textStyle, text, context.Left + start, context.Top + ascent);
+            word = default;
+            return false;
+        }
+
+        var wordStart = position;
+
+        while (position < text.Length && text[position] != ' ')
+        {
+            position++;
+        }
+
+        word = text[wordStart..position];
+        return true;
+    }
+
+    private static void ValidateBandWord(
+        ReadOnlySpan<char> word,
+        ReadOnlySpan<char> text,
+        double width,
+        double space,
+        PdfReportBandContext context,
+        ref double used,
+        ref bool hasWord)
+    {
+        if (width > context.Width)
+        {
+            throw new ArgumentException(
+                $"The word '{word.ToString()}' is {width:0.###} points wide, wider than the {context.Width:0.###} points a line may occupy, and the options do not allow breaking words.");
+        }
+
+        var candidate = hasWord ? used + space + width : width;
+
+        if (hasWord && candidate > context.Width)
+        {
+            throw new ArgumentException(
+                $"The band text '{text.ToString()}' is wider than the {context.Width:0.###} points of the content area and a band draws one line.",
+                nameof(context));
+        }
+
+        used = candidate;
+        hasWord = true;
     }
 
     private static int ResolveTemplate(string source, PdfReportBandContext context, Span<char> destination)
@@ -306,39 +360,12 @@ public sealed class PdfReportBand
 
         for (var index = 0; index < source.Length;)
         {
-            if (source[index] == '{')
+            if (source[index] == '{'
+                && TryWriteTemplatePlaceholder(source, index, context, destination[position..], out var consumed, out var written))
             {
-                if (index + 6 <= source.Length && string.CompareOrdinal(source, index, "{page}", 0, 6) == 0)
-                {
-                    context.PageLabel.AsSpan().CopyTo(destination[position..]);
-                    position += context.PageLabel.Length;
-                    index += 6;
-                    continue;
-                }
-
-                if (index + 7 <= source.Length && string.CompareOrdinal(source, index, "{pages}", 0, 7) == 0)
-                {
-                    context.PageCountLabel.AsSpan().CopyTo(destination[position..]);
-                    position += context.PageCountLabel.Length;
-                    index += 7;
-                    continue;
-                }
-
-                if (index + 9 <= source.Length && string.CompareOrdinal(source, index, "{section}", 0, 9) == 0)
-                {
-                    context.SectionTitle.AsSpan().CopyTo(destination[position..]);
-                    position += context.SectionTitle.Length;
-                    index += 9;
-                    continue;
-                }
-
-                if (index + 7 <= source.Length && string.CompareOrdinal(source, index, "{title}", 0, 7) == 0)
-                {
-                    context.DocumentTitle.AsSpan().CopyTo(destination[position..]);
-                    position += context.DocumentTitle.Length;
-                    index += 7;
-                    continue;
-                }
+                position += written;
+                index += consumed;
+                continue;
             }
 
             destination[position++] = source[index++];
@@ -346,6 +373,55 @@ public sealed class PdfReportBand
 
         return position;
     }
+
+    private static bool TryWriteTemplatePlaceholder(
+        string source,
+        int index,
+        PdfReportBandContext context,
+        Span<char> destination,
+        out int consumed,
+        out int written)
+    {
+        if (MatchesTemplateToken(source, index, "{page}"))
+        {
+            context.PageLabel.AsSpan().CopyTo(destination);
+            consumed = 6;
+            written = context.PageLabel.Length;
+            return true;
+        }
+
+        if (MatchesTemplateToken(source, index, "{pages}"))
+        {
+            context.PageCountLabel.AsSpan().CopyTo(destination);
+            consumed = 7;
+            written = context.PageCountLabel.Length;
+            return true;
+        }
+
+        if (MatchesTemplateToken(source, index, "{section}"))
+        {
+            context.SectionTitle.AsSpan().CopyTo(destination);
+            consumed = 9;
+            written = context.SectionTitle.Length;
+            return true;
+        }
+
+        if (MatchesTemplateToken(source, index, "{title}"))
+        {
+            context.DocumentTitle.AsSpan().CopyTo(destination);
+            consumed = 7;
+            written = context.DocumentTitle.Length;
+            return true;
+        }
+
+        consumed = 0;
+        written = 0;
+        return false;
+    }
+
+    private static bool MatchesTemplateToken(string source, int index, string token) =>
+        index + token.Length <= source.Length
+        && string.CompareOrdinal(source, index, token, 0, token.Length) == 0;
 
     private static double Advance(ReadOnlySpan<char> text, PdfTextStyle style) =>
         text.IsEmpty
