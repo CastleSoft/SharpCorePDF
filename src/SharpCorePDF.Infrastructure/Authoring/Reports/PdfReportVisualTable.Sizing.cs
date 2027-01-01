@@ -39,90 +39,13 @@ internal sealed partial class PdfReportVisualTable
         var columns = table.Columns;
         var count = columns.Count;
         var widths = new double[count];
-        var minimumInner = new double[count];
-
-        for (var index = 0; index < count; index++)
-        {
-            minimumInner[index] = MinimumContentWidth;
-        }
-
-        foreach (var row in rowCells)
-        {
-            foreach (var cell in row)
-            {
-                if (cell.ColumnSpan == 1)
-                {
-                    minimumInner[cell.ColumnIndex] = Math.Max(
-                        minimumInner[cell.ColumnIndex],
-                        cell.Padding.Horizontal + MinimumContentWidth);
-                }
-            }
-        }
-
+        var minimumInner = ComputeMinimumInner(rowCells, count);
         var minimum = new double[count];
         var maximum = new double[count];
 
-        for (var index = 0; index < count; index++)
-        {
-            var column = columns[index];
-            minimum[index] = Math.Max(minimumInner[index], column.MinWidth ?? 0d);
-            maximum[index] = column.MaxWidth ?? double.PositiveInfinity;
-
-            if (minimum[index] > maximum[index] + Tolerance)
-            {
-                throw new InvalidOperationException(
-                    $"Column {index + 1} needs at least {PdfReportVisualGeometry.Format(minimum[index])} points for its padding and content but its MaxWidth is {PdfReportVisualGeometry.Format(maximum[index])} points.");
-            }
-        }
-
-        for (var index = 0; index < count; index++)
-        {
-            var column = columns[index];
-
-            if (column.WidthMode != PdfReportColumnWidthMode.Fixed)
-            {
-                continue;
-            }
-
-            var fixedWidth = column.FixedWidth!.Value;
-
-            if (fixedWidth < minimum[index] - Tolerance)
-            {
-                throw new InvalidOperationException(
-                    $"Column {index + 1} is fixed at {PdfReportVisualGeometry.Format(fixedWidth)} points, which leaves no room for its cell content after padding; it needs at least {PdfReportVisualGeometry.Format(minimum[index])} points.");
-            }
-
-            if (fixedWidth > maximum[index] + Tolerance)
-            {
-                throw new InvalidOperationException(
-                    $"Column {index + 1} is fixed at {PdfReportVisualGeometry.Format(fixedWidth)} points, which exceeds its MaxWidth of {PdfReportVisualGeometry.Format(maximum[index])} points.");
-            }
-
-            widths[index] = fixedWidth;
-        }
-
-        for (var index = 0; index < count; index++)
-        {
-            if (columns[index].WidthMode != PdfReportColumnWidthMode.Auto)
-            {
-                continue;
-            }
-
-            var desired = 0d;
-
-            foreach (var row in rowCells)
-            {
-                foreach (var cell in row)
-                {
-                    if (cell.ColumnSpan == 1 && cell.ColumnIndex == index)
-                    {
-                        desired = Math.Max(desired, IntrinsicWidth(cell) + cell.Padding.Horizontal);
-                    }
-                }
-            }
-
-            widths[index] = Math.Clamp(Math.Max(desired, minimum[index]), minimum[index], maximum[index]);
-        }
+        ComputeColumnBounds(columns, minimumInner, minimum, maximum);
+        ApplyFixedWidths(columns, widths, minimum, maximum);
+        ApplyAutoWidths(columns, rowCells, widths, minimum, maximum);
 
         var fixedAndAuto = 0d;
 
@@ -139,15 +62,7 @@ internal sealed partial class PdfReportVisualTable
             fixedAndAuto = ShrinkAutoColumns(columns, widths, minimum, contentWidth);
         }
 
-        var weighted = new List<int>();
-
-        for (var index = 0; index < count; index++)
-        {
-            if (columns[index].WidthMode == PdfReportColumnWidthMode.Weighted)
-            {
-                weighted.Add(index);
-            }
-        }
+        var weighted = CollectColumnsByWidthMode(columns, PdfReportColumnWidthMode.Weighted);
 
         if (weighted.Count > 0)
         {
@@ -176,21 +91,139 @@ internal sealed partial class PdfReportVisualTable
         return (widths, lefts);
     }
 
+    private static double[] ComputeMinimumInner(List<PdfReportVisualCell>[] rowCells, int count)
+    {
+        var minimumInner = new double[count];
+
+        for (var index = 0; index < count; index++)
+        {
+            minimumInner[index] = MinimumContentWidth;
+        }
+
+        foreach (var row in rowCells)
+        {
+            foreach (var cell in row)
+            {
+                if (cell.ColumnSpan == 1)
+                {
+                    minimumInner[cell.ColumnIndex] = Math.Max(
+                        minimumInner[cell.ColumnIndex],
+                        cell.Padding.Horizontal + MinimumContentWidth);
+                }
+            }
+        }
+
+        return minimumInner;
+    }
+
+    private static void ComputeColumnBounds(
+        IReadOnlyList<PdfReportTableColumn> columns,
+        double[] minimumInner,
+        double[] minimum,
+        double[] maximum)
+    {
+        for (var index = 0; index < columns.Count; index++)
+        {
+            var column = columns[index];
+            minimum[index] = Math.Max(minimumInner[index], column.MinWidth ?? 0d);
+            maximum[index] = column.MaxWidth ?? double.PositiveInfinity;
+
+            if (minimum[index] > maximum[index] + Tolerance)
+            {
+                throw new InvalidOperationException(
+                    $"Column {index + 1} needs at least {PdfReportVisualGeometry.Format(minimum[index])} points for its padding and content but its MaxWidth is {PdfReportVisualGeometry.Format(maximum[index])} points.");
+            }
+        }
+    }
+
+    private static void ApplyFixedWidths(
+        IReadOnlyList<PdfReportTableColumn> columns,
+        double[] widths,
+        double[] minimum,
+        double[] maximum)
+    {
+        for (var index = 0; index < columns.Count; index++)
+        {
+            var column = columns[index];
+
+            if (column.WidthMode != PdfReportColumnWidthMode.Fixed)
+            {
+                continue;
+            }
+
+            var fixedWidth = column.FixedWidth!.Value;
+
+            if (fixedWidth < minimum[index] - Tolerance)
+            {
+                throw new InvalidOperationException(
+                    $"Column {index + 1} is fixed at {PdfReportVisualGeometry.Format(fixedWidth)} points, which leaves no room for its cell content after padding; it needs at least {PdfReportVisualGeometry.Format(minimum[index])} points.");
+            }
+
+            if (fixedWidth > maximum[index] + Tolerance)
+            {
+                throw new InvalidOperationException(
+                    $"Column {index + 1} is fixed at {PdfReportVisualGeometry.Format(fixedWidth)} points, which exceeds its MaxWidth of {PdfReportVisualGeometry.Format(maximum[index])} points.");
+            }
+
+            widths[index] = fixedWidth;
+        }
+    }
+
+    private static void ApplyAutoWidths(
+        IReadOnlyList<PdfReportTableColumn> columns,
+        List<PdfReportVisualCell>[] rowCells,
+        double[] widths,
+        double[] minimum,
+        double[] maximum)
+    {
+        for (var index = 0; index < columns.Count; index++)
+        {
+            if (columns[index].WidthMode != PdfReportColumnWidthMode.Auto)
+            {
+                continue;
+            }
+
+            var desired = 0d;
+
+            foreach (var row in rowCells)
+            {
+                foreach (var cell in row)
+                {
+                    if (cell.ColumnSpan == 1 && cell.ColumnIndex == index)
+                    {
+                        desired = Math.Max(desired, IntrinsicWidth(cell) + cell.Padding.Horizontal);
+                    }
+                }
+            }
+
+            widths[index] = Math.Clamp(Math.Max(desired, minimum[index]), minimum[index], maximum[index]);
+        }
+    }
+
+    private static List<int> CollectColumnsByWidthMode(
+        IReadOnlyList<PdfReportTableColumn> columns,
+        PdfReportColumnWidthMode mode)
+    {
+        var result = new List<int>();
+
+        for (var index = 0; index < columns.Count; index++)
+        {
+            if (columns[index].WidthMode == mode)
+            {
+                result.Add(index);
+            }
+        }
+
+        return result;
+    }
+
     private static double ShrinkAutoColumns(
         IReadOnlyList<PdfReportTableColumn> columns,
         double[] widths,
         double[] minimum,
         double contentWidth)
     {
-        var available = contentWidth;
-
-        for (var index = 0; index < columns.Count; index++)
-        {
-            if (columns[index].WidthMode == PdfReportColumnWidthMode.Fixed)
-            {
-                available -= widths[index];
-            }
-        }
+        var available = ComputeAvailableWidth(columns, widths, contentWidth);
 
         if (available < -Tolerance)
         {
@@ -198,16 +231,7 @@ internal sealed partial class PdfReportVisualTable
                 $"The fixed table columns need more than the {PdfReportVisualGeometry.Format(contentWidth)} point report content width; reduce the fixed widths or padding.");
         }
 
-        var auto = new List<int>();
-
-        for (var index = 0; index < columns.Count; index++)
-        {
-            if (columns[index].WidthMode == PdfReportColumnWidthMode.Auto)
-            {
-                auto.Add(index);
-            }
-        }
-
+        var auto = CollectColumnsByWidthMode(columns, PdfReportColumnWidthMode.Auto);
         var minimumTotal = auto.Sum(index => minimum[index]);
         var currentTotal = auto.Sum(index => widths[index]);
 
@@ -228,22 +252,7 @@ internal sealed partial class PdfReportVisualTable
                 break;
             }
 
-            var reduced = 0d;
-
-            foreach (var index in auto)
-            {
-                var flex = Math.Max(0d, widths[index] - minimum[index]);
-
-                if (flex <= Tolerance)
-                {
-                    continue;
-                }
-
-                var reduction = excess * flex / flexTotal;
-                var target = Math.Max(minimum[index], widths[index] - reduction);
-                reduced += widths[index] - target;
-                widths[index] = target;
-            }
+            var reduced = ReduceAutoWidths(auto, widths, minimum, excess, flexTotal);
 
             if (reduced <= Tolerance)
             {
@@ -262,6 +271,51 @@ internal sealed partial class PdfReportVisualTable
         return (contentWidth - available) + auto.Sum(index => widths[index]);
     }
 
+    private static double ComputeAvailableWidth(
+        IReadOnlyList<PdfReportTableColumn> columns,
+        double[] widths,
+        double contentWidth)
+    {
+        var available = contentWidth;
+
+        for (var index = 0; index < columns.Count; index++)
+        {
+            if (columns[index].WidthMode == PdfReportColumnWidthMode.Fixed)
+            {
+                available -= widths[index];
+            }
+        }
+
+        return available;
+    }
+
+    private static double ReduceAutoWidths(
+        List<int> auto,
+        double[] widths,
+        double[] minimum,
+        double excess,
+        double flexTotal)
+    {
+        var reduced = 0d;
+
+        foreach (var index in auto)
+        {
+            var flex = Math.Max(0d, widths[index] - minimum[index]);
+
+            if (flex <= Tolerance)
+            {
+                continue;
+            }
+
+            var reduction = excess * flex / flexTotal;
+            var target = Math.Max(minimum[index], widths[index] - reduction);
+            reduced += widths[index] - target;
+            widths[index] = target;
+        }
+
+        return reduced;
+    }
+
     private static void DistributeWeighted(
         IReadOnlyList<PdfReportTableColumn> columns,
         double[] widths,
@@ -270,39 +324,89 @@ internal sealed partial class PdfReportVisualTable
         List<int> weighted,
         double remaining)
     {
-        if (!double.IsFinite(remaining) || remaining <= 0d)
+        new WeightedColumnAllocator(columns, widths, minimum, maximum, weighted, remaining).Run();
+    }
+
+    private sealed class WeightedColumnAllocator
+    {
+        private readonly IReadOnlyList<PdfReportTableColumn> _columns;
+        private readonly double[] _widths;
+        private readonly double[] _minimum;
+        private readonly double[] _maximum;
+        private readonly List<int> _weighted;
+        private readonly double _remaining;
+
+        public WeightedColumnAllocator(
+            IReadOnlyList<PdfReportTableColumn> columns,
+            double[] widths,
+            double[] minimum,
+            double[] maximum,
+            List<int> weighted,
+            double remaining)
         {
-            var required = weighted.Sum(index => minimum[index]);
-            throw new InvalidOperationException(
-                $"The weighted table columns need at least {PdfReportVisualGeometry.Format(required)} points but only {PdfReportVisualGeometry.Format(Math.Max(0d, remaining))} points remain in the report content width; reduce column minimum widths, fixed widths or padding.");
+            _columns = columns;
+            _widths = widths;
+            _minimum = minimum;
+            _maximum = maximum;
+            _weighted = weighted;
+            _remaining = remaining;
         }
 
-        var totalWeight = weighted.Sum(index => columns[index].WidthWeight);
-
-        if (!double.IsFinite(totalWeight) || totalWeight <= 0d)
+        public void Run()
         {
-            throw new InvalidOperationException("The column width weights must sum to a finite positive number.");
+            Validate();
+            var active = new List<int>(_weighted);
+            var remainingAllocation = _remaining;
+
+            while (active.Count > 0)
+            {
+                var activeWeight = SumActiveWeight(active);
+                var shares = ComputeShares(active, activeWeight, remainingAllocation, out var clamped);
+
+                if (!clamped)
+                {
+                    AssignShares(active, shares);
+                    break;
+                }
+
+                remainingAllocation = CommitClampedShares(active, activeWeight, remainingAllocation, out var next);
+                active = next;
+            }
         }
 
-        var minimumTotal = weighted.Sum(index => minimum[index]);
-
-        if (minimumTotal > remaining + Tolerance)
+        private void Validate()
         {
-            var fixedAndAuto = widths.Sum() - weighted.Sum(index => widths[index]);
-            throw new InvalidOperationException(
-                $"The table columns need at least {PdfReportVisualGeometry.Format(fixedAndAuto + minimumTotal)} points including padding, but the report content width only leaves {PdfReportVisualGeometry.Format(remaining)} points for the weighted columns; reduce column minimum widths, fixed widths or padding.");
+            if (!double.IsFinite(_remaining) || _remaining <= 0d)
+            {
+                var required = _weighted.Sum(index => _minimum[index]);
+                throw new InvalidOperationException(
+                    $"The weighted table columns need at least {PdfReportVisualGeometry.Format(required)} points but only {PdfReportVisualGeometry.Format(Math.Max(0d, _remaining))} points remain in the report content width; reduce column minimum widths, fixed widths or padding.");
+            }
+
+            var totalWeight = _weighted.Sum(index => _columns[index].WidthWeight);
+
+            if (!double.IsFinite(totalWeight) || totalWeight <= 0d)
+            {
+                throw new InvalidOperationException("The column width weights must sum to a finite positive number.");
+            }
+
+            var minimumTotal = _weighted.Sum(index => _minimum[index]);
+
+            if (minimumTotal > _remaining + Tolerance)
+            {
+                var fixedAndAuto = _widths.Sum() - _weighted.Sum(index => _widths[index]);
+                throw new InvalidOperationException(
+                    $"The table columns need at least {PdfReportVisualGeometry.Format(fixedAndAuto + minimumTotal)} points including padding, but the report content width only leaves {PdfReportVisualGeometry.Format(_remaining)} points for the weighted columns; reduce column minimum widths, fixed widths or padding.");
+            }
         }
 
-        var active = new List<int>(weighted);
-        var remainingAllocation = remaining;
-
-        while (active.Count > 0)
+        private double SumActiveWeight(List<int> active)
         {
             var activeWeight = 0d;
 
             foreach (var index in active)
             {
-                activeWeight += columns[index].WidthWeight;
+                activeWeight += _columns[index].WidthWeight;
             }
 
             if (!double.IsFinite(activeWeight) || activeWeight <= 0d)
@@ -310,22 +414,31 @@ internal sealed partial class PdfReportVisualTable
                 throw new InvalidOperationException("The column width weights must sum to a finite positive number.");
             }
 
+            return activeWeight;
+        }
+
+        private double[] ComputeShares(
+            List<int> active,
+            double activeWeight,
+            double remainingAllocation,
+            out bool clamped)
+        {
             var shares = new double[active.Count];
-            var clamped = false;
+            clamped = false;
 
             for (var position = 0; position < active.Count; position++)
             {
                 var index = active[position];
-                var share = remainingAllocation * columns[index].WidthWeight / activeWeight;
+                var share = remainingAllocation * _columns[index].WidthWeight / activeWeight;
 
-                if (share < minimum[index] - Tolerance)
+                if (share < _minimum[index] - Tolerance)
                 {
-                    shares[position] = minimum[index];
+                    shares[position] = _minimum[index];
                     clamped = true;
                 }
-                else if (share > maximum[index] + Tolerance)
+                else if (share > _maximum[index] + Tolerance)
                 {
-                    shares[position] = maximum[index];
+                    shares[position] = _maximum[index];
                     clamped = true;
                 }
                 else
@@ -334,32 +447,39 @@ internal sealed partial class PdfReportVisualTable
                 }
             }
 
-            if (!clamped)
+            return shares;
+        }
+
+        private void AssignShares(List<int> active, double[] shares)
+        {
+            for (var position = 0; position < active.Count; position++)
             {
-                for (var position = 0; position < active.Count; position++)
-                {
-                    widths[active[position]] = shares[position];
-                }
-
-                break;
+                _widths[active[position]] = shares[position];
             }
+        }
 
-            var next = new List<int>();
+        private double CommitClampedShares(
+            List<int> active,
+            double activeWeight,
+            double remainingAllocation,
+            out List<int> next)
+        {
+            next = new List<int>();
 
             for (var position = 0; position < active.Count; position++)
             {
                 var index = active[position];
-                var share = remainingAllocation * columns[index].WidthWeight / activeWeight;
+                var share = remainingAllocation * _columns[index].WidthWeight / activeWeight;
 
-                if (share < minimum[index] - Tolerance)
+                if (share < _minimum[index] - Tolerance)
                 {
-                    widths[index] = minimum[index];
-                    remainingAllocation -= minimum[index];
+                    _widths[index] = _minimum[index];
+                    remainingAllocation -= _minimum[index];
                 }
-                else if (share > maximum[index] + Tolerance)
+                else if (share > _maximum[index] + Tolerance)
                 {
-                    widths[index] = maximum[index];
-                    remainingAllocation -= maximum[index];
+                    _widths[index] = _maximum[index];
+                    remainingAllocation -= _maximum[index];
                 }
                 else
                 {
@@ -370,10 +490,10 @@ internal sealed partial class PdfReportVisualTable
             if (remainingAllocation < -1e-4d)
             {
                 throw new InvalidOperationException(
-                    $"The table columns need at least {PdfReportVisualGeometry.Format(weighted.Sum(index => minimum[index]))} points but the remaining content width is too small; reduce column minimum widths, fixed widths or padding.");
+                    $"The table columns need at least {PdfReportVisualGeometry.Format(_weighted.Sum(index => _minimum[index]))} points but the remaining content width is too small; reduce column minimum widths, fixed widths or padding.");
             }
 
-            active = next;
+            return remainingAllocation;
         }
     }
 
