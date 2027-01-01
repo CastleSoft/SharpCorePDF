@@ -142,105 +142,13 @@ internal sealed class PdfReportParagraphWalker
 
         while (true)
         {
-            if (!loaded && !LoadParagraph())
+            switch (AdvanceLine())
             {
-                return false;
-            }
-
-            if (paragraphFinished)
-            {
-                loaded = false;
-                continue;
-            }
-
-            if (oversized)
-            {
-                if (ProcessOversizedPiece())
-                {
+                case LineStep.Emit:
                     return true;
-                }
-
-                continue;
+                case LineStep.Done:
+                    return false;
             }
-
-            while (scanPos < paragraphEnd && text[scanPos] == ' ')
-            {
-                scanPos++;
-            }
-
-            if (scanPos >= paragraphEnd)
-            {
-                if (words.Count > 0)
-                {
-                    EmitOutput(last: true);
-                    words.Clear();
-                    used = 0d;
-                    paragraphEmittedLine = true;
-                    paragraphFinished = true;
-                    return true;
-                }
-
-                if (!paragraphEmittedLine)
-                {
-                    outputWords.Clear();
-                    PublishOutput(last: true);
-                    paragraphEmittedLine = true;
-                    paragraphFinished = true;
-                    return true;
-                }
-
-                paragraphFinished = true;
-                continue;
-            }
-
-            var wordStart = scanPos;
-
-            while (scanPos < paragraphEnd && text[scanPos] != ' ')
-            {
-                scanPos++;
-            }
-
-            var wordLength = scanPos - wordStart;
-            var width = Advance(text.AsSpan(wordStart, wordLength));
-
-            if (width > maxWidth)
-            {
-                if (words.Count > 0)
-                {
-                    EmitOutput(last: false);
-                    words.Clear();
-                    used = 0d;
-                    paragraphEmittedLine = true;
-                    scanPos = wordStart;
-                    return true;
-                }
-
-                oversized = true;
-                oversizedEnd = scanPos;
-                oversizedCursor = wordStart;
-
-                if (ProcessOversizedPiece())
-                {
-                    return true;
-                }
-
-                continue;
-            }
-
-            var candidate = words.Count == 0 ? width : used + spaceWidth + width;
-
-            if (words.Count > 0 && candidate > maxWidth)
-            {
-                EmitOutput(last: false);
-                paragraphEmittedLine = true;
-                words.Clear();
-                words.Add(new WordSlice(wordStart, wordLength));
-                used = width;
-                return true;
-            }
-
-            words.Add(new WordSlice(wordStart, wordLength));
-            used = candidate;
         }
     }
 
@@ -270,6 +178,126 @@ internal sealed class PdfReportParagraphWalker
         }
 
         return new PdfTextLine(lineText, new PdfPoint(currentStart, baseline), currentWidth, baseline);
+    }
+
+    private LineStep AdvanceLine()
+    {
+        if (!loaded && !LoadParagraph())
+        {
+            return LineStep.Done;
+        }
+
+        if (paragraphFinished)
+        {
+            loaded = false;
+            return LineStep.Continue;
+        }
+
+        if (oversized)
+        {
+            return ProcessOversizedPiece() ? LineStep.Emit : LineStep.Continue;
+        }
+
+        SkipSpaces();
+
+        if (scanPos >= paragraphEnd)
+        {
+            return FinishParagraphLine();
+        }
+
+        var wordStart = scanPos;
+        ScanWord();
+        var wordLength = scanPos - wordStart;
+        var width = Advance(text.AsSpan(wordStart, wordLength));
+
+        return width > maxWidth
+            ? HandleOversizedWord(wordStart)
+            : PlaceWord(wordStart, wordLength, width);
+    }
+
+    private void SkipSpaces()
+    {
+        while (scanPos < paragraphEnd && text[scanPos] == ' ')
+        {
+            scanPos++;
+        }
+    }
+
+    private void ScanWord()
+    {
+        while (scanPos < paragraphEnd && text[scanPos] != ' ')
+        {
+            scanPos++;
+        }
+    }
+
+    private LineStep FinishParagraphLine()
+    {
+        if (words.Count > 0)
+        {
+            EmitOutput(last: true);
+            words.Clear();
+            used = 0d;
+            paragraphEmittedLine = true;
+            paragraphFinished = true;
+            return LineStep.Emit;
+        }
+
+        if (!paragraphEmittedLine)
+        {
+            outputWords.Clear();
+            PublishOutput(last: true);
+            paragraphEmittedLine = true;
+            paragraphFinished = true;
+            return LineStep.Emit;
+        }
+
+        paragraphFinished = true;
+        return LineStep.Continue;
+    }
+
+    private LineStep HandleOversizedWord(int wordStart)
+    {
+        if (words.Count > 0)
+        {
+            EmitOutput(last: false);
+            words.Clear();
+            used = 0d;
+            paragraphEmittedLine = true;
+            scanPos = wordStart;
+            return LineStep.Emit;
+        }
+
+        oversized = true;
+        oversizedEnd = scanPos;
+        oversizedCursor = wordStart;
+        return ProcessOversizedPiece() ? LineStep.Emit : LineStep.Continue;
+    }
+
+    private LineStep PlaceWord(int wordStart, int wordLength, double width)
+    {
+        var candidate = words.Count == 0 ? width : used + spaceWidth + width;
+
+        if (words.Count > 0 && candidate > maxWidth)
+        {
+            EmitOutput(last: false);
+            paragraphEmittedLine = true;
+            words.Clear();
+            words.Add(new WordSlice(wordStart, wordLength));
+            used = width;
+            return LineStep.Emit;
+        }
+
+        words.Add(new WordSlice(wordStart, wordLength));
+        used = candidate;
+        return LineStep.Continue;
+    }
+
+    private enum LineStep
+    {
+        Continue,
+        Emit,
+        Done,
     }
 
     private static bool IsLineBreak(char value) => value is '\n' or '\r';
