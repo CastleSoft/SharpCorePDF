@@ -15,6 +15,16 @@ What changed, from the point of view of someone who has to decide whether to ins
   navigation delta). Fixed-metadata bytes, quotas, validation and public APIs are unchanged. See
   `docs/measurements.md` section 17 update and ADR-0013.
 
+- **Bounded rich-flow report streaming memory (epic #71, issue #78).** Rich-text layout now reuses pooled
+  line/word/fragment workspaces and style caches across paragraphs and pages, removes per-line/per-run
+  object and string allocations from list markers, headings, callouts and footnotes, skips unused anchor
+  state and closure/LINQ allocations, caches image resource keys, and serializes streaming canvas lines,
+  rectangles, paths and clips directly without converted path objects. The 1,000-page mixed rich-flow
+  workload drops from 102,468 KB to 9,571 KB of handler allocation (about 9.6 KB/page; 2,000-page control
+  204,580 KB to 19,004 KB) with byte-identical output (same 1,417,702 B stream and fixed-identity SHA-256)
+  and unchanged public APIs. Hard 10 MiB/20 MiB allocation regression budgets, two-thousand-page scaling
+  and byte-parity tests are added; see `docs/measurements.md` section 18 update and ADR-0013.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

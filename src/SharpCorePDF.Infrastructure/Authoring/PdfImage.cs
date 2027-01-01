@@ -23,6 +23,8 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// </remarks>
 public sealed class PdfImage
 {
+    private string? key;
+
     private PdfImage(IEmbeddedImage content, PdfImageFormat format)
     {
         Content = content;
@@ -74,7 +76,7 @@ public sealed class PdfImage
     /// decoding, as an uppercase hexadecimal string. Two images opened from the same file share it, so
     /// the document embeds them once.
     /// </remarks>
-    public string Key => EmbeddedImage.KeyFor(Content);
+    public string Key => key ??= EmbeddedImage.KeyFor(Content);
 
     /// <summary>Gets the prepared content, which is what a page stream selects.</summary>
     internal IEmbeddedImage Content { get; }

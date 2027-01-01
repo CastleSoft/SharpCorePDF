@@ -1119,9 +1119,51 @@ The deterministic Flate output of the 1,000-page mixed report with fixed identit
 `C59C415DC663DEF7630ADCE207FA79D72AB5365EF19F61AB880BEB3422E78C24`; repeated streams are byte-identical.
 `PdfReportFlowTests.Thousand_page_mixed_flow_report_streams_with_bounded_allocation_and_reads_back` runs the
 same shape (unshared helper, default quota exactly at 1,000 footnotes) against both test legs, asserts the
-per-page allocation bound (`170 KB/page`), renders twice and compares SHA-256, then reads back pages 1, 500
-and 1,000 with `PdfInspectorService` and the content reader (headings, footnote bodies, `Page n of 1000`
-footers).
+handler allocation budget (10 MiB, see the issue #78 update below), renders twice and compares SHA-256, then
+reads back pages 1, 500 and 1,000 with `PdfInspectorService` and the content reader (headings, footnote
+bodies, `Page n of 1000` footers).
+
+### Update — rich flow streaming allocations (issue #78, 2027-01-01)
+
+The 2026-12-31 rows above remain the 1.14.0 baseline. Issue #78 reuses rich-text wrapping state across
+paragraphs and pages (pooled words, lines and fragments, span-based segments, a value-keyed style cache
+and reusable box/footnote workspaces), formats list markers and footnote text without per-item strings,
+skips anchor state when no anchor is referenced, removes closure/LINQ allocations from placement, avoids
+per-page image-key hashing and rectangle/line conversion paths in the streaming page, and batches the
+two-pass planner's per-page working state. Output bytes are unchanged: the deterministic Flate output of
+the measured 1,000-page report is still 1,417,702 B and hashes to
+`3E0CCBB31247E6CBDC40F8CBFDC80FE440B2FCFC08EC715AD229961BB922805D` (the same fixed-identity hash measured
+for the pre-change baseline on this branch); the 2,000-page control is still 2,839,166 B. Repeated streams
+are byte-identical and builder/streaming parity and legacy hash tests pass.
+
+Recorded on 2027-01-01 with the same harness, fixed identity, Flate compression and workstation GC:
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-flow
+```
+
+| Workload (two-pass mixed rich flow, Flate) | Pages | 1.14.0 allocated (median) | Issue #78 allocated (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 page groups, default quotas | **1,000** | 102,468 KB | **9,571 KB** | 321.39 ms | 1,417,702 B | 5.13 MB |
+| 2,000 page groups, `MaxFootnotes = 2000` control | **2,000** | 204,580 KB | **19,004 KB** | 246.93 ms | 2,839,166 B | 9.90 MB |
+
+Handler allocation fell by about 90.7% (about 9.6 KB per page, scaling linearly at 19,004 KB for 2,000
+pages) with the same output size and live-after-GC shape. A pass-level profile of the 1,000-page workload
+(counting pass 2.42 MB / 2,532 B per page, emission planner 2.86 MB / 2,997 B per page, flow scan 0.66 MB,
+and about 3.9 MB for the streaming target, writer, page surfaces and resource keying) shows the remaining
+cost centres. The biggest baseline sources were per-line/per-word rich layout objects and fragments
+(about 56–57 MB for the rich paragraph with its image and footnote), lists (about 20 MB), callouts
+(about 14 MB) and headings/outlines (about 7 MB); after the change, incremental removal runs put the
+marginal cost of each page group's list, callout, heading, image and footnote at roughly 1.3–1.6 MB per
+1,000 pages apiece, with the flow scan and per-page writer/page bookkeeping accounting for the rest.
+What still necessarily scales is documented: the caller's prebuilt report model (outside the measured
+window), the writer's retained outline entries and link state (bounded by `MaxOutlines`/`MaxLinks` and the
+layout quotas), and per-page transient planner/page objects; no page canvas or drawing operation is
+retained between pages. The hard regression budget is **10 MiB (10,485,760 B) handler allocation** for the
+1,000-page mixed report and **20 MiB** for the 2,000-page scaling control, enforced by the two tests in
+`PdfReportFlowTests.Memory.cs`; both also compare repeated-render SHA-256 and read back pages on both
+target frameworks. The 10 MiB ceiling was chosen after the spike; the 1,000-page measurement uses about
+9.35 MiB (9,571 KB) and the per-page slope is stable across 1,000 and 2,000 pages.
 
 ### Independent checks
 
@@ -1145,7 +1187,10 @@ footers).
   binaries. `PdfReportFlowTests` adds 34 focused cases covering inline wrapping, measurement, mixed
   fonts/sizes, scripts, long words, empty runs, hard breaks, nested lists, columns balancing and spill,
   block/figure/summary/rules, links/anchors/outline/TOC, quotas and builder/streaming parity, plus the
-  thousand-page memory read-back case, on each target framework.
+  thousand-page and two-thousand-page memory read-back cases, on each target framework. The direct
+  canvas path serializer is covered by a byte-equality test against the previous converted-path route
+  (`PdfContentStreamBuilderTests.Canvas_path_serialization_matches_converted_path_bytes`), including
+  line, rectangle, cubic, quadratic, close, fill/stroke and clip paths.
 * **Tests**: `PdfReportFlowTests` (the rich flow matrix and the bounded-memory read-back) runs on net10.0
   and net11.0; existing `PdfReportLayoutTests` and `PdfReportStreamingTests` regression suites remain green
   and the legacy report hash tests confirm unchanged output without the new blocks.

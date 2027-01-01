@@ -399,6 +399,12 @@ bookmarks, document information and an optional XMP packet; it still does not im
 document carrying links, an outline and a caller-supplied XMP packet converts to PDF/A with the same
 `PdfAWriter` path: the caller's packet is replaced by the profile packet, links and bookmarks survive the
 rewrite, and the result validates with veraPDF (see `docs/measurements.md` section 17). `PdfReportLayout` (Chapter 28) streams its paragraphs, tables, templates, sections, closing and composition blocks, bands and rich flow blocks through this writer with `RenderAsync`/`RenderToWriterAsync`, including link annotations, heading bookmarks and two-pass table-of-contents and anchor page numbers.
+The report flow path builds on the same forward-only writer: `PdfReportLayout` rich-flow planning reuses
+pooled wrapping workspaces and the streaming page writes lines, rectangles, paths and clips directly into
+the content-stream buffer while caching image keys, so the 1,000-page mixed rich-flow workload allocates
+about 9.6 KB per page (9,571 KB total, 10 MiB hard budget; ADR-0013 and `docs/measurements.md` section 18).
+Detailed capacity and quota notes stay in Chapter 28.
+
 ## The surface at a glance
 
 | Member | What it does |

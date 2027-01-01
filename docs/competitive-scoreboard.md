@@ -531,6 +531,23 @@ before a release cite.
 5. **PDFsharp's licence/framework reach and PdfPig's broader layout toolkit** remain product comparisons
    outside these scenarios (`docs/parity.md`).
 
+## Streaming report memory budgets (epic #71, tracked separately from competitor adapters)
+
+The competitive adapters measure reading, extraction and creation; streaming report memory is a library
+contract with its own allocation gates in [ADR-0013](adr/0013-streaming-memory-budgets.md) and the
+`tools/SharpCorePDF.Measure` scenarios. These rows are same-machine absolute allocations, not a
+competitor ratio:
+
+| Workload | Budget gate | Latest measured | Reference |
+| --- | ---: | ---: | --- |
+| 1,000-page statement + 1,000 links + 11 bookmarks + XMP | 1,536,000 B total, 512 KiB navigation delta | 541–769 KiB total (navigation delta 266,736–276,480 B) | `docs/measurements.md` §17 update |
+| 1,000-page mixed rich-flow report (two-pass, Flate) | 10 MiB (10,485,760 B) | 9,571 KB (~9.35 MiB) | `docs/measurements.md` §18 update |
+| 2,000-page mixed rich-flow scaling control | 20 MiB (20,971,520 B) | 19,004 KB (~18.56 MiB) | `docs/measurements.md` §18 update |
+
+The values are reproduced with `--author`, `--report-navigation` and `--report-flow`; deterministic
+output hashes, validator results and profile notes stay in `docs/measurements.md`. Later epic #71 tasks
+extend this table for styled visual tables, in-memory report layout and CI ratchet gates.
+
 ## Next measurements to add (from the 2026-11 baseline)
 
 - ~~A PdfPig Docstrum **block-level** row~~ **landed (2026-11-06)**: `text-200-all-blocks-docstrum` compares

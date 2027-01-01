@@ -15,7 +15,7 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// tracked per <c>q</c>/<c>Q</c> and every restore is checked, so a page cannot silently inherit a
 /// transform or a clipping path from a block that forgot to close it.
 /// </remarks>
-internal sealed class ContentStreamBuilder
+internal sealed partial class ContentStreamBuilder
 {
     private readonly ArrayBufferWriter<byte> content = new();
     private readonly GraphicsState graphics;

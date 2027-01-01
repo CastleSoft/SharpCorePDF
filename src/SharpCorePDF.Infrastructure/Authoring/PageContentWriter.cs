@@ -62,7 +62,7 @@ internal static class PageContentWriter
                     break;
 
                 case ClipOperation clip:
-                    content.SetClip(PageDrawing.ToPdfPath(clip.Path, page.Height), clip.FillRule);
+                    content.GraphicsState.SetCanvasClip(clip.Path, page.Height, clip.FillRule);
                     break;
 
                 case TransformOperation transform:
@@ -77,7 +77,7 @@ internal static class PageContentWriter
 
                 case SelectedColourPathOperation selected:
                     // No colour operator: the path is painted with whatever the last selection stated.
-                    content.Append(PageDrawing.ToPdfPath(selected.Path, page.Height));
+                    content.AppendCanvasPath(selected.Path, page.Height);
                     content.WriteOperator(selected.Stroke ? "S" : "f");
                     break;
 
@@ -155,5 +155,5 @@ internal static class PageContentWriter
         PdfPath path,
         PdfPaint? fill,
         PdfStroke? stroke) =>
-        destination.DrawPath(PageDrawing.ToPdfPath(path, pageHeight), fill, stroke);
+        destination.DrawCanvasPath(path, pageHeight, fill, stroke);
 }

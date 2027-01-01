@@ -30,16 +30,18 @@ internal sealed partial class PdfReportPlanner
         for (var index = 0; index < items.Count; index++)
         {
             var item = items[index];
-            var paragraphOptions = new PdfReportParagraphOptions(
-                item.ParagraphOptions.Alignment,
-                item.ParagraphOptions.SpaceAfter,
-                options.BreakPolicy);
-            var layout = PdfReportRichTextLayouter.Layout(
+            var paragraphOptions = item.ParagraphOptions.BreakPolicy == options.BreakPolicy
+                ? item.ParagraphOptions
+                : new PdfReportParagraphOptions(
+                    item.ParagraphOptions.Alignment,
+                    item.ParagraphOptions.SpaceAfter,
+                    options.BreakPolicy);
+            var layout = richWorkspace.Layout(
                 item.Inlines,
                 paragraphOptions,
                 textWidth,
                 StopCheck);
-            var marker = ListMarker(options, depth, index + 1);
+            var markerLength = FormatListMarker(options, depth, index + 1);
             var markerStyle = options.MarkerStyle ?? FirstInlineStyle(item.Inlines);
 
             if (markerStyle is null)
@@ -48,28 +50,24 @@ internal sealed partial class PdfReportPlanner
                     "A list item needs a text style for its marker, either on its first text inline or in PdfReportListOptions.MarkerStyle.");
             }
 
-            var markerDraw = PdfReportRichTextLayouter.EffectiveDrawStyle(markerStyle, PdfReportTextScript.Normal);
-            var markerWidth = PdfReportRichTextLayouter.Advance(marker, markerDraw);
+            var markerDraw = richWorkspace.EffectiveStyle(markerStyle, PdfReportTextScript.Normal);
+            var markerWidth = PdfReportRichTextLayouter.Advance(pendingListMarker.AsSpan(0, markerLength), markerDraw);
             var firstLineAscent = layout.Lines.Count > 0 ? layout.Lines[0].Ascent : 0d;
+            var firstLine = new RichFirstLineAction
+            {
+                Kind = RichFirstLineKind.ListMarker,
+                MarkerStyle = markerDraw,
+                MarkerLength = markerLength,
+                MarkerX = -options.MarkerGap - markerWidth,
+                MarkerBaselineOffset = firstLineAscent,
+            };
 
             await PlaceRichLayoutAsync(
                 layout,
                 paragraphOptions,
                 textLeft,
                 textWidth,
-                onFirstLine: (lineLeft, top) =>
-                {
-                    if (target is null || !target.RequiresLineContent)
-                    {
-                        return;
-                    }
-
-                    target.AddOperation(new PdfReportStyledTextOperation(
-                        marker,
-                        lineLeft - options.MarkerGap - markerWidth,
-                        top + firstLineAscent,
-                        markerDraw));
-                },
+                firstLine,
                 applySpaceAfter: true).ConfigureAwait(false);
 
             if (options.Loose)
@@ -84,21 +82,113 @@ internal sealed partial class PdfReportPlanner
         }
     }
 
-    private static PdfReportTextStyle? FirstInlineStyle(IReadOnlyList<PdfReportInline> inlines) =>
-        inlines.Select(inline => inline.Style).FirstOrDefault(style => style is not null);
-
-    private static string ListMarker(PdfReportListOptions options, int depth, int number)
+    private static PdfReportTextStyle? FirstInlineStyle(IReadOnlyList<PdfReportInline> inlines)
     {
-        return options.Kind switch
+        for (var index = 0; index < inlines.Count; index++)
         {
-            PdfReportListKind.Bullet => options.BulletGlyph ?? DefaultBulletGlyph(depth),
-            PdfReportListKind.Numeric => string.Create(CultureInfo.InvariantCulture, $"{number}."),
-            PdfReportListKind.LowerAlpha => Alpha(number, upper: false) + ".",
-            PdfReportListKind.UpperAlpha => Alpha(number, upper: true) + ".",
-            PdfReportListKind.LowerRoman => Roman(number, upper: false) + ".",
-            PdfReportListKind.UpperRoman => Roman(number, upper: true) + ".",
-            _ => string.Create(CultureInfo.InvariantCulture, $"{number}."),
-        };
+            if (inlines[index].Style is { } style)
+            {
+                return style;
+            }
+        }
+
+        return null;
+    }
+
+    private int FormatListMarker(PdfReportListOptions options, int depth, int number)
+    {
+        var buffer = pendingListMarker.AsSpan();
+
+        switch (options.Kind)
+        {
+            case PdfReportListKind.Bullet:
+                var glyph = (options.BulletGlyph ?? DefaultBulletGlyph(depth)).AsSpan();
+                glyph.CopyTo(buffer);
+                return glyph.Length;
+
+            case PdfReportListKind.LowerAlpha:
+                return FormatAlphaMarker(buffer, number, upper: false);
+
+            case PdfReportListKind.UpperAlpha:
+                return FormatAlphaMarker(buffer, number, upper: true);
+
+            case PdfReportListKind.LowerRoman:
+                return FormatRomanMarker(buffer, number, upper: false);
+
+            case PdfReportListKind.UpperRoman:
+                return FormatRomanMarker(buffer, number, upper: true);
+
+            default:
+                return FormatNumericMarker(buffer, number);
+        }
+    }
+
+    private static int FormatNumericMarker(Span<char> buffer, int number)
+    {
+        if (!number.TryFormat(buffer, out var written, default, CultureInfo.InvariantCulture))
+        {
+            throw new InvalidOperationException("A list marker number could not be formatted.");
+        }
+
+        buffer[written] = '.';
+        return written + 1;
+    }
+
+    private static int FormatAlphaMarker(Span<char> buffer, int number, bool upper)
+    {
+        Span<char> reversed = stackalloc char[16];
+        var count = 0;
+        var value = Math.Max(1, number);
+
+        while (value > 0)
+        {
+            value--;
+            reversed[count++] = (char)((upper ? 'A' : 'a') + (value % 26));
+            value /= 26;
+        }
+
+        for (var index = 0; index < count; index++)
+        {
+            buffer[index] = reversed[count - 1 - index];
+        }
+
+        buffer[count] = '.';
+        return count + 1;
+    }
+
+    private static int FormatRomanMarker(Span<char> buffer, int number, bool upper)
+    {
+        if (number is < 1 or > 3999)
+        {
+            return FormatNumericMarker(buffer, number);
+        }
+
+        ReadOnlySpan<(int Value, char First, char Second)> numerals =
+        [
+            (1000, 'M', '\0'), (900, 'C', 'M'), (500, 'D', '\0'), (400, 'C', 'D'),
+            (100, 'C', '\0'), (90, 'X', 'C'), (50, 'L', '\0'), (40, 'X', 'L'),
+            (10, 'X', '\0'), (9, 'I', 'X'), (5, 'V', '\0'), (4, 'I', 'V'), (1, 'I', '\0'),
+        ];
+        var remaining = number;
+        var written = 0;
+
+        foreach (var (value, first, second) in numerals)
+        {
+            while (remaining >= value)
+            {
+                buffer[written++] = upper ? first : char.ToLowerInvariant(first);
+
+                if (second != '\0')
+                {
+                    buffer[written++] = upper ? second : char.ToLowerInvariant(second);
+                }
+
+                remaining -= value;
+            }
+        }
+
+        buffer[written] = '.';
+        return written + 1;
     }
 
     private static string DefaultBulletGlyph(int depth) => depth switch
@@ -107,50 +197,6 @@ internal sealed partial class PdfReportPlanner
         2 => "\u2013",
         _ => "\u00B7",
     };
-
-    private static string Alpha(int number, bool upper)
-    {
-        var value = Math.Max(1, number);
-        var builder = new List<char>();
-
-        while (value > 0)
-        {
-            value--;
-            builder.Add((char)((upper ? 'A' : 'a') + (value % 26)));
-            value /= 26;
-        }
-
-        builder.Reverse();
-        return new string([.. builder]);
-    }
-
-    private static string Roman(int number, bool upper)
-    {
-        if (number is < 1 or > 3999)
-        {
-            return number.ToString(CultureInfo.InvariantCulture);
-        }
-
-        ReadOnlySpan<(int Value, string Text)> numerals =
-        [
-            (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
-            (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
-            (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
-        ];
-        var remaining = number;
-        var builder = new System.Text.StringBuilder();
-
-        foreach (var (value, text) in numerals)
-        {
-            while (remaining >= value)
-            {
-                builder.Append(text);
-                remaining -= value;
-            }
-        }
-
-        return upper ? builder.ToString() : builder.ToString().ToLowerInvariant();
-    }
 
     private async ValueTask PlanBoxAsync(
         string? title,
@@ -178,7 +224,8 @@ internal sealed partial class PdfReportPlanner
                 $"The box padding and accent bar leave no positive content width in the {ContentWidth:0.###} point content area.");
         }
 
-        var lines = new List<PdfReportRichLine>();
+        var lines = boxLines;
+        lines.Clear();
         long estimatedBytes = 0;
         var titleHeight = 0d;
         var titleLineCount = 0;
@@ -187,29 +234,49 @@ internal sealed partial class PdfReportPlanner
         {
             var titleStyle = style.TitleStyle ?? FirstInlineStyle(body)
                 ?? throw new ArgumentException("A callout title needs PdfReportBlockStyle.TitleStyle or a body text style to inherit.");
-            var titleLayout = PdfReportRichTextLayouter.Layout(
-                [PdfReportInline.Text(title, titleStyle)],
-                new PdfReportParagraphOptions(titleStyle.HorizontalAlignment, breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether),
+            var titleLayout = boxTitleWorkspace.LayoutSingleText(
+                title,
+                titleStyle,
+                BoxTitleParagraphOptions(titleStyle.HorizontalAlignment),
                 innerWidth,
                 StopCheck);
-            lines.AddRange(titleLayout.Lines);
-            estimatedBytes += titleLayout.EstimatedBytes;
             titleLineCount = titleLayout.Lines.Count;
-            titleHeight = titleLayout.Lines.Sum(line => line.Height) + (titleLineCount > 0 ? 3d : 0d);
+
+            for (var index = 0; index < titleLineCount; index++)
+            {
+                lines.Add(titleLayout.Lines[index]);
+                titleHeight += titleLayout.Lines[index].Height;
+            }
+
+            estimatedBytes += titleLayout.EstimatedBytes;
+
+            if (titleLineCount > 0)
+            {
+                titleHeight += 3d;
+            }
         }
 
-        var bodyLayout = PdfReportRichTextLayouter.Layout(
+        var bodyLayout = boxBodyWorkspace.Layout(
             body,
             paragraphOptions,
             innerWidth,
             StopCheck);
-        lines.AddRange(bodyLayout.Lines);
+        var bodyLineCount = bodyLayout.Lines.Count;
+        var bodyHeight = 0d;
+
+        for (var index = 0; index < bodyLineCount; index++)
+        {
+            var line = bodyLayout.Lines[index];
+            lines.Add(line);
+            bodyHeight += line.Height;
+        }
+
         estimatedBytes += bodyLayout.EstimatedBytes;
         budget.Reserve(estimatedBytes, "box lines");
 
         try
         {
-            var contentHeight = titleHeight + bodyLayout.Lines.Sum(line => line.Height);
+            var contentHeight = titleHeight + bodyHeight;
             var boxHeight = padding.Top + contentHeight + padding.Bottom;
 
             if (boxHeight <= ContentHeight + Tolerance)
@@ -320,7 +387,7 @@ internal sealed partial class PdfReportPlanner
         }
 
         var bounds = new PdfRectangle(ContentLeft, top, ContentLeft + ContentWidth, top + height);
-        var fill = style.Background.ToPaint();
+        var fill = BoxFillPaint(style.Background);
 
         if (fill is not null)
         {
@@ -332,7 +399,7 @@ internal sealed partial class PdfReportPlanner
             var accent = new PdfRectangle(ContentLeft, top, ContentLeft + style.AccentBar.Width, top + height);
             target.AddOperation(new PdfReportRectangleOperation(
                 accent,
-                new PdfPaint(style.AccentBar.Color, style.AccentBar.Opacity),
+                BoxAccentPaint(style.AccentBar),
                 null));
         }
 
@@ -350,6 +417,35 @@ internal sealed partial class PdfReportPlanner
         }
     }
 
+    private PdfPaint? BoxFillPaint(PdfReportFill fill)
+    {
+        if (fill.IsNone)
+        {
+            return null;
+        }
+
+        if (cachedBoxFill is not null && fill.Equals(cachedBoxFill))
+        {
+            return cachedBoxFillPaint;
+        }
+
+        cachedBoxFill = fill;
+        cachedBoxFillPaint = fill.ToPaint();
+        return cachedBoxFillPaint;
+    }
+
+    private PdfPaint BoxAccentPaint(PdfReportBorderSide accent)
+    {
+        if (cachedAccentBar is { } cached && accent.Equals(cached))
+        {
+            return cachedAccentPaint!;
+        }
+
+        cachedAccentBar = accent;
+        cachedAccentPaint = new PdfPaint(accent.Color, accent.Opacity);
+        return cachedAccentPaint;
+    }
+
     private async ValueTask PlanFigureAsync(PdfReportFigureElement figure)
     {
         var options = figure.Options;
@@ -357,13 +453,25 @@ internal sealed partial class PdfReportPlanner
 
         if (figure.Caption is not null && figure.CaptionStyle is not null)
         {
-            captionLayout = PdfReportRichTextLayouter.Layout(
-                [PdfReportInline.Text(figure.Caption, figure.CaptionStyle)],
-                new PdfReportParagraphOptions(options.CaptionAlignment, breakPolicy: PdfReportParagraphBreakPolicy.Allow),
+            captionLayout = richWorkspace.LayoutSingleText(
+                figure.Caption,
+                figure.CaptionStyle,
+                CaptionParagraphOptions(options.CaptionAlignment),
                 ContentWidth,
                 StopCheck);
         }
-        var captionHeight = captionLayout is null ? 0d : captionLayout.Lines.Sum(line => line.Height);
+
+        var captionHeight = 0d;
+
+        if (captionLayout is not null)
+        {
+            var captionLines = captionLayout.Lines;
+
+            for (var index = 0; index < captionLines.Count; index++)
+            {
+                captionHeight += captionLines[index].Height;
+            }
+        }
         var captionGap = captionLayout is null ? 0d : options.CaptionGap;
         var natural = options.ImageStyle.NaturalSize(figure.Image.WidthPixels, figure.Image.HeightPixels);
         var maxImageHeight = Math.Max(1d, ContentHeight - captionGap - Math.Min(captionHeight, ContentHeight * 0.5d));
@@ -440,10 +548,10 @@ internal sealed partial class PdfReportPlanner
             CursorY += captionGap;
             await PlaceRichLayoutAsync(
                 captionLayout,
-                new PdfReportParagraphOptions(options.CaptionAlignment, breakPolicy: PdfReportParagraphBreakPolicy.Allow),
+                CaptionParagraphOptions(options.CaptionAlignment),
                 ContentLeft,
                 ContentWidth,
-                onFirstLine: null,
+                RichFirstLineAction.None,
                 applySpaceAfter: false).ConfigureAwait(false);
         }
 

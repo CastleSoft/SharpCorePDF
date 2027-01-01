@@ -540,18 +540,25 @@ Rich flow constructs paint through the shared page surface: the planner emits st
 lines, images and link annotations as `PdfReportPageOperation` values, and each backend paints them.
 Link annotations and heading outline entries (collected through `AddBookmark`) are resolved at
 completion by the streaming writer; nothing retains a page canvas or its drawing operations after a page
-is emitted. For a 1,000-page mixed rich-flow report (inline runs, nested lists, callouts, an inline image,
-a heading/bookmark and a footnote on every page, two-pass `Page {page} of {pages}`) the reproducible
-`--report-flow` harness measured 102,468 KB allocated in the handler, 449.76 ms wall, 1,417,702 B Flate
-output and 5.11 MB live after GC; the 2,000-page control with the footnote quota raised allocated
-204,580 KB, 278.63 ms (median), 2,839,166 B and 9.74 MB live; live after GC includes the caller's
-prebuilt report model and the heading/bookmark records the streaming writer retains until completion.
-Allocation scales with pages (about 100 KB per page from per-page rich layout objects
-that become garbage) and not with retained page canvases; `PdfReportFlowTests` adds a bounded
-per-page allocation guard for the same shape. `docs/measurements.md` section 18 records the full rows,
-deterministic SHA-256 and independent checks; `report-flow-builder.pdf` and `report-flow-streaming.pdf`
-are validated by `validate-flow-report.py` with qpdf, pypdf, pdfminer.six, MuPDF and PDFium, including
-rendered-page equality between the backends and the two independent rasterisers.
+is emitted. The planner reuses pooled rich-text line, word and fragment workspaces across paragraphs and
+pages, avoids per-item closure, LINQ, marker-string and anchor allocations, and the streaming page
+serializes lines, rectangles, paths and clips directly without converting path objects; image keys are
+cached per prepared image/content and clipped to pooled buffers. For a 1,000-page mixed rich-flow report
+(inline runs, nested lists, callouts, an inline image, a heading/bookmark and a footnote on every page,
+two-pass `Page {page} of {pages}`) the reproducible `--report-flow` harness measures 9,571 KB allocated in
+the handler, 321 ms wall, 1,417,702 B Flate output and 5.13 MB live after GC (down from 102,468 KB in
+1.14.0); the 2,000-page control with the footnote quota raised allocates 19,004 KB, 247 ms (median),
+2,839,166 B and 9.90 MB live, scaling linearly at about 9.6 KB per page. Live after GC includes the
+caller's prebuilt report model and the heading/bookmark records the streaming writer retains until
+completion, so retained state is bounded by `MaxOutlines`/`MaxLinks` and the layout quotas; the hard
+handler budget is 10 MiB for 1,000 pages and 20 MiB for the 2,000-page scaling control, enforced by
+`PdfReportFlowTests` on both target frameworks (`docs/adr/0013-streaming-memory-budgets.md`). What still
+scales with content is the caller's model, retained outline/bookmark state and per-page transient
+planner/page objects, not page canvases or drawing operations. `docs/measurements.md` section 18 records
+the full before/after rows, cost-centre profile, deterministic SHA-256 and independent checks;
+`report-flow-builder.pdf` and `report-flow-streaming.pdf` are validated by `validate-flow-report.py` with
+qpdf, pypdf, pdfminer.six, MuPDF and PDFium, including rendered-page equality between the backends and the
+two independent rasterisers.
 
 The visual table path is also byte-identical between the builder and streaming backends, uncompressed and
 Flate compressed, and repeats deterministically. A 100-page styled 5-column table (2,100 rows with borders,

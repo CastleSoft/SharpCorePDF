@@ -65,6 +65,13 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPd
     public void AddOperation(IPdfReportPageOperation operation)
     {
         guard.ThrowIfStopped();
+
+        if (operation is PdfReportStyledTextOperation text)
+        {
+            ((IPdfReportDirectTextSurface)surface!).DrawSpanText(text.Style, text.Text.AsSpan(), text.X, text.Y);
+            return;
+        }
+
         PdfReportOperationPainter.Paint(operation, surface!);
     }
 
