@@ -13,6 +13,7 @@ internal sealed class PdfReportVisualCell
         PdfReportTableRow row,
         PdfReportStyle style,
         PdfReportTextStyle textStyle,
+        PdfTextStyle resolvedTextStyle,
         PdfTextAlignment horizontalAlignment,
         PdfReportVerticalAlignment verticalAlignment)
     {
@@ -23,6 +24,7 @@ internal sealed class PdfReportVisualCell
         Row = row;
         Style = style;
         TextStyle = textStyle;
+        ResolvedTextStyle = resolvedTextStyle;
         HorizontalAlignment = horizontalAlignment;
         VerticalAlignment = verticalAlignment;
     }
@@ -45,6 +47,8 @@ internal sealed class PdfReportVisualCell
 
     public PdfReportTextStyle TextStyle { get; }
 
+    public PdfTextStyle ResolvedTextStyle { get; }
+
     public PdfTextAlignment HorizontalAlignment { get; }
 
     public PdfReportVerticalAlignment VerticalAlignment { get; }
@@ -52,8 +56,6 @@ internal sealed class PdfReportVisualCell
     public PdfReportThickness Padding => Style.Padding;
 
     public bool IsText => Cell.Content is PdfReportTextContent;
-
-    public PdfTextStyle ResolvedTextStyle => TextStyle.ResolveTextStyle();
 
     public PdfReportImageStyle ImageStyle =>
         Cell.Content is PdfReportImageContent image
@@ -69,13 +71,19 @@ internal sealed class PdfReportVisualCellMetrics
         PdfTextLayout? layout,
         double preferredHeight,
         int lineCount = 0,
-        double lineHeight = 0d)
+        double lineHeight = 0d,
+        bool isSingleLineText = false,
+        double singleLineStartX = 0d,
+        double singleLineWidth = 0d)
     {
         Cell = cell;
         Layout = layout;
         PreferredHeight = preferredHeight;
         LineCount = lineCount;
         LineHeight = lineHeight;
+        IsSingleLineText = isSingleLineText;
+        SingleLineStartX = singleLineStartX;
+        SingleLineWidth = singleLineWidth;
     }
 
     public PdfReportVisualCell Cell { get; }
@@ -87,6 +95,12 @@ internal sealed class PdfReportVisualCellMetrics
     public int LineCount { get; }
 
     public double LineHeight { get; }
+
+    public bool IsSingleLineText { get; }
+
+    public double SingleLineStartX { get; }
+
+    public double SingleLineWidth { get; }
 }
 
 /// <summary>The normalized grid, styles and resolved column widths of a visual table.</summary>
@@ -202,7 +216,7 @@ internal sealed partial class PdfReportVisualTable
         var owner = new int[rows.Count, columns.Count];
         var styleCache = new Dictionary<
             (PdfReportTableRowKind Kind, int Column, PdfReportStyleOverride? RowStyle, PdfReportVerticalAlignment? RowVertical, PdfReportStyleOverride? CellStyle, PdfTextAlignment? CellHorizontal, PdfReportVerticalAlignment? CellVertical),
-            (PdfReportStyle Style, PdfReportTextStyle TextStyle, PdfTextAlignment Horizontal, PdfReportVerticalAlignment Vertical)>();
+            (PdfReportStyle Style, PdfReportTextStyle TextStyle, PdfTextStyle ResolvedTextStyle, PdfTextAlignment Horizontal, PdfReportVerticalAlignment Vertical)>();
         var hasRowSpans = false;
 
         for (var row = 0; row < rows.Count; row++)
@@ -233,7 +247,7 @@ internal sealed partial class PdfReportVisualTable
 
                 var cell = row.Cells[cellIndex++];
                 var columnModel = columns[column];
-                var (style, textStyle, horizontal, vertical) = ResolveStyle(
+                var (style, textStyle, resolvedTextStyle, horizontal, vertical) = ResolveStyle(
                     options,
                     columnModel,
                     column,
@@ -248,6 +262,7 @@ internal sealed partial class PdfReportVisualTable
                     row,
                     style,
                     textStyle,
+                    resolvedTextStyle,
                     horizontal,
                     vertical);
                 rowCells[rowIndex].Add(placement);
@@ -337,7 +352,7 @@ internal sealed partial class PdfReportVisualTable
         return PdfReportTableRow.Header(cells);
     }
 
-    private static (PdfReportStyle Style, PdfReportTextStyle TextStyle, PdfTextAlignment Horizontal, PdfReportVerticalAlignment Vertical)
+    private static (PdfReportStyle Style, PdfReportTextStyle TextStyle, PdfTextStyle ResolvedTextStyle, PdfTextAlignment Horizontal, PdfReportVerticalAlignment Vertical)
         ResolveStyle(
             PdfReportTableOptions options,
             PdfReportTableColumn column,
@@ -346,7 +361,7 @@ internal sealed partial class PdfReportVisualTable
             PdfReportTableCell cell,
             Dictionary<
                 (PdfReportTableRowKind Kind, int Column, PdfReportStyleOverride? RowStyle, PdfReportVerticalAlignment? RowVertical, PdfReportStyleOverride? CellStyle, PdfTextAlignment? CellHorizontal, PdfReportVerticalAlignment? CellVertical),
-                (PdfReportStyle Style, PdfReportTextStyle TextStyle, PdfTextAlignment Horizontal, PdfReportVerticalAlignment Vertical)> cache)
+                (PdfReportStyle Style, PdfReportTextStyle TextStyle, PdfTextStyle ResolvedTextStyle, PdfTextAlignment Horizontal, PdfReportVerticalAlignment Vertical)> cache)
     {
         var key = (
             row.Kind,
@@ -403,7 +418,7 @@ internal sealed partial class PdfReportVisualTable
             style.CornerRadius,
             text,
             style.Image);
-        var resolved = (style, text, horizontal, vertical);
+        var resolved = (style, text, text.ResolveTextStyle(), horizontal, vertical);
         cache[key] = resolved;
         return resolved;
     }

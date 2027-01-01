@@ -19,7 +19,7 @@ internal sealed partial class PdfReportVisualTable
         return PdfTextLayouter.Layout(text, style, options);
     }
 
-    public PdfReportVisualCellMetrics MeasureCell(PdfReportVisualCell cell, bool includeLayout)
+    public PdfReportVisualCellMetrics MeasureCell(PdfReportVisualCell cell, bool includeLayout, bool fastSingleLineText = false)
     {
         var innerWidth = InnerWidth(cell);
 
@@ -30,10 +30,19 @@ internal sealed partial class PdfReportVisualTable
 
             if (TrySingleLine(text.Text, style, innerWidth, out var width))
             {
-                var layout = includeLayout
+                var start = SingleLineStart(cell.HorizontalAlignment, innerWidth, width);
+                var layout = includeLayout && !fastSingleLineText
                     ? BuildSingleLineLayout(text.Text, style, cell.HorizontalAlignment, innerWidth, width)
                     : null;
-                return new PdfReportVisualCellMetrics(cell, layout, lineHeight, lineCount: 1, lineHeight: lineHeight);
+                return new PdfReportVisualCellMetrics(
+                    cell,
+                    layout,
+                    lineHeight,
+                    lineCount: 1,
+                    lineHeight: lineHeight,
+                    isSingleLineText: true,
+                    singleLineStartX: start,
+                    singleLineWidth: width);
             }
 
             var wrapped = PdfTextLayouter.Layout(
@@ -84,16 +93,19 @@ internal sealed partial class PdfReportVisualTable
     {
         var ascent = PdfReportVisualGeometry.Ascent(style);
         var lineHeight = PdfReportVisualGeometry.LineHeight(style);
-        var start = alignment switch
+        var start = SingleLineStart(alignment, innerWidth, width);
+        var line = new PdfTextLine(text, new PdfPoint(start, ascent), width, ascent);
+        var height = Math.Max(0d, ascent - PdfReportVisualGeometry.Descent(style));
+        return new PdfTextLayout(style, [line], new PdfRectangle(0d, 0d, innerWidth, height), lineHeight);
+    }
+
+    private static double SingleLineStart(PdfTextAlignment alignment, double innerWidth, double width) =>
+        alignment switch
         {
             PdfTextAlignment.Center => (innerWidth - width) / 2d,
             PdfTextAlignment.Right => innerWidth - width,
             _ => 0d,
         };
-        var line = new PdfTextLine(text, new PdfPoint(start, ascent), width, ascent);
-        var height = Math.Max(0d, ascent - PdfReportVisualGeometry.Descent(style));
-        return new PdfTextLayout(style, [line], new PdfRectangle(0d, 0d, innerWidth, height), lineHeight);
-    }
 
     /// <summary>Measures the preferred height of an image cell inside a content width.</summary>
     /// <param name="style">The effective image style.</param>

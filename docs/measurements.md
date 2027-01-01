@@ -1254,6 +1254,66 @@ output; the counting pass allocates no paint operations, never invokes custom ce
   Helvetica and embed no font program, so they report no font failures; the embedded-font report tests
   continue to reuse the DejaVu subset font.
 
+### Update — styled visual table streaming allocations (issue #79, 2027-01-01)
+
+The 2026-12-31 rows above remain the 1.14.0 baseline. Issue #79 profiles and reduces the two-pass styled
+table path without changing its output: intrinsic text measurement normalizes spaces into a stack span or
+pooled buffer without per-line arrays; the visual grid resolves each cell's text style once and caches
+it; the counting pass skips page-cell snapshots and paint work; single-line cells use their precomputed
+start/width in the emission pass instead of building a `PdfTextLayout`; fills, borders, text spans,
+rectangles and rectangular image clips are serialized directly through `IPdfReportVisualFastTarget`
+(no `PdfRectangle`, `PdfStroke`/`PdfPaint` wrapper or clip-path objects per cell); `GraphicsState` keeps
+its current and saved state in plain fields and a struct stack, materializing `PdfGraphicsState` only
+when queried; the border-collapse scan uses reusable segment/endpoint lists instead of dictionaries and
+per-group lists; and `PdfReportVisualPageCell` snapshots are pooled and recycled after each page. The
+remaining transient work is dominated by the two immutable grid builds (one per pass, ~13.5 KiB/page
+each), row metrics/layout lists (~40 KiB/page across both passes) and scan/writer bookkeeping (~2 KiB/page);
+no page cell, canvas or operation record survives the page boundary.
+
+Recorded on 2027-01-01 with the same `--report-tables` harness, shape, fixed identity, Flate compression
+and workstation GC. The same-branch baseline was measured before the issue #79 edits (the historical
+1.14.0 rows above had different hashes on this branch before this change); allocation medians and output
+bytes were reproduced after the change:
+
+| Workload (two-pass streaming, Flate) | Branch baseline allocated | Issue #79 allocated (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 pages, 2,100 styled rows | 34,208 KB | **7,071 KB** | 203.32 ms | 295,360 B | 2.51 MB |
+| 200 pages, 4,200 styled rows, control | 68,194 KB | **13,838 KB** | 200.74 ms | 584,815 B | 4.73 MB |
+
+The fixed-identity Flate stream of the 100-page styled table is still 295,360 B with SHA-256
+`25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379`, identical before and after the
+change; the 200-page output is still 584,815 B. `--report-visual` reproduces the same streaming figures
+plus the larger controls and builder rows (updated in section 21): 100 pages allocate 8,253 KB
+(82.5 KiB/page), 1,000 pages allocate 67,957 KB (66.4 KiB/page, 603.91 ms, 2,907,041 B output, 22.45 MB
+live, SHA-256 `DCE56E27C3FD2D2656A218B9167F80057A4CB15AFD592A1B118598E03F30DA1A`), and the 2,000-page
+control allocates 135,698 KB (66.3 KiB/page, 1,162.16 ms, 5,813,342 B output, 44.64 MB live, SHA-256
+`D133FA3884CCDE4C55397A74673FF5A57BBD9E7CDCF8B18E4ABE3714E2120021`). The in-memory builder drops from
+47,284 KB to 31,408 KB for 100 pages with the same 295,360 B and SHA-256
+`25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379`, and builder/streaming bytes remain
+identical for the 5-page invoice, mixed report and 100-page statement. The before/after pass-level
+profile for 1,000 pages (same shape, 318 paint calls/page) fell from 332–336 MB total (grid build
+12.7 MB, counting planner 53.5 MB, emission planner 249.5 MB with a plain null target) to 69.0 MB total
+(grid build 13.5 MB per pass, counting pass 27.8 MB, emission pass 39.0 MB with the fast target and
+39.8 MB including the real streaming target/writer). What remains is unavoidable live state or bounded
+per-page work: the caller's prebuilt row model and writer bookkeeping account for the 2.51/4.73/22.45/
+44.64 MB live figures, while counting and emission still build the normalized grid independently to
+preserve the two-pass streaming contract, `MaxPlanBytes`, `MaxWork` and forward-only page emission.
+
+The hard regression budget is **100 KiB per page (102,400 bytes/page)** of handler allocation for the
+styled table workload, checked at 100, 1,000 and 2,000 pages by
+`PdfReportVisualTableStreamingTests.Hundred_page_styled_table_streams_with_bounded_memory_and_deterministic_output`
+and `Styled_table_scales_within_the_per_page_budget_and_stays_byte_identical`. The 100-page test also
+asserts builder/streaming byte parity and repeated-render SHA-256 equality; the 1,000/2,000 controls
+assert page counts, the first/last row and footer text, one embedded image object and repeated-render
+byte equality. Existing quota, single-pass/two-pass parity and visual-rendering tests remain green.
+
+* **qpdf via pikepdf 10.19.0**: no problems for `report-visual-table.pdf` and
+  `report-visual-table-streaming.pdf` (2 pages, 9 objects, 3 streams decoded, 0 failed each; identical
+  bytes, 32,443 B each); `validate-report-tables.py` passes qpdf structure, one image object, pypdf text,
+  and PDFium + MuPDF colour/rendering agreement; `validate-text.py` reads all 73 expected lines from
+  pypdf, pdfminer.six and MuPDF. `validate-pdf.py` also reports no problems on the flow and composition
+  corpus files regenerated after the change.
+
 ## 20. Page templates and composition blocks (2026-12-31)
 
 [`adr/0012-report-page-templates-and-composition-blocks.md`](adr/0012-report-page-templates-and-composition-blocks.md)
@@ -1317,25 +1377,32 @@ window; the streaming destination is a counting stream. One warm-up and the medi
 dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-visual
 ```
 
-Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`):
+Re-measured after issue #79 (2027-01-01), .NET 11.0.1, Arm64, 18 logical cores, workstation GC
+(`server GC False`). The earlier 2026-12-31 rows recorded higher pre-epic allocations (for example
+44,817 KB for the 100-page streaming statement and 446,255 KB for 1,000 pages) and older hashes from the
+branch before epic #71; output byte counts are identical and the hashes below are stable before/after
+issue #79:
 
 | Workload | Allocated (median) | Wall (median) | Output | Live after GC | Deterministic SHA-256 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| 5-page styled invoice table, in-memory builder | **2,896 KB** | 14.95 ms | 21,101 B | 0.87 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
-| 5-page styled invoice table, streaming two-pass | **2,496 KB** | 15.90 ms | 21,101 B | 0.56 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
-| 5-page mixed visual report, in-memory builder | **3,362 KB** | 17.87 ms | 23,558 B | 0.91 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
-| 5-page mixed visual report, streaming two-pass | **2,597 KB** | 16.39 ms | 23,558 B | 0.58 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
-| 100-page styled statement, in-memory builder | **55,214 KB** | 323.89 ms | 295,360 B | 8.98 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
-| 100-page styled statement, streaming two-pass | **44,817 KB** | 147.68 ms | 295,360 B | 4.88 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
-| 1,000-page styled statement, streaming two-pass | **446,255 KB** | 738.93 ms | 2,907,041 B | 22.45 MB | `6FF60CF1128193A2D1D95580EF0E0E8B7F7AD15C2565346BB6C922677F333D27` |
+| 5-page styled invoice table, in-memory builder | **1,793 KB** | 14.38 ms | 21,101 B | 0.83 MB | `6F215930A5C31D67615696245D1D8CA21B9A18A50713205BEE8EC74001B3ECF2` |
+| 5-page styled invoice table, streaming two-pass | **698 KB** | 12.56 ms | 21,101 B | 0.57 MB | `6F215930A5C31D67615696245D1D8CA21B9A18A50713205BEE8EC74001B3ECF2` |
+| 5-page mixed visual report, in-memory builder | **2,095 KB** | 17.59 ms | 23,558 B | 0.87 MB | `115695F67181E8E4A015013A0A87082F2E15C0A63B02E7F2252D3538F77C879B` |
+| 5-page mixed visual report, streaming two-pass | **745 KB** | 13.55 ms | 23,558 B | 0.45 MB | `115695F67181E8E4A015013A0A87082F2E15C0A63B02E7F2252D3538F77C879B` |
+| 100-page styled statement, in-memory builder | **31,408 KB** | 304.34 ms | 295,360 B | 8.19 MB | `25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379` |
+| 100-page styled statement, streaming two-pass | **8,253 KB** | 139.46 ms | 295,360 B | 4.88 MB | `25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379` |
+| 1,000-page styled statement, streaming two-pass | **67,957 KB** | 603.91 ms | 2,907,041 B | 22.45 MB | `DCE56E27C3FD2D2656A218B9167F80057A4CB15AFD592A1B118598E03F30DA1A` |
+| 2,000-page styled statement, streaming two-pass | **135,698 KB** | 1,162.16 ms | 5,813,342 B | 44.64 MB | `D133FA3884CCDE4C55397A74673FF5A57BBD9E7CDCF8B18E4ABE3714E2120021` |
 
 The builder and streaming backends are byte-identical for the 5-page invoice, the 5-page mixed report and
 the 100-page styled statement (identical output bytes and SHA-256 above), and repeated rounds are
-deterministic. The 1,000-page styled statement streams at 446 MB total allocation, about 446 KB per page,
-with live heap after GC dominated by caller-owned font/image/writer bookkeeping plus the benchmark's
-output capture buffer; the streaming accounting excludes the destination. The 100-page test and streaming
-memory assertions live in the existing visual-table/composition suites, and `PdfReportIntegrationTests`
-adds combined feature parity and determinism checks.
+deterministic. The 1,000-page styled statement streams at 67,957 KB allocation, about 66.4 KiB per page
+(down from 328,238 KB on the same branch before issue #79; 135,698 KB for the 2,000-page control, about
+66.3 KiB/page), with live heap after GC dominated by the caller's prebuilt row model and writer
+bookkeeping (22.45 MB/44.64 MB); the streaming accounting excludes the destination. The 100-page test,
+the 1,000/2,000-page scaling budgets (100 KiB/page hard ceiling) and the streaming memory assertions live
+in the visual-table/composition suites, and `PdfReportIntegrationTests` adds combined feature parity and
+determinism checks.
 
 ### Same-machine OpenNetPDF 0.1.0 comparison (directional, not apples-to-apples)
 

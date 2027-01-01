@@ -25,6 +25,17 @@ What changed, from the point of view of someone who has to decide whether to ins
   and unchanged public APIs. Hard 10 MiB/20 MiB allocation regression budgets, two-thousand-page scaling
   and byte-parity tests are added; see `docs/measurements.md` section 18 update and ADR-0013.
 
+- **Bounded styled visual-table streaming memory (epic #71, issue #79).** Styled visual tables now
+  precompute resolved cell text styles, measure intrinsic text without per-line arrays, reuse pooled
+  page-cell snapshots, fill/stroke and border-collapse buffers, keep graphics state in struct snapshots
+  and serialize cell rectangles, border lines, text spans and rectangular clips directly through the
+  streaming page without per-cell path or wrapper objects. The 100-page styled statement drops from
+  34,208 KB to 7,071 KB allocation on this branch (328,238 KB to 67,957 KB for 1,000 pages; 135,698 KB
+  for the 2,000-page control, about 66–83 KiB/page), with identical output bytes/hashes, builder/streaming
+  parity and a new hard 100 KiB/page allocation budget checked at 100, 1,000 and 2,000 pages. Public APIs,
+  visual output, quotas and deterministic hashes are unchanged; see `docs/measurements.md` sections 19
+  and 21 and ADR-0013.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

@@ -561,14 +561,21 @@ qpdf, pypdf, pdfminer.six, MuPDF and PDFium, including rendered-page equality be
 two independent rasterisers.
 
 The visual table path is also byte-identical between the builder and streaming backends, uncompressed and
-Flate compressed, and repeats deterministically. A 100-page styled 5-column table (2,100 rows with borders,
-alternating fills, a repeated header and repeated image cells) measures 45,953 KB allocated transiently in
-the handler, 223 ms wall time, 295,360 bytes output and 2.52 MB live after GC in the reproducible harness
-(`docs/measurements.md` section 19); the 200-page control allocates 91,168 KB and stays 4.73 MB live. The
-allocation is per-row transient row layouts and paint operations discarded after each page, while the
-retained state is the caller's model, the header/footer layouts and the current page chunk; the test
-asserts a 64 MiB handler allocation ceiling for the 100-page table and the measurement records the live
-retained figure. The counting pass allocates no page operations and never invokes custom cell painters.
+Flate compressed, and repeats deterministically. The planner measures intrinsic text without per-line
+arrays, resolves each cell's text style once, reuses pooled page-cell snapshots and border-collapse
+buffers, keeps the graphics state in fields/struct snapshots and serializes fills, borders, text spans and
+rectangular clips directly on the streaming page without per-cell path or wrapper objects. A 100-page
+styled 5-column table (2,100 rows with borders, alternating fills, a repeated header and repeated image
+cells) now allocates 7,071 KB in the `--report-tables` harness (down from a 34,208 KB same-branch baseline,
+and 45,953 KB in 1.14.0): 203 ms wall time, 295,360 bytes output and 2.51 MB live after GC
+(`docs/measurements.md` section 19 update). The 200-page control allocates 13,838 KB and stays 4.73 MB
+live; the 1,000-page and 2,000-page `--report-visual` controls allocate 67,957 KB (603.91 ms, 2,907,041 B)
+and 135,698 KB (1,162.16 ms, 5,813,342 B), about 66 KiB per page, with unchanged deterministic bytes.
+What remains is the caller's prebuilt row model and writer bookkeeping (live after GC 22.45 MB/44.64 MB),
+two normalized grid builds per two-pass render (about 27 KiB/page), and bounded transient row metrics;
+the hard regression budget is 100 KiB per page (102,400 bytes/page) at 100, 1,000 and 2,000 pages, and the
+100-page test also asserts builder/streaming byte parity. The counting pass allocates no page operations
+and never invokes custom cell painters.
 
 The page-template and composition profile is byte-identical between the builder and streaming backends,
 uncompressed and Flate compressed, and repeats deterministically. The 1,000-page templated statement with

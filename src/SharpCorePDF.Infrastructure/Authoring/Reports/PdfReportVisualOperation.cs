@@ -61,6 +61,32 @@ internal sealed record PdfReportVisualCustomOperation(
     Action<PdfReportCellPaintContext, PdfReportPageSurface> Paint,
     PdfReportCellPaintContext Context) : IPdfReportVisualOperation;
 
+/// <summary>A streaming target that accepts visual primitives without materializing operation records.</summary>
+internal interface IPdfReportVisualFastTarget : IPdfReportPageTarget
+{
+    void AddVisualRectangle(double left, double upper, double right, double lower, PdfPaint fill);
+
+    void AddVisualPathFill(PdfPath path, PdfPaint fill);
+
+    void AddVisualPathStroke(PdfPath path, PdfStroke stroke);
+
+    void AddVisualLine(double x1, double y1, double x2, double y2, PdfStroke stroke);
+
+    void AddVisualText(PdfTextStyle style, PdfTextLine line, double x, double y);
+
+    void AddVisualTextSpan(PdfTextStyle style, string text, double x, double baseline);
+
+    void AddVisualImage(PdfImage image, double x, double y, double width, double height);
+
+    void AddVisualSave();
+
+    void AddVisualRestore();
+
+    void AddVisualClip(PdfPath path, PdfFillRule fillRule);
+
+    void AddVisualClipRectangle(double left, double upper, double right, double lower, PdfFillRule fillRule);
+}
+
 /// <summary>Applies a visual operation to a report page surface.</summary>
 internal static class PdfReportVisualOperationPainter
 {

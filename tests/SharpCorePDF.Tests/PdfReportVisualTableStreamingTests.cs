@@ -361,11 +361,13 @@ public sealed class PdfReportVisualTableStreamingTests
 
         var first = await RenderStreamAsync(layout, options);
         var second = await RenderStreamAsync(layout, options);
+        var built = RenderBuilder(layout);
         var info = await InspectAsync(first);
 
         Assert.True(info.PageCount >= 95, $"expected roughly 100 pages, got {info.PageCount}.");
         Assert.True(info.PageCount <= 105, $"expected roughly 100 pages, got {info.PageCount}.");
         Assert.Equal(first, second);
+        Assert.Equal(built, first);
         Assert.Equal(Sha256(first), Sha256(second));
         Assert.Equal(1, CountOccurrences(Encoding.Latin1.GetString(first), "/Subtype /Image"));
         Assert.Contains("Page 1 of " + info.PageCount, await PageTextAsync(first, 1));
@@ -373,9 +375,53 @@ public sealed class PdfReportVisualTableStreamingTests
         Assert.Contains("Styled statement", await PageTextAsync(first, info.PageCount));
         Assert.Contains("R" + (100 * 21).ToString("D4", CultureInfo.InvariantCulture), await PageTextAsync(first, info.PageCount));
         Assert.True(
-            allocated <= 64L * 1024 * 1024,
-            $"the 100-page styled table allocated {allocated} bytes in the handler; target is 64 MiB.");
+            allocated <= StyledTableBudget(100),
+            $"the 100-page styled table allocated {allocated} bytes in the handler; target is {StyledTableBudget(100)} bytes (100 KiB/page).");
         _ = image;
+    }
+
+    private const long StyledTableBudgetPerPage = 100L * 1024;
+
+    private static long StyledTableBudget(int pages) => pages * StyledTableBudgetPerPage;
+
+    /// <summary>Styled table streaming scales linearly to 1,000 and 2,000 pages within the 100 KiB/page budget.</summary>
+    /// <param name="pages">The page count of the large control.</param>
+    [Theory]
+    [InlineData(1_000)]
+    [InlineData(2_000)]
+    public async Task Styled_table_scales_within_the_per_page_budget_and_stays_byte_identical(int pages)
+    {
+        var warmup = BuildLargeStyledTable(8, out _);
+        _ = await RenderStreamAsync(warmup);
+
+        var layout = BuildLargeStyledTable(pages, out _);
+        var options = StreamingOptions();
+        long allocated;
+
+        using (var destination = new CountingStream())
+        {
+            var startAllocated = GC.GetAllocatedBytesForCurrentThread();
+            await layout.RenderAsync(destination, options, Token);
+            allocated = GC.GetAllocatedBytesForCurrentThread() - startAllocated;
+            Assert.True(destination.Written > pages * 1_000L);
+        }
+
+        var first = await RenderStreamAsync(layout, options);
+        var second = await RenderStreamAsync(layout, options);
+        var info = await InspectAsync(first);
+
+        Assert.InRange(info.PageCount, pages - (pages / 20), pages + (pages / 20));
+        Assert.Equal(first, second);
+        Assert.Equal(Sha256(first), Sha256(second));
+        Assert.Equal(1, CountOccurrences(Encoding.Latin1.GetString(first), "/Subtype /Image"));
+        Assert.Contains("Page 1 of " + info.PageCount, await PageTextAsync(first, 1));
+        Assert.Contains("R0001", await PageTextAsync(first, 1));
+        Assert.Contains(
+            "R" + (pages * 21).ToString("D4", CultureInfo.InvariantCulture),
+            await PageTextAsync(first, info.PageCount));
+        Assert.True(
+            allocated <= StyledTableBudget(pages),
+            $"the {pages}-page styled table allocated {allocated} bytes in the handler; target is {StyledTableBudget(pages)} bytes (100 KiB/page).");
     }
 
     /// <summary>A destination that counts bytes and retains none.</summary>

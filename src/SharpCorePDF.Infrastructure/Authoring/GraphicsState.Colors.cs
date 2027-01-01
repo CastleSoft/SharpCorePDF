@@ -227,18 +227,4 @@ internal sealed partial class GraphicsState
         }
     }
 
-    private static PdfGraphicsState ReplaceTransform(PdfGraphicsState state, PdfAffine matrix) =>
-        new(state.Transform.Multiply(matrix), state.Fill, state.Stroke, state.Alpha, state.BlendMode, state.ClipPath, state.ClipFillRule);
-
-    private static PdfGraphicsState ReplaceFill(PdfGraphicsState state, PdfPaint paint) =>
-        new(state.Transform, paint, state.Stroke, state.Alpha, state.BlendMode, state.ClipPath, state.ClipFillRule);
-
-    private static PdfGraphicsState ReplaceStroke(PdfGraphicsState state, PdfStroke stroke) =>
-        new(state.Transform, state.Fill, stroke, state.Alpha, state.BlendMode, state.ClipPath, state.ClipFillRule);
-
-    private static PdfGraphicsState ReplaceAlpha(PdfGraphicsState state, double alpha, PdfBlendMode blendMode) =>
-        new(state.Transform, state.Fill, state.Stroke, alpha, blendMode, state.ClipPath, state.ClipFillRule);
-
-    private static PdfGraphicsState ReplaceClip(PdfGraphicsState state, PdfPath path, PdfFillRule fillRule) =>
-        new(state.Transform, state.Fill, state.Stroke, state.Alpha, state.BlendMode, path, fillRule);
 }

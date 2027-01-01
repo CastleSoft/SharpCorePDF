@@ -403,6 +403,10 @@ The report flow path builds on the same forward-only writer: `PdfReportLayout` r
 pooled wrapping workspaces and the streaming page writes lines, rectangles, paths and clips directly into
 the content-stream buffer while caching image keys, so the 1,000-page mixed rich-flow workload allocates
 about 9.6 KB per page (9,571 KB total, 10 MiB hard budget; ADR-0013 and `docs/measurements.md` section 18).
+Styled visual tables likewise pool page-cell snapshots, reuse style/paint/border-cache entries and serialize
+rectangles, border lines and rectangular clips directly, keeping the 1,000-page styled statement at about
+66 KiB per page (67,957 KB total; 135,698 KB for 2,000 pages) under a 100 KiB/page hard budget (ADR-0013
+and `docs/measurements.md` sections 19 and 21).
 Detailed capacity and quota notes stay in Chapter 28.
 
 ## The surface at a glance

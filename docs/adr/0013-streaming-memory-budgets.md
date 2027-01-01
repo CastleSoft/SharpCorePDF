@@ -33,8 +33,14 @@ Streaming memory is treated as a feature contract, not a benchmark note:
   rich-flow planner reuses pooled line/word/fragment workspaces, a value-keyed style cache and box/footnote
   workspaces; streaming pages serialize canvas lines, rectangles, paths and clips directly the same
   bytes as the converted-path route, and image resource keys are cached/reused without per-page
-  `IncrementalHash` allocation. Later tasks in epic #71 add budgets for styled visual tables, in-memory
-  report layout and CI ratchet scenarios.
+  `IncrementalHash` allocation. The styled visual-table workload (5-column table with borders, fills,
+  repeating header/footer, spans and one image per row) must stay at or below **100 KiB per page
+  (102,400 bytes/page)** of handler allocation at 100, 1,000 and 2,000 pages, with builder/streaming byte
+  parity and deterministic repeated output; the planner precomputes resolved cell text styles, uses
+  allocation-free intrinsic text measurement, pools page-cell snapshots, reuses fill/stroke and border
+  collapse buffers, keeps graphics state in struct snapshots and serializes cell rectangles, border lines,
+  text spans and rectangular clips directly. Later tasks in epic #71 add budgets for in-memory report
+  layout and CI ratchet scenarios.
 - **Budgets are allocation-first.** Wall time is recorded as evidence but is not a brittle gate on
   shared runners; deterministic bytes, independent validation and quotas remain part of the evidence
   so allocation gains cannot come from doing less work.
@@ -48,6 +54,9 @@ still scales with the number of links/bookmarks and URL/title string lengths; `M
 `MaxOutlines`, `MaxOutlineDepth` and `MaxXmpBytes` remain the hard caps. The mixed rich-flow report drops
 from 102,468 KB to 9,571 KB allocated for 1,000 pages (and 204,580 KB to 19,004 KB for 2,000 pages) with
 unchanged bytes and a linear per-page slope; retained state still scales with the caller's model and
-writer outline/link state, but no page canvas or drawing operation is retained between pages. Raising
-any ceiling is a reviewed change that must update `docs/measurements.md`, this record and the regression
-tests together.
+writer outline/link state, but no page canvas or drawing operation is retained between pages. Styled
+visual tables fall from 34,208 KB to 7,071 KB for 100 pages (and 328,238 KB to 67,957 KB for 1,000;
+135,698 KB for 2,000) — about 66–83 KiB/page — with identical output hashes and builder/streaming parity;
+the remaining transient cost is two independent grid builds for the two-pass contract plus bounded row
+metrics, while live heap is the caller's row model and writer bookkeeping. Raising any ceiling is a
+reviewed change that must update `docs/measurements.md`, this record and the regression tests together.

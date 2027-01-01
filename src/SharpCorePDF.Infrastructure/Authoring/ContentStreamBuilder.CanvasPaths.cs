@@ -109,6 +109,48 @@ internal sealed partial class ContentStreamBuilder
         return this;
     }
 
+    /// <summary>Sets a rectangular clipping path stated in top-left canvas coordinates.</summary>
+    /// <param name="left">The left edge.</param>
+    /// <param name="upper">The upper edge in canvas coordinates.</param>
+    /// <param name="right">The right edge.</param>
+    /// <param name="lower">The lower edge in canvas coordinates.</param>
+    /// <param name="pageHeight">The page height that converts y coordinates to PDF user space.</param>
+    /// <param name="fillRule">The rule that decides what is inside.</param>
+    /// <returns>This builder.</returns>
+    internal ContentStreamBuilder SetCanvasClipRectangle(
+        double left,
+        double upper,
+        double right,
+        double lower,
+        double pageHeight,
+        PdfFillRule fillRule)
+    {
+        GraphicsState.SetCanvasClipRectangle(left, upper, right, lower, pageHeight, fillRule);
+        return this;
+    }
+
+    /// <summary>Appends a rectangle stated in top-left canvas coordinates.</summary>
+    /// <param name="left">The left edge.</param>
+    /// <param name="upper">The upper edge in canvas coordinates.</param>
+    /// <param name="right">The right edge.</param>
+    /// <param name="lower">The lower edge in canvas coordinates.</param>
+    /// <param name="pageHeight">The page height that converts y coordinates to PDF user space.</param>
+    /// <returns>This builder.</returns>
+    internal ContentStreamBuilder AppendCanvasRectangle(
+        double left,
+        double upper,
+        double right,
+        double lower,
+        double pageHeight)
+    {
+        WriteCanvasPointOperator("m", left, pageHeight - upper);
+        WriteCanvasPointOperator("l", right, pageHeight - upper);
+        WriteCanvasPointOperator("l", right, pageHeight - lower);
+        WriteCanvasPointOperator("l", left, pageHeight - lower);
+        WriteOperator("h");
+        return this;
+    }
+
     /// <summary>Draws a straight line stated in top-left canvas coordinates.</summary>
     /// <param name="from">The start point.</param>
     /// <param name="to">The end point.</param>
@@ -134,13 +176,28 @@ internal sealed partial class ContentStreamBuilder
         PdfRectangle rectangle,
         double pageHeight,
         PdfPaint? fill,
+        PdfStroke? stroke) =>
+        DrawCanvasRectangle(rectangle.Left, rectangle.Bottom, rectangle.Right, rectangle.Top, pageHeight, fill, stroke);
+
+    /// <summary>Draws a rectangle stated in top-left canvas coordinates without allocating a rectangle.</summary>
+    /// <param name="left">The left edge.</param>
+    /// <param name="upper">The upper edge in canvas coordinates (the rectangle's smaller y).</param>
+    /// <param name="right">The right edge.</param>
+    /// <param name="lower">The lower edge in canvas coordinates (the rectangle's larger y).</param>
+    /// <param name="pageHeight">The page height that converts y coordinates to PDF user space.</param>
+    /// <param name="fill">The fill, or <see langword="null"/> for no fill.</param>
+    /// <param name="stroke">The stroke, or <see langword="null"/> for no stroke.</param>
+    /// <returns>This builder.</returns>
+    internal ContentStreamBuilder DrawCanvasRectangle(
+        double left,
+        double upper,
+        double right,
+        double lower,
+        double pageHeight,
+        PdfPaint? fill,
         PdfStroke? stroke)
     {
-        WriteCanvasPointOperator("m", rectangle.Left, pageHeight - rectangle.Bottom);
-        WriteCanvasPointOperator("l", rectangle.Right, pageHeight - rectangle.Bottom);
-        WriteCanvasPointOperator("l", rectangle.Right, pageHeight - rectangle.Top);
-        WriteCanvasPointOperator("l", rectangle.Left, pageHeight - rectangle.Top);
-        WriteOperator("h");
+        AppendCanvasRectangle(left, upper, right, lower, pageHeight);
         PaintCanvasPath(fill, stroke);
         return this;
     }

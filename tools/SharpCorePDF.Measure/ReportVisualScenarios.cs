@@ -56,6 +56,7 @@ internal static class ReportVisualScenarios
         await MeasureBuilderOnlyAsync("100-page styled statement (in-memory builder)", StyledTable(100, face, style, image), authoring).ConfigureAwait(false);
         await MeasureStreamOnlyAsync("100-page styled statement (streaming)", StyledTable(100, face, style, image), streaming).ConfigureAwait(false);
         await MeasureStreamOnlyAsync("1,000-page styled statement (streaming)", StyledTable(1_000, face, style, image), streaming).ConfigureAwait(false);
+        await MeasureStreamOnlyAsync("2,000-page styled statement (streaming)", StyledTable(2_000, face, style, image), streaming).ConfigureAwait(false);
     }
 
     private static async Task MeasurePairAsync(
