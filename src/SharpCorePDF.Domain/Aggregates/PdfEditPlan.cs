@@ -421,7 +421,15 @@ public sealed record PdfEditPlan
     {
         var errors = new List<string>();
         errors.AddRange(Output.Validate());
+        ValidateOperations(errors);
+        ValidatePdfAProfile(errors);
+        ValidateUniqueAnnotationNames(errors);
+        ValidateUniqueFormFieldNames(errors);
+        return errors;
+    }
 
+    private void ValidateOperations(List<string> errors)
+    {
         for (var index = 0; index < operations.Length; index++)
         {
             var operation = operations[index];
@@ -434,7 +442,10 @@ public sealed record PdfEditPlan
 
             errors.AddRange(ValidateOperation(operation, index));
         }
+    }
 
+    private void ValidatePdfAProfile(List<string> errors)
+    {
         // A PDF/A document carries exactly one XMP packet, and the one the profile writes is the one
         // that declares conformance. A caller's packet would either replace that declaration or be
         // replaced by it, so the combination is refused instead of resolved silently.
@@ -449,31 +460,39 @@ public sealed record PdfEditPlan
         // opaque, because a caller who asked for a translucent stamp would not get one.
         if (Output.PdfAProfile == PdfAProfile.PdfA1B)
         {
-            for (var index = 0; index < operations.Length; index++)
+            ValidatePdfA1BTransparency(errors);
+        }
+    }
+
+    private void ValidatePdfA1BTransparency(List<string> errors)
+    {
+        for (var index = 0; index < operations.Length; index++)
+        {
+            if (operations[index] is PdfOverlayOperation overlay
+                && (overlay.Options.Opacity < 1d || overlay.Options.BlendMode != PdfOverlayBlendMode.Normal))
             {
-                if (operations[index] is PdfOverlayOperation overlay
-                    && (overlay.Options.Opacity < 1d || overlay.Options.BlendMode != PdfOverlayBlendMode.Normal))
-                {
-                    errors.Add(
-                        $"operation {index}: a layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
-                }
+                errors.Add(
+                    $"operation {index}: a layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
+            }
 
-                if (operations[index] is PdfStationeryOperation { Stationery: { } stationery }
-                    && UsesTransparency(stationery))
-                {
-                    errors.Add(
-                        $"operation {index}: a stationery layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
-                }
+            if (operations[index] is PdfStationeryOperation { Stationery: { } stationery }
+                && UsesTransparency(stationery))
+            {
+                errors.Add(
+                    $"operation {index}: a stationery layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
+            }
 
-                if (operations[index] is PdfAddAnnotationOperation { Annotation.Opacity: < 1d }
-                    || operations[index] is PdfUpdateAnnotationOperation { Annotation.Opacity: < 1d })
-                {
-                    errors.Add(
-                        $"operation {index}: an annotation with an opacity below 1 cannot be written for PDF/A-1b, which has no transparency.");
-                }
+            if (operations[index] is PdfAddAnnotationOperation { Annotation.Opacity: < 1d }
+                || operations[index] is PdfUpdateAnnotationOperation { Annotation.Opacity: < 1d })
+            {
+                errors.Add(
+                    $"operation {index}: an annotation with an opacity below 1 cannot be written for PDF/A-1b, which has no transparency.");
             }
         }
+    }
 
+    private void ValidateUniqueAnnotationNames(List<string> errors)
+    {
         // An identifier names one annotation of the result, so two annotations cannot share one: a
         // later update or removal would have to choose between them, and the document would report two
         // annotations under the same name.
@@ -496,38 +515,46 @@ public sealed record PdfEditPlan
                 names[name] = index;
             }
         }
+    }
 
+    private void ValidateUniqueFormFieldNames(List<string> errors)
+    {
         // A field is addressed by its name, so two operations cannot write the same name: the second
         // would replace what the first wrote, and a caller who asked for two values would get one.
         var fields = new Dictionary<string, int>(StringComparer.Ordinal);
 
         for (var index = 0; index < operations.Length; index++)
         {
-            if (operations[index] is not PdfSetFormOperation { Form.Fields: { } formFields })
+            if (operations[index] is PdfSetFormOperation { Form.Fields: { } formFields })
+            {
+                ValidateFormFieldNames(formFields, index, fields, errors);
+            }
+        }
+    }
+
+    private static void ValidateFormFieldNames(
+        IReadOnlyList<PdfFormField> formFields,
+        int index,
+        Dictionary<string, int> fields,
+        List<string> errors)
+    {
+        foreach (var field in formFields)
+        {
+            if (field is null || string.IsNullOrWhiteSpace(field.Name))
             {
                 continue;
             }
 
-            foreach (var field in formFields)
+            if (fields.TryGetValue(field.Name, out var first))
             {
-                if (field is null || string.IsNullOrWhiteSpace(field.Name))
-                {
-                    continue;
-                }
-
-                if (fields.TryGetValue(field.Name, out var first))
-                {
-                    errors.Add(
-                        $"operation {index}: the form field '{field.Name}' is already set by operation {first}.");
-                }
-                else
-                {
-                    fields[field.Name] = index;
-                }
+                errors.Add(
+                    $"operation {index}: the form field '{field.Name}' is already set by operation {first}.");
+            }
+            else
+            {
+                fields[field.Name] = index;
             }
         }
-
-        return errors;
     }
 
     /// <summary>Throws when the plan violates an invariant.</summary>
