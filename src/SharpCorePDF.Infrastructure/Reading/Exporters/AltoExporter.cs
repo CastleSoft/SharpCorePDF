@@ -30,6 +30,12 @@ internal static class AltoExporter
     /// <summary>The namespace of ALTO 4, the version this exporter writes.</summary>
     private const string Namespace = "http://www.loc.gov/standards/alto/ns-v4#";
 
+    /// <summary>The attribute that states an extent across the page.</summary>
+    private const string WidthAttribute = "WIDTH";
+
+    /// <summary>The attribute that states an extent down the page.</summary>
+    private const string HeightAttribute = "HEIGHT";
+
     /// <summary>Writes the document.</summary>
     /// <param name="pages">The pages of the range, in ascending page order.</param>
     /// <param name="destination">The stream the document is written to; it is left open.</param>
@@ -66,14 +72,14 @@ internal static class AltoExporter
         Start(writer, "Page");
         Attribute(writer, "ID", string.Create(CultureInfo.InvariantCulture, $"page_{page.PageNumber}"));
         Attribute(writer, "PHYSICAL_IMG_NR", LayoutExportXml.Count(page.PageNumber));
-        Attribute(writer, "WIDTH", LayoutExportXml.Count(LayoutExportXml.Unit(page.Width)));
-        Attribute(writer, "HEIGHT", LayoutExportXml.Count(LayoutExportXml.Unit(page.Height)));
+        Attribute(writer, WidthAttribute, LayoutExportXml.Count(LayoutExportXml.Unit(page.Width)));
+        Attribute(writer, HeightAttribute, LayoutExportXml.Count(LayoutExportXml.Unit(page.Height)));
 
         Start(writer, "PrintSpace");
         Attribute(writer, "HPOS", "0");
         Attribute(writer, "VPOS", "0");
-        Attribute(writer, "WIDTH", LayoutExportXml.Count(LayoutExportXml.Unit(page.Width)));
-        Attribute(writer, "HEIGHT", LayoutExportXml.Count(LayoutExportXml.Unit(page.Height)));
+        Attribute(writer, WidthAttribute, LayoutExportXml.Count(LayoutExportXml.Unit(page.Width)));
+        Attribute(writer, HeightAttribute, LayoutExportXml.Count(LayoutExportXml.Unit(page.Height)));
 
         foreach (var block in page.Blocks)
         {
@@ -95,7 +101,7 @@ internal static class AltoExporter
             writer,
             "ID",
             string.Create(CultureInfo.InvariantCulture, $"block_{page.PageNumber}_{block.ReadingOrder}"));
-        LayoutExportXml.WriteBox(writer, block.Bounds, page.Height, "HPOS", "VPOS", "WIDTH", "HEIGHT");
+        LayoutExportXml.WriteBox(writer, block.Bounds, page.Height, "HPOS", "VPOS", WidthAttribute, HeightAttribute);
 
         for (var index = 0; index < block.Lines.Count; index++)
         {
@@ -125,7 +131,7 @@ internal static class AltoExporter
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"line_{page.PageNumber}_{block.ReadingOrder}_{lineNumber}"));
-        LayoutExportXml.WriteBox(writer, line.Bounds, page.Height, "HPOS", "VPOS", "WIDTH", "HEIGHT");
+        LayoutExportXml.WriteBox(writer, line.Bounds, page.Height, "HPOS", "VPOS", WidthAttribute, HeightAttribute);
 
         for (var index = 0; index < line.Words.Count; index++)
         {
@@ -158,7 +164,7 @@ internal static class AltoExporter
                 CultureInfo.InvariantCulture,
                 $"string_{page.PageNumber}_{block.ReadingOrder}_{lineNumber}_{wordNumber}"));
         Attribute(writer, "CONTENT", word.Text);
-        LayoutExportXml.WriteBox(writer, word.BoundingBox, page.Height, "HPOS", "VPOS", "WIDTH", "HEIGHT");
+        LayoutExportXml.WriteBox(writer, word.BoundingBox, page.Height, "HPOS", "VPOS", WidthAttribute, HeightAttribute);
         End(writer);
     }
 
