@@ -1160,6 +1160,23 @@ internal sealed class JpegDecoder
 
         Array.Clear(coefficients);
 
+        if (!DecodeBaselineDc(ref bits, component, dcTable, quant, coefficients)
+            || !DecodeBaselineAc(ref bits, acTable, quant, coefficients))
+        {
+            return false;
+        }
+
+        Idct(coefficients, samples);
+        return true;
+    }
+
+    private static bool DecodeBaselineDc(
+        ref JpegBits bits,
+        JpegComponent component,
+        JpegHuffman dcTable,
+        int[] quant,
+        int[] coefficients)
+    {
         if (!dcTable.TryRead(ref bits, out var size) || size > 11)
         {
             return false;
@@ -1179,7 +1196,11 @@ internal sealed class JpegDecoder
 
         component.Predictor += difference;
         coefficients[0] = component.Predictor * quant[0];
+        return true;
+    }
 
+    private static bool DecodeBaselineAc(ref JpegBits bits, JpegHuffman acTable, int[] quant, int[] coefficients)
+    {
         var index = 1;
 
         while (index < 64)
@@ -1214,7 +1235,6 @@ internal sealed class JpegDecoder
             index++;
         }
 
-        Idct(coefficients, samples);
         return true;
     }
 
