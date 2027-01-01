@@ -20,7 +20,7 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <param name="SectionNumber">The one-based section number active when the page started.</param>
 /// <param name="SectionTitle">The title of the section active when the page started.</param>
 /// <param name="DocumentTitle">The report title.</param>
-internal sealed record PdfReportPageContextParameters(
+internal readonly record struct PdfReportPageContextParameters(
     PdfPageSize PageSize,
     PdfReportMargins Margins,
     double ContentLeft,
@@ -58,8 +58,6 @@ public sealed class PdfReportPageContext
 {
     internal PdfReportPageContext(PdfReportPageContextParameters parameters)
     {
-        ArgumentNullException.ThrowIfNull(parameters);
-
         PageSize = parameters.PageSize;
         Margins = parameters.Margins;
         ContentLeft = parameters.ContentLeft;

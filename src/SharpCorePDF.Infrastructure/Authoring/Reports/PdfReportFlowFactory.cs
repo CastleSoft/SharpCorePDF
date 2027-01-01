@@ -12,7 +12,7 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <param name="KeepWithNext">Whether the heading avoids being left alone at the foot of a page.</param>
 /// <param name="IsOpen">Whether the bookmark is open by default.</param>
 /// <param name="Options">The alignment, spacing and break policy; the defaults when omitted.</param>
-internal sealed record PdfReportHeadingParameters(
+internal readonly record struct PdfReportHeadingParameters(
     IEnumerable<PdfReportInline> Inlines,
     string? Title,
     int Level,
@@ -46,8 +46,6 @@ internal static class PdfReportFlowFactory
 
     public static PdfReportHeadingElement Heading(PdfReportHeadingParameters parameters)
     {
-        ArgumentNullException.ThrowIfNull(parameters);
-
         ValidateHeadingLevel(parameters.Level);
         ValidateHeadingAnchor(parameters.Anchor);
 

@@ -81,7 +81,7 @@ public sealed class PdfReportBandContext
         Height = parameters.Height;
     }
 
-    private sealed record BandParameters(
+    private readonly record struct BandParameters(
         int PageNumber,
         int PageCount,
         int DisplayPageNumber,

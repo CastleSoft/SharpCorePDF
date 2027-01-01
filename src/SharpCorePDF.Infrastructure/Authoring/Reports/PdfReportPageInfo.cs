@@ -12,7 +12,7 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <param name="SectionNumber">The one-based section number.</param>
 /// <param name="SectionTitle">The section title.</param>
 /// <param name="DocumentTitle">The report title.</param>
-internal sealed record PdfReportPageInfoParameters(
+internal readonly record struct PdfReportPageInfoParameters(
     PdfPageSize PageSize,
     PdfReportResolvedTemplate Template,
     int PageNumber,
@@ -28,8 +28,6 @@ internal sealed class PdfReportPageInfo
 {
     public PdfReportPageInfo(PdfReportPageInfoParameters parameters)
     {
-        ArgumentNullException.ThrowIfNull(parameters);
-
         PageSize = parameters.PageSize;
         Template = parameters.Template;
         PageNumber = parameters.PageNumber;
