@@ -1034,12 +1034,13 @@ internal static class JpxSamples
     {
         if (!JpxTier1.TryDecode(
                 [.. block.Data],
-                area.Width,
-                area.Height,
-                state.Orientation,
-                block.BitPlanes,
-                block.Passes,
-                0,
+                new JpxTier1.Parameters(
+                    area.Width,
+                    area.Height,
+                    state.Orientation,
+                    block.BitPlanes,
+                    block.Passes,
+                    0),
                 out var coefficients))
         {
             return false;
