@@ -164,40 +164,54 @@ internal static class JpxSamples
     /// <returns><see langword="true"/> when every part of the codestream is one this build reconstructs.</returns>
     private static bool Supports(JpxLayout layout)
     {
-        var quantizationSupported = layout.Reversible
+        return SupportsQuantization(layout)
+            && SupportsCodingParameters(layout)
+            && SupportsGeometry(layout)
+            && SupportsTileExtent(layout)
+            && SupportsSubBands(layout)
+            && SupportsComponents(layout);
+    }
+
+    private static bool SupportsQuantization(JpxLayout layout) =>
+        layout.Reversible
             ? layout.QuantizationStyle == 0
             : layout.QuantizationStyle is 1 or 2;
 
-        if (!quantizationSupported
-            || layout.DecompositionLevels is < 0 or > 30
-            || layout.CodingStyle != 0
-            || layout.ProgressionOrder != 0
-            || layout.CodeBlockStyle != 0
-            || (layout.ComponentTransform && layout.Components.Length != 3)
-            || layout.OriginX != 0
-            || layout.OriginY != 0
-            || layout.TileOriginX != 0
-            || layout.TileOriginY != 0
-            || layout.HasComponentOverrides
-            || layout.Layers < 1
-            || layout.TilePartOffset < 0
-            || layout.CodeBlockWidthExponent is < 0 or > 8
-            || layout.CodeBlockHeightExponent is < 0 or > 8
-            || layout.Components.Length is not (1 or 3 or 4)
-            || layout.SubBandExponents.Length != 1 + (3 * layout.DecompositionLevels)
-            || layout.SubBandMantissas.Length != layout.SubBandExponents.Length)
-        {
-            return false;
-        }
+    private static bool SupportsCodingParameters(JpxLayout layout)
+    {
+        return layout.DecompositionLevels is >= 0 and <= 30
+            && layout.CodingStyle == 0
+            && layout.ProgressionOrder == 0
+            && layout.CodeBlockStyle == 0
+            && layout.CodeBlockWidthExponent is >= 0 and <= 8
+            && layout.CodeBlockHeightExponent is >= 0 and <= 8
+            && layout.SubBandExponents.Length == 1 + (3 * layout.DecompositionLevels)
+            && layout.SubBandMantissas.Length == layout.SubBandExponents.Length;
+    }
 
-        // The packet walk reads one default precinct of 2^15 samples per resolution; a tile wider or taller
-        // than that would carry more than one.
-        if (Math.Min(layout.TileWidth, layout.Width) > (1 << 15)
-            || Math.Min(layout.TileHeight, layout.Height) > (1 << 15))
-        {
-            return false;
-        }
+    private static bool SupportsGeometry(JpxLayout layout)
+    {
+        return !(layout.ComponentTransform && layout.Components.Length != 3)
+            && layout.OriginX == 0
+            && layout.OriginY == 0
+            && layout.TileOriginX == 0
+            && layout.TileOriginY == 0
+            && !layout.HasComponentOverrides
+            && layout.Layers >= 1
+            && layout.TilePartOffset >= 0
+            && layout.Components.Length is 1 or 3 or 4;
+    }
 
+    // The packet walk reads one default precinct of 2^15 samples per resolution; a tile wider or taller
+    // than that would carry more than one.
+    private static bool SupportsTileExtent(JpxLayout layout)
+    {
+        return Math.Min(layout.TileWidth, layout.Width) <= (1 << 15)
+            && Math.Min(layout.TileHeight, layout.Height) <= (1 << 15);
+    }
+
+    private static bool SupportsSubBands(JpxLayout layout)
+    {
         foreach (var exponent in layout.SubBandExponents)
         {
             var bitPlanes = exponent + layout.GuardBits - 1;
@@ -208,8 +222,13 @@ internal static class JpxSamples
             }
         }
 
-        // One sample per pixel per component is what the read model can interleave; a subsampled component
-        // would need an upsampling rule this library does not state.
+        return true;
+    }
+
+    // One sample per pixel per component is what the read model can interleave; a subsampled component
+    // would need an upsampling rule this library does not state.
+    private static bool SupportsComponents(JpxLayout layout)
+    {
         foreach (var component in layout.Components)
         {
             if (component.HorizontalSubsampling != 1 || component.VerticalSubsampling != 1)
