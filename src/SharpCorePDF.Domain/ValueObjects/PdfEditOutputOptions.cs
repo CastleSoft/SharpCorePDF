@@ -112,6 +112,17 @@ public sealed record PdfEditOutputOptions
     {
         var errors = new List<string>();
 
+        ValidateVersion(errors);
+        ValidateIdentity(errors);
+        ValidateIncrementalUpdate(errors);
+        ValidateEncryptionAndProfile(errors);
+        ValidateOutputIntent(errors);
+        ValidateAssociatedFileRelationship(errors);
+        return errors;
+    }
+
+    private void ValidateVersion(List<string> errors)
+    {
         if (TargetVersion.CompareTo(PdfVersion.V1_4) < 0)
         {
             errors.Add(
@@ -122,7 +133,10 @@ public sealed record PdfEditOutputOptions
         {
             errors.Add($"target version {TargetVersion} is not a known PDF version.");
         }
+    }
 
+    private void ValidateIdentity(List<string> errors)
+    {
         if (Producer is not null && string.IsNullOrWhiteSpace(Producer))
         {
             errors.Add("the producer must be a non-empty string when it is set.");
@@ -132,7 +146,10 @@ public sealed record PdfEditOutputOptions
         {
             errors.Add("the document identifier must be a non-empty string when it is set.");
         }
+    }
 
+    private void ValidateIncrementalUpdate(List<string> errors)
+    {
         if (UseIncrementalUpdate && Encryption is not null)
         {
             errors.Add(
@@ -144,7 +161,10 @@ public sealed record PdfEditOutputOptions
             errors.Add(
                 "an incremental update cannot be written for a PDF/A profile: the profile fixes the header version and the metadata of the whole document, which a revision appended to an earlier one cannot change.");
         }
+    }
 
+    private void ValidateEncryptionAndProfile(List<string> errors)
+    {
         if (Encryption is { } encryption)
         {
             // The encryption has to be told the version, because the crypt filters of AES-128 and
@@ -165,7 +185,10 @@ public sealed record PdfEditOutputOptions
                     $"the PDF/A profile {profile} cannot be combined with encryption: ISO 19005 requires an archival document to be readable without a password.");
             }
         }
+    }
 
+    private void ValidateOutputIntent(List<string> errors)
+    {
         if (OutputIntent is { } intent)
         {
             if (PdfAProfile is null)
@@ -176,7 +199,10 @@ public sealed record PdfEditOutputOptions
 
             errors.AddRange(intent.Validate());
         }
+    }
 
+    private void ValidateAssociatedFileRelationship(List<string> errors)
+    {
         if (!Enum.IsDefined(AssociatedFileRelationship))
         {
             errors.Add(
@@ -189,7 +215,5 @@ public sealed record PdfEditOutputOptions
             errors.Add(
                 "an associated-file relationship is written only for PDF/A-3b, the one profile that allows embedded files.");
         }
-
-        return errors;
     }
 }
