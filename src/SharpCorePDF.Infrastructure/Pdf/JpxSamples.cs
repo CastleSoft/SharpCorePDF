@@ -641,10 +641,24 @@ internal static class JpxSamples
         var bandStep = (float)((1.0 + (mantissa / 2048.0)) * Math.Pow(2.0, component.Precision - exponent));
         var quantizationStep = 0.5f * bandStep;
 
-        return new BandState(
-            bounds.X0, bounds.Y0, width, height,
-            gridX0, gridY0, grid.BlockWidth, grid.BlockHeight, across, down,
-            bounds.BufferX, bounds.BufferY, bitPlanes, grid.Orientation, quantizationStep);
+        return new BandState(new BandState.Definition
+        {
+            X0 = bounds.X0,
+            Y0 = bounds.Y0,
+            Width = width,
+            Height = height,
+            GridX0 = gridX0,
+            GridY0 = gridY0,
+            BlockWidth = grid.BlockWidth,
+            BlockHeight = grid.BlockHeight,
+            BlocksAcross = across,
+            BlocksDown = down,
+            BufferX = bounds.BufferX,
+            BufferY = bounds.BufferY,
+            BitPlanes = bitPlanes,
+            Orientation = grid.Orientation,
+            QuantizationStep = quantizationStep,
+        });
     }
 
     /// <summary>Decodes every band of a tile component and applies its inverse wavelet.</summary>
@@ -1110,61 +1124,66 @@ internal static class JpxSamples
     private sealed class BandState
     {
         /// <summary>Initializes the state of one band.</summary>
-        /// <param name="x0">The band's horizontal origin in component coordinates.</param>
-        /// <param name="y0">The band's vertical origin in component coordinates.</param>
-        /// <param name="width">The band's width in coefficients.</param>
-        /// <param name="height">The band's height in coefficients.</param>
-        /// <param name="gridX0">The code-block grid's horizontal origin, aligned to the block width.</param>
-        /// <param name="gridY0">The code-block grid's vertical origin, aligned to the block height.</param>
-        /// <param name="blockWidth">The code-block width.</param>
-        /// <param name="blockHeight">The code-block height.</param>
-        /// <param name="blocksAcross">How many code-blocks the band states across.</param>
-        /// <param name="blocksDown">How many code-block rows the band states.</param>
-        /// <param name="bufferX">Where the band starts horizontally in the tile component's buffer.</param>
-        /// <param name="bufferY">Where the band starts vertically in the tile component's buffer.</param>
-        /// <param name="bitPlanes">The number of bit-planes the band's exponent and guard bits state.</param>
-        /// <param name="orientation">The sub-band orientation: <c>0</c> LL, <c>1</c> HL, <c>2</c> LH, <c>3</c> HH.</param>
-        /// <param name="quantizationStep">Half the band's quantization step, applied to irreversible tier-1 values.</param>
-        public BandState(
-            int x0,
-            int y0,
-            int width,
-            int height,
-            int gridX0,
-            int gridY0,
-            int blockWidth,
-            int blockHeight,
-            int blocksAcross,
-            int blocksDown,
-            int bufferX,
-            int bufferY,
-            int bitPlanes,
-            int orientation,
-            float quantizationStep)
+        /// <param name="definition">The geometry, orientation and quantization the band is created from.</param>
+        public BandState(Definition definition)
         {
-            X0 = x0;
-            Y0 = y0;
-            Width = width;
-            Height = height;
-            GridX0 = gridX0;
-            GridY0 = gridY0;
-            BlockWidth = blockWidth;
-            BlockHeight = blockHeight;
-            BlocksAcross = blocksAcross;
-            BlocksDown = blocksDown;
-            BufferX = bufferX;
-            BufferY = bufferY;
-            BitPlanes = bitPlanes;
-            Orientation = orientation;
-            QuantizationStep = quantizationStep;
-            Inclusion = new JpxTagTree(blocksAcross, blocksDown);
-            ZeroPlanes = new JpxTagTree(blocksAcross, blocksDown);
-            Blocks = new CodeBlock[blocksAcross * blocksDown];
+            X0 = definition.X0;
+            Y0 = definition.Y0;
+            Width = definition.Width;
+            Height = definition.Height;
+            GridX0 = definition.GridX0;
+            GridY0 = definition.GridY0;
+            BlockWidth = definition.BlockWidth;
+            BlockHeight = definition.BlockHeight;
+            BlocksAcross = definition.BlocksAcross;
+            BlocksDown = definition.BlocksDown;
+            BufferX = definition.BufferX;
+            BufferY = definition.BufferY;
+            BitPlanes = definition.BitPlanes;
+            Orientation = definition.Orientation;
+            QuantizationStep = definition.QuantizationStep;
+            Inclusion = new JpxTagTree(definition.BlocksAcross, definition.BlocksDown);
+            ZeroPlanes = new JpxTagTree(definition.BlocksAcross, definition.BlocksDown);
+            Blocks = new CodeBlock[definition.BlocksAcross * definition.BlocksDown];
 
             for (var index = 0; index < Blocks.Length; index++)
             {
                 Blocks[index] = new CodeBlock();
             }
+        }
+
+        /// <summary>The geometry, orientation and quantization a <see cref="BandState"/> is created from.</summary>
+        public sealed class Definition
+        {
+            public required int X0 { get; init; }
+
+            public required int Y0 { get; init; }
+
+            public required int Width { get; init; }
+
+            public required int Height { get; init; }
+
+            public required int GridX0 { get; init; }
+
+            public required int GridY0 { get; init; }
+
+            public required int BlockWidth { get; init; }
+
+            public required int BlockHeight { get; init; }
+
+            public required int BlocksAcross { get; init; }
+
+            public required int BlocksDown { get; init; }
+
+            public required int BufferX { get; init; }
+
+            public required int BufferY { get; init; }
+
+            public required int BitPlanes { get; init; }
+
+            public required int Orientation { get; init; }
+
+            public required float QuantizationStep { get; init; }
         }
 
         /// <summary>The band's horizontal origin in component coordinates.</summary>
