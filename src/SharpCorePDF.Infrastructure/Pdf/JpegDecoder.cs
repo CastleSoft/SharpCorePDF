@@ -669,34 +669,54 @@ internal sealed class JpegDecoder
                 return false;
             }
 
-            component.Stride = mcuColumns * 8 * component.H;
-            component.Plane = new byte[component.Stride * mcuRows * 8 * component.V];
-
-            for (var blockY = 0; blockY < component.BlocksY; blockY++)
-            {
-                for (var blockX = 0; blockX < component.BlocksX; blockX++)
-                {
-                    var coefficients = component.Coefficients.AsSpan(((blockY * component.BlocksX) + blockX) * 64, 64);
-
-                    for (var index = 0; index < 64; index++)
-                    {
-                        coefficients[index] *= quant[index];
-                    }
-
-                    Idct(coefficients, samples);
-
-                    var x = blockX * 8;
-                    var y = blockY * 8;
-
-                    for (var row = 0; row < 8; row++)
-                    {
-                        samples.AsSpan(row * 8, 8).CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
-                    }
-                }
-            }
+            ReconstructComponent(component, quant, mcuColumns, mcuRows, samples);
         }
 
         return true;
+    }
+
+    private static void ReconstructComponent(
+        JpegComponent component,
+        int[] quant,
+        int mcuColumns,
+        int mcuRows,
+        byte[] samples)
+    {
+        component.Stride = mcuColumns * 8 * component.H;
+        component.Plane = new byte[component.Stride * mcuRows * 8 * component.V];
+
+        for (var blockY = 0; blockY < component.BlocksY; blockY++)
+        {
+            for (var blockX = 0; blockX < component.BlocksX; blockX++)
+            {
+                ReconstructBlock(component, quant, blockY, blockX, samples);
+            }
+        }
+    }
+
+    private static void ReconstructBlock(
+        JpegComponent component,
+        int[] quant,
+        int blockY,
+        int blockX,
+        byte[] samples)
+    {
+        var coefficients = component.Coefficients.AsSpan(((blockY * component.BlocksX) + blockX) * 64, 64);
+
+        for (var index = 0; index < 64; index++)
+        {
+            coefficients[index] *= quant[index];
+        }
+
+        Idct(coefficients, samples);
+
+        var x = blockX * 8;
+        var y = blockY * 8;
+
+        for (var row = 0; row < 8; row++)
+        {
+            samples.AsSpan(row * 8, 8).CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
+        }
     }
 
     private bool DecodeProgressiveScan(int dataStart, out int nextOffset)
