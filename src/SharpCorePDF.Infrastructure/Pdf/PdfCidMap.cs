@@ -43,57 +43,82 @@ internal sealed class PdfCidMap
 
         foreach (var token in PdfCMapTokens.Split(data))
         {
-            switch (token)
-            {
-                case "begincidchar":
-                    section = 1;
-                    operands.Clear();
-                    continue;
-
-                case "begincidrange":
-                    section = 2;
-                    operands.Clear();
-                    continue;
-
-                case "begincodespacerange":
-                    section = 3;
-                    operands.Clear();
-                    continue;
-
-                case "endcidchar" or "endcidrange" or "endcodespacerange":
-                    section = 0;
-                    operands.Clear();
-                    continue;
-
-                case "[" or "]" or "{" or "}":
-                    continue;
-            }
-
-            if (section == 0)
-            {
-                continue;
-            }
-
-            operands.Add(token);
-
-            if (section == 1 && operands.Count == 2)
-            {
-                map.AddChar(operands[0], operands[1]);
-                operands.Clear();
-            }
-            else if (section == 2 && operands.Count == 3)
-            {
-                map.AddRange(operands[0], operands[1], operands[2]);
-                operands.Clear();
-            }
-            else if (section == 3 && operands.Count == 2)
-            {
-                map.AddCodespace(operands[0]);
-                operands.Clear();
-            }
+            ProcessToken(map, token, ref section, operands);
         }
 
         return map.ranges.Count > 0 || map.single.Count > 0 ? map : null;
+    }
+
+    private static void ProcessToken(PdfCidMap map, string token, ref int section, List<string> operands)
+    {
+        if (TryApplySectionKeyword(token, ref section, operands))
+        {
+            return;
+        }
+
+        if (token is "[" or "]" or "{" or "}" || section == 0)
+        {
+            return;
+        }
+
+        operands.Add(token);
+
+        if (TryCompleteEntry(map, section, operands))
+        {
+            operands.Clear();
+        }
+    }
+
+    private static bool TryApplySectionKeyword(string token, ref int section, List<string> operands)
+    {
+        switch (token)
+        {
+            case "begincidchar":
+                section = 1;
+                operands.Clear();
+                return true;
+
+            case "begincidrange":
+                section = 2;
+                operands.Clear();
+                return true;
+
+            case "begincodespacerange":
+                section = 3;
+                operands.Clear();
+                return true;
+
+            case "endcidchar" or "endcidrange" or "endcodespacerange":
+                section = 0;
+                operands.Clear();
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryCompleteEntry(PdfCidMap map, int section, List<string> operands)
+    {
+        if (section == 1 && operands.Count == 2)
+        {
+            map.AddChar(operands[0], operands[1]);
+            return true;
+        }
+
+        if (section == 2 && operands.Count == 3)
+        {
+            map.AddRange(operands[0], operands[1], operands[2]);
+            return true;
+        }
+
+        if (section == 3 && operands.Count == 2)
+        {
+            map.AddCodespace(operands[0]);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Finds the CID one code names.</summary>
