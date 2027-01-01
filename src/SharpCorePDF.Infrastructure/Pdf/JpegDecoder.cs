@@ -1201,17 +1201,7 @@ internal sealed class JpegDecoder
     {
         for (var component = 0; component < samples.Length; component++)
         {
-            var source = components[component];
-            samples[component] = Sample(
-                source.Plane,
-                source.Stride,
-                source.Stride == 0 ? 0 : source.Plane.Length / source.Stride,
-                x,
-                y,
-                source.H,
-                source.V,
-                maxH,
-                maxV);
+            samples[component] = Sample(components[component], x, y, maxH, maxV);
         }
     }
 
@@ -1274,17 +1264,14 @@ internal sealed class JpegDecoder
     /// even output position takes three parts of its sample and one of the neighbour before it, an odd one
     /// three parts and one of the neighbour after it, rounded as libjpeg rounds.
     /// </summary>
-    private static int Sample(
-        byte[] plane,
-        int stride,
-        int rows,
-        int x,
-        int y,
-        int horizontal,
-        int vertical,
-        int maxH,
-        int maxV)
+    private static int Sample(JpegComponent source, int x, int y, int maxH, int maxV)
     {
+        var plane = source.Plane;
+        var stride = source.Stride;
+        var rows = stride == 0 ? 0 : plane.Length / stride;
+        var horizontal = source.H;
+        var vertical = source.V;
+
         if (horizontal == maxH && vertical == maxV)
         {
             return plane[(y * stride) + x];
