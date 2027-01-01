@@ -242,6 +242,12 @@ internal sealed class PdfReportStreamingPageSurface : PdfReportPageSurface, IPdf
         return this;
     }
 
+    internal void DrawRectangleCoordinates(double left, double upper, double right, double lower, PdfPaint fill) =>
+        page.DrawReportRectangle(left, upper, right, lower, fill);
+
+    internal void SetClipCoordinates(double left, double upper, double right, double lower, PdfFillRule fillRule) =>
+        page.SetReportClipRectangle(left, upper, right, lower, fillRule);
+
     public override PdfReportPageSurface DrawEllipse(PdfRectangle bounds, PdfPaint? fill, PdfStroke? stroke)
     {
         page.DrawEllipse(bounds, fill, stroke);

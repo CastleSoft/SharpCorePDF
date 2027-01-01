@@ -531,37 +531,55 @@ policies) streaming output is byte-identical to `PdfDocumentBuilder` output, unc
 compressed, including object order; no object-order difference exists for this profile. Streamed paragraph
 lines use a reusable span buffer and single-run lines paint directly through the writer's span text path,
 so the 1,000-page statement with `Page {page} of {pages}` allocates 775 KB in the handler with Flate
-(544 KB uncompressed in the test) against 117,241 KB for the in-memory builder; the 2,000-page control
-allocates 1,439 KB (983 KB uncompressed), scaling with the writer's per-page bookkeeping rather than with
-content height. `docs/measurements.md` section 16 records the harness rows and independent qpdf, pypdf,
+(544 KB uncompressed in the test) against 40,092 KB for the in-memory report layout after issue #80
+(down from 71,584 KB on this branch; the 117,241 KB row in section 16 was an older pre-epic tree); the
+2,000-page control allocates 1,439 KB (983 KB uncompressed), scaling with the writer's per-page
+bookkeeping rather than with content height. `docs/measurements.md` section 16 records the harness rows and independent qpdf, pypdf,
 pdfminer.six and PDFium checks (`report-streaming.pdf` is byte-identical to `report-layout.pdf`).
 
 Rich flow constructs paint through the shared page surface: the planner emits styled text, rectangles,
 lines, images and link annotations as `PdfReportPageOperation` values, and each backend paints them.
 Link annotations and heading outline entries (collected through `AddBookmark`) are resolved at
 completion by the streaming writer; nothing retains a page canvas or its drawing operations after a page
-is emitted. For a 1,000-page mixed rich-flow report (inline runs, nested lists, callouts, an inline image,
-a heading/bookmark and a footnote on every page, two-pass `Page {page} of {pages}`) the reproducible
-`--report-flow` harness measured 102,468 KB allocated in the handler, 449.76 ms wall, 1,417,702 B Flate
-output and 5.11 MB live after GC; the 2,000-page control with the footnote quota raised allocated
-204,580 KB, 278.63 ms (median), 2,839,166 B and 9.74 MB live; live after GC includes the caller's
-prebuilt report model and the heading/bookmark records the streaming writer retains until completion.
-Allocation scales with pages (about 100 KB per page from per-page rich layout objects
-that become garbage) and not with retained page canvases; `PdfReportFlowTests` adds a bounded
-per-page allocation guard for the same shape. `docs/measurements.md` section 18 records the full rows,
-deterministic SHA-256 and independent checks; `report-flow-builder.pdf` and `report-flow-streaming.pdf`
-are validated by `validate-flow-report.py` with qpdf, pypdf, pdfminer.six, MuPDF and PDFium, including
-rendered-page equality between the backends and the two independent rasterisers.
+is emitted. The planner reuses pooled rich-text line, word and fragment workspaces across paragraphs and
+pages, avoids per-item closure, LINQ, marker-string and anchor allocations, and the streaming page
+serializes lines, rectangles, paths and clips directly without converting path objects; image keys are
+cached per prepared image/content and clipped to pooled buffers. For a 1,000-page mixed rich-flow report
+(inline runs, nested lists, callouts, an inline image, a heading/bookmark and a footnote on every page,
+two-pass `Page {page} of {pages}`) the reproducible `--report-flow` harness measures 9,571 KB allocated in
+the handler, 321 ms wall, 1,417,702 B Flate output and 5.13 MB live after GC (down from 102,468 KB in
+1.14.0); the 2,000-page control with the footnote quota raised allocates 19,004 KB, 247 ms (median),
+2,839,166 B and 9.90 MB live, scaling linearly at about 9.6 KB per page. Live after GC includes the
+caller's prebuilt report model and the heading/bookmark records the streaming writer retains until
+completion, so retained state is bounded by `MaxOutlines`/`MaxLinks` and the layout quotas; the hard
+handler budget is 10 MiB for 1,000 pages and 20 MiB for the 2,000-page scaling control, enforced by
+`PdfReportFlowTests` on both target frameworks (`docs/adr/0016-streaming-memory-budgets.md`). What still
+scales with content is the caller's model, retained outline/bookmark state and per-page transient
+planner/page objects, not page canvases or drawing operations. `docs/measurements.md` section 18 records
+the full before/after rows, cost-centre profile, deterministic SHA-256 and independent checks;
+`report-flow-builder.pdf` and `report-flow-streaming.pdf` are validated by `validate-flow-report.py` with
+qpdf, pypdf, pdfminer.six, MuPDF and PDFium, including rendered-page equality between the backends and the
+two independent rasterisers.
 
 The visual table path is also byte-identical between the builder and streaming backends, uncompressed and
-Flate compressed, and repeats deterministically. A 100-page styled 5-column table (2,100 rows with borders,
-alternating fills, a repeated header and repeated image cells) measures 45,953 KB allocated transiently in
-the handler, 223 ms wall time, 295,360 bytes output and 2.52 MB live after GC in the reproducible harness
-(`docs/measurements.md` section 19); the 200-page control allocates 91,168 KB and stays 4.73 MB live. The
-allocation is per-row transient row layouts and paint operations discarded after each page, while the
-retained state is the caller's model, the header/footer layouts and the current page chunk; the test
-asserts a 64 MiB handler allocation ceiling for the 100-page table and the measurement records the live
-retained figure. The counting pass allocates no page operations and never invokes custom cell painters.
+Flate compressed, and repeats deterministically. The planner measures intrinsic text without per-line
+arrays, resolves each cell's text style once, reuses pooled page-cell snapshots and border-collapse
+buffers, keeps the graphics state in fields/struct snapshots and serializes fills, borders, text spans and
+rectangular clips directly on the streaming page without per-cell path or wrapper objects. A 100-page
+styled 5-column table (2,100 rows with borders, alternating fills, a repeated header and repeated image
+cells) now allocates 7,071 KB in the `--report-tables` harness (down from a 34,208 KB same-branch baseline,
+and 45,953 KB in 1.14.0): 203 ms wall time, 295,360 bytes output and 2.51 MB live after GC
+(`docs/measurements.md` section 19 update). The 200-page control allocates 13,838 KB and stays 4.73 MB
+live; the 1,000-page and 2,000-page `--report-visual` controls allocate 67,957 KB (603.91 ms, 2,907,041 B)
+and 135,698 KB (1,162.16 ms, 5,813,342 B), about 66 KiB per page, with unchanged deterministic bytes.
+What remains is the caller's prebuilt row model and writer bookkeeping (live after GC 22.45 MB/44.64 MB),
+two normalized grid builds per two-pass render (about 27 KiB/page), and bounded transient row metrics;
+the hard regression budget is 100 KiB per page (102,400 bytes/page) at 100, 1,000 and 2,000 pages, and the
+100-page test also asserts builder/streaming byte parity. The counting pass allocates no page operations
+and never invokes custom cell painters. All of these workload budgets, together with text/report streaming,
+navigation, composition and in-memory ceilings, are checked by the scheduled `perf.yml` job running
+`tools/SharpCorePDF.Measure -- --memory-budgets --json ...` and `docs/tools/check-memory-budgets.py`; see
+`docs/measurements.md` section 22 and ADR-0016 for the ceilings and the reviewed update process.
 
 The page-template and composition profile is byte-identical between the builder and streaming backends,
 uncompressed and Flate compressed, and repeats deterministically. The 1,000-page templated statement with
@@ -772,8 +790,12 @@ inline objects around which paragraphs wrap; table cells stay text-only except t
 model, and template margins can change between pages while a paragraph or table crossing onto a different
 template keeps its initial wrap width. Use `PdfDocumentBuilder` for fixed-position drawings and images, or
 a reporting library when a general layout engine is required. Both backends exist: `Render(PdfDocumentBuilder)`
-holds the report in the builder until `ToArray` or `SaveAsync` returns, while `RenderAsync`/`RenderToWriterAsync`
-emit bounded-memory pages through `PdfStreamingDocumentWriter` (Chapter 12). Custom bands, template
+holds the report in the builder until `ToArray` or `SaveAsync` returns and is explicitly not bounded (the
+builder retains every page canvas and drawing operation; issue #80 reduced its 1,000-page statement from
+94,167 KB to 34,686 KB uncompressed and its 42-line report layout from 71,584 KB to 40,092 KB but those
+still scale with all pages), while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory pages through
+`PdfStreamingDocumentWriter` (Chapter 12; hundreds of KB for the same statement). Use streaming for large
+reports; see ADR-0016 and `docs/measurements.md` section 14 update. Custom bands, template
 painters, `{pages}`, tables of contents and internal anchor links need the final page count and use
 two-pass streaming; single-pass refuses them rather than passing an unknown total. Custom cell painters
 run only during emission.

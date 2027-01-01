@@ -19,6 +19,7 @@ internal sealed class AuthoringResources
     private readonly Dictionary<PdfTypeface, FontResource> embedded = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<StandardFont, FontResource> standard = [];
     private readonly Dictionary<string, ImageResource> images = new(StringComparer.Ordinal);
+    private readonly Dictionary<IEmbeddedImage, ImageResource> imagesByContent = new(ReferenceEqualityComparer.Instance);
     private readonly List<FontResource> fontsInOrder = [];
     private readonly List<ImageResource> imagesInOrder = [];
     private int fontCount;
@@ -76,6 +77,11 @@ internal sealed class AuthoringResources
     /// <returns>The resource.</returns>
     public ImageResource UseImage(IEmbeddedImage image)
     {
+        if (imagesByContent.TryGetValue(image, out var cached))
+        {
+            return cached;
+        }
+
         var key = EmbeddedImage.KeyFor(image);
 
         if (!images.TryGetValue(key, out var resource))
@@ -86,6 +92,7 @@ internal sealed class AuthoringResources
             imagesInOrder.Add(resource);
         }
 
+        imagesByContent[image] = resource;
         return resource;
     }
 

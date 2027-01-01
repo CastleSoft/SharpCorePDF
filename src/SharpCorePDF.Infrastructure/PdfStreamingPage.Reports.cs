@@ -37,6 +37,39 @@ public sealed partial class PdfStreamingPage
         }
     }
 
+    internal void DrawReportRectangle(double left, double upper, double right, double lower, PdfPaint fill)
+    {
+        ArgumentNullException.ThrowIfNull(fill);
+        owner.EnsurePageActive(this);
+        PageDrawing.ValidatePosition(left, upper, nameof(left), nameof(upper));
+        PageDrawing.ValidatePosition(right, lower, nameof(right), nameof(lower));
+
+        if (right - left <= 0d || lower - upper <= 0d)
+        {
+            throw new ArgumentException(
+                "A rectangle drawn on a page needs a width and a height greater than zero.",
+                nameof(left));
+        }
+
+        owner.ContentBuilder.DrawCanvasRectangle(left, upper, right, lower, Height, fill, stroke: null);
+    }
+
+    internal void SetReportClipRectangle(double left, double upper, double right, double lower, PdfFillRule fillRule)
+    {
+        owner.EnsurePageActive(this);
+        PageDrawing.ValidatePosition(left, upper, nameof(left), nameof(upper));
+        PageDrawing.ValidatePosition(right, lower, nameof(right), nameof(lower));
+
+        if (right - left <= 0d || lower - upper <= 0d)
+        {
+            throw new ArgumentException(
+                "A clipping rectangle drawn on a page needs a width and a height greater than zero.",
+                nameof(left));
+        }
+
+        owner.ContentBuilder.SetCanvasClipRectangle(left, upper, right, lower, Height, fillRule);
+    }
+
     internal void DrawReportTextSpan(PdfTextStyle style, ReadOnlySpan<char> text, double x, double y)
     {
         ArgumentNullException.ThrowIfNull(style);

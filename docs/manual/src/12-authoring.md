@@ -228,7 +228,14 @@ bookkeeping are kept, while the content buffer and write buffers are reused.
 page count (default 100,000) and `MaxPageContentBytes` caps one page's uncompressed content stream while it
 is drawn (default 16 MiB). In the repository's measurement
 of a 1,000-page statement the handler allocated 285 KB uncompressed and 512 KB with Flate compression,
-against 94,094 KB and 60,360 KB for the in-memory builder; see `docs/measurements.md` section 14.
+against 34,686 KB and 14,931 KB for the in-memory builder after issue #80 (baseline 94,167 KB and
+60,462 KB on this branch; `SaveAsync` avoids the final output array). In-memory mode is not bounded: it
+retains every page canvas and its operations until the document is written, so use the streaming writer
+for large reports; see `docs/measurements.md` section 14 update and ADR-0016. The allocation ceilings for
+text streaming, two-pass report streaming, navigation, visual tables, rich flow, composition and the
+in-memory baseline are enforced by the scheduled `perf.yml` gate via
+`tools/SharpCorePDF.Measure -- --memory-budgets --json ...` and `docs/tools/check-memory-budgets.py`
+(`docs/measurements.md` section 22).
 
 `LeaveOpen` defaults to `false`, so disposing the writer disposes the destination unless the caller sets
 it to `true`. The streaming writer writes fixed-position drawn pages, link annotations, bookmarks,
@@ -302,7 +309,13 @@ annotations across all pages), `MaxOutlines` (10,000 bookmarks), `MaxOutlineDept
 `PdfOutline.MaximumDepth`) and `MaxXmpBytes` (16 MiB). A limit is checked when the link, bookmark or packet
 is added, so a report fails at the offending page rather than after writing the document. The
 `MaxPageContentBytes` and `MaxPages` limits and all cancellation, backpressure and partial-output rules
-above apply unchanged while completion writes the XMP, outline and annotation objects.
+above apply unchanged while completion writes the XMP, outline and annotation objects. Links, page link
+ranges and bookmarks are held in compact chunked structs (no per-entry destination/dictionary graph) and
+completion serializes annotations, outline entries and the XMP stream directly into reusable buffers, so a
+1,000-page report with 1,000 links, 11 bookmarks and XMP allocates about 541–769 KiB in total and adds
+about 261–270 KiB of navigation state over the plain statement (`docs/measurements.md` section 17, issue
+#77). Retained state still scales with the number of links/bookmarks and their string lengths; the quotas
+above are the hard caps. Byte output is unchanged from 1.14.0 for the same fixed metadata.
 
 The shared report page surface is wired to these writer-level methods. A report link annotation paint
 on the surface becomes `PdfStreamingPage.AddLink` for the active page (a URI action or a `GoTo` action
@@ -393,6 +406,16 @@ bookmarks, document information and an optional XMP packet; it still does not im
 document carrying links, an outline and a caller-supplied XMP packet converts to PDF/A with the same
 `PdfAWriter` path: the caller's packet is replaced by the profile packet, links and bookmarks survive the
 rewrite, and the result validates with veraPDF (see `docs/measurements.md` section 17). `PdfReportLayout` (Chapter 28) streams its paragraphs, tables, templates, sections, closing and composition blocks, bands and rich flow blocks through this writer with `RenderAsync`/`RenderToWriterAsync`, including link annotations, heading bookmarks and two-pass table-of-contents and anchor page numbers.
+The report flow path builds on the same forward-only writer: `PdfReportLayout` rich-flow planning reuses
+pooled wrapping workspaces and the streaming page writes lines, rectangles, paths and clips directly into
+the content-stream buffer while caching image keys, so the 1,000-page mixed rich-flow workload allocates
+about 9.6 KB per page (9,571 KB total, 10 MiB hard budget; ADR-0016 and `docs/measurements.md` section 18).
+Styled visual tables likewise pool page-cell snapshots, reuse style/paint/border-cache entries and serialize
+rectangles, border lines and rectangular clips directly, keeping the 1,000-page styled statement at about
+66 KiB per page (67,957 KB total; 135,698 KB for 2,000 pages) under a 100 KiB/page hard budget (ADR-0016
+and `docs/measurements.md` sections 19 and 21).
+Detailed capacity and quota notes stay in Chapter 28.
+
 ## The surface at a glance
 
 | Member | What it does |

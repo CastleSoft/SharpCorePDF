@@ -24,6 +24,26 @@ internal static class PageContentWriter
     public static byte[] Write(PdfPageCanvas page, PageResources resources, IncrementalHash hash)
     {
         var content = new ContentStreamBuilder();
+        Write(page, resources, hash, content);
+        return content.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes the content stream of a page into a reusable builder and appends it to the digest.</summary>
+    /// <param name="page">The page.</param>
+    /// <param name="resources">The resources the page selects, which receive every face and image it uses.</param>
+    /// <param name="hash">The digest of the document, which receives the bytes.</param>
+    /// <param name="content">The builder to reset and fill; its capacity is kept for the next page.</param>
+    public static void Write(
+        PdfPageCanvas page,
+        PageResources resources,
+        IncrementalHash hash,
+        ContentStreamBuilder content)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(hash);
+        ArgumentNullException.ThrowIfNull(content);
+        content.Reset();
 
         foreach (var operation in page.Operations)
         {
@@ -62,7 +82,7 @@ internal static class PageContentWriter
                     break;
 
                 case ClipOperation clip:
-                    content.SetClip(PageDrawing.ToPdfPath(clip.Path, page.Height), clip.FillRule);
+                    content.GraphicsState.SetCanvasClip(clip.Path, page.Height, clip.FillRule);
                     break;
 
                 case TransformOperation transform:
@@ -77,7 +97,7 @@ internal static class PageContentWriter
 
                 case SelectedColourPathOperation selected:
                     // No colour operator: the path is painted with whatever the last selection stated.
-                    content.Append(PageDrawing.ToPdfPath(selected.Path, page.Height));
+                    content.AppendCanvasPath(selected.Path, page.Height);
                     content.WriteOperator(selected.Stroke ? "S" : "f");
                     break;
 
@@ -92,9 +112,8 @@ internal static class PageContentWriter
         }
 
         resources.AddGraphicsStates(content.Resources);
-        var bytes = content.Build();
-        hash.AppendData(bytes);
-        return bytes;
+        content.EnsureBalanced();
+        hash.AppendData(content.WrittenSpan);
     }
 
     /// <summary>Writes one text operation.</summary>
@@ -155,5 +174,5 @@ internal static class PageContentWriter
         PdfPath path,
         PdfPaint? fill,
         PdfStroke? stroke) =>
-        destination.DrawPath(PageDrawing.ToPdfPath(path, pageHeight), fill, stroke);
+        destination.DrawCanvasPath(path, pageHeight, fill, stroke);
 }

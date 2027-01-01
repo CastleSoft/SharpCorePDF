@@ -8,15 +8,20 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// </summary>
 internal sealed class StreamingObjectSink : IPdfObjectSink, IDisposable
 {
+    private const int RawBatchBytes = 4 * 1024;
+    private const int OffsetChunkShift = 6;
+    private const int OffsetChunkSize = 1 << OffsetChunkShift;
+    private const int OffsetChunkMask = OffsetChunkSize - 1;
     private static readonly byte[] StreamObjectFooter = "\nendstream\nendobj\n"u8.ToArray();
-    private static readonly byte[] ObjectFooter = "\nendobj\n"u8.ToArray();
 
     private readonly StreamingPdfOutput output;
     private readonly List<(int Number, PdfObject Body)> pending = [];
     private readonly StreamingByteBuffer chunk = new();
+    private readonly StreamingByteBuffer rawBatch = new();
     private readonly StagingStream staging;
     private readonly PdfOutputBuffer stagingOutput;
-    private long[] offsets = new long[16];
+    private readonly List<long[]> offsetChunks = [new long[OffsetChunkSize]];
+    private long rawBatchStart;
     private int lastObjectNumber;
 
     /// <summary>Initializes a new instance of the <see cref="StreamingObjectSink"/> class.</summary>
@@ -101,10 +106,45 @@ internal sealed class StreamingObjectSink : IPdfObjectSink, IDisposable
         staging.Reset();
         stagingOutput.WriteInteger(objectNumber);
         stagingOutput.Write(" 0 obj\n"u8);
+        stagingOutput.Write(body.Span);
+        stagingOutput.Write("\nendobj\n"u8);
         stagingOutput.Flush();
         await output.WriteChunkedAsync(staging.WrittenMemory, cancellationToken).ConfigureAwait(false);
-        await output.WriteChunkedAsync(body, cancellationToken).ConfigureAwait(false);
-        await output.WriteAsync(ObjectFooter, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Appends one raw object to the completion batch, recording its offset immediately.</summary>
+    /// <param name="objectNumber">The object number.</param>
+    /// <param name="body">The serialized body between the object header and <c>endobj</c>.</param>
+    public void WriteRawObject(int objectNumber, ReadOnlyMemory<byte> body)
+    {
+        if (rawBatch.Length == 0)
+        {
+            rawBatchStart = output.Length;
+        }
+
+        RecordOffset(objectNumber, rawBatchStart + rawBatch.Length);
+        rawBatch.WriteInteger(objectNumber);
+        rawBatch.WriteAscii(" 0 obj\n"u8);
+        rawBatch.Write(body.Span);
+        rawBatch.WriteAscii("\nendobj\n"u8);
+    }
+
+    /// <summary>Gets a value indicating whether the completion batch should be flushed now.</summary>
+    public bool RawBatchFull => rawBatch.Length >= RawBatchBytes;
+
+    /// <summary>Writes the pending completion batch in bounded chunks and resets it.</summary>
+    /// <param name="cancellationToken">A token to cancel the write.</param>
+    /// <returns>A task that completes when the batch was written.</returns>
+    public async Task FlushRawBatchAsync(CancellationToken cancellationToken)
+    {
+        if (rawBatch.Length == 0)
+        {
+            return;
+        }
+
+        await output.WriteChunkedAsync(rawBatch.WrittenMemory, cancellationToken).ConfigureAwait(false);
+        rawBatch.Reset();
+        rawBatchStart = output.Length;
     }
 
     /// <summary>Writes the page tree object, in chunks that keep the buffer bounded.</summary>
@@ -163,7 +203,7 @@ internal sealed class StreamingObjectSink : IPdfObjectSink, IDisposable
 
         for (var number = 1; number <= count; number++)
         {
-            if (number >= offsets.Length || offsets[number] == 0)
+            if (OffsetOf(number) == 0)
             {
                 throw new InvalidOperationException($"The object {number} was allocated but never written.");
             }
@@ -176,7 +216,7 @@ internal sealed class StreamingObjectSink : IPdfObjectSink, IDisposable
 
         for (var number = 1; number <= count; number++)
         {
-            chunk.WriteOffsetField(offsets[number]);
+            chunk.WriteOffsetField(OffsetOf(number));
             chunk.WriteAscii(" 00000 n \n"u8);
 
             if (chunk.Length >= 1024)
@@ -238,26 +278,29 @@ internal sealed class StreamingObjectSink : IPdfObjectSink, IDisposable
         await output.WriteChunkedAsync(staging.WrittenMemory, cancellationToken).ConfigureAwait(false);
     }
 
-    private void RecordOffset(int objectNumber)
+    private void RecordOffset(int objectNumber) => RecordOffset(objectNumber, output.Length);
+
+    private void RecordOffset(int objectNumber, long offset)
     {
         if (objectNumber < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(objectNumber), objectNumber, "An object number must be positive.");
         }
 
-        if (objectNumber >= offsets.Length)
+        var chunkIndex = objectNumber >> OffsetChunkShift;
+
+        while (offsetChunks.Count <= chunkIndex)
         {
-            var size = offsets.Length;
-
-            while (size <= objectNumber)
-            {
-                size = checked(size * 2);
-            }
-
-            Array.Resize(ref offsets, size);
+            offsetChunks.Add(new long[OffsetChunkSize]);
         }
 
-        offsets[objectNumber] = output.Length;
+        offsetChunks[chunkIndex][objectNumber & OffsetChunkMask] = offset;
+    }
+
+    private long OffsetOf(int objectNumber)
+    {
+        var chunkIndex = objectNumber >> OffsetChunkShift;
+        return chunkIndex < offsetChunks.Count ? offsetChunks[chunkIndex][objectNumber & OffsetChunkMask] : 0;
     }
 
     /// <summary>A tiny append-only stream over a reusable byte array.</summary>

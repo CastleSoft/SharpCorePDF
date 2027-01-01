@@ -5,6 +5,9 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// <summary>Border conflict resolution and painting for visual table cells.</summary>
 internal sealed partial class PdfReportPlanner
 {
+    private readonly List<CollapsedSegment> collapsedSegments = [];
+    private readonly List<double> collapsedEndpoints = [];
+
     private void EmitVisualBorders(PdfReportVisualPageChunk chunk, PdfReportTableOptions options, double spacingInset)
     {
         if (options.BorderCollapse == PdfReportBorderCollapse.Separate)
@@ -34,11 +37,11 @@ internal sealed partial class PdfReportPlanner
                 && border.Top == border.Right
                 && border.Right == border.Bottom
                 && border.Bottom == border.Left
-                && border.Top.ToStroke() is { } uniformStroke)
+                && VisualBorderStroke(border.Top) is { } uniformStroke)
             {
-                EmitVisual(new PdfReportVisualPathStrokeOperation(
+                EmitVisualPathStroke(
                     PdfReportVisualGeometry.RoundedRectanglePath(left, top, width, height, radius),
-                    uniformStroke));
+                    uniformStroke);
                 continue;
             }
 
@@ -51,24 +54,24 @@ internal sealed partial class PdfReportPlanner
         var right = left + width;
         var bottom = top + height;
 
-        if (border.Top.ToStroke() is { } topStroke)
+        if (VisualBorderStroke(border.Top) is { } topStroke)
         {
-            EmitVisual(new PdfReportVisualLineOperation(new PdfPoint(left, top), new PdfPoint(right, top), topStroke));
+            EmitVisualLine(left, top, right, top, topStroke);
         }
 
-        if (border.Right.ToStroke() is { } rightStroke)
+        if (VisualBorderStroke(border.Right) is { } rightStroke)
         {
-            EmitVisual(new PdfReportVisualLineOperation(new PdfPoint(right, top), new PdfPoint(right, bottom), rightStroke));
+            EmitVisualLine(right, top, right, bottom, rightStroke);
         }
 
-        if (border.Bottom.ToStroke() is { } bottomStroke)
+        if (VisualBorderStroke(border.Bottom) is { } bottomStroke)
         {
-            EmitVisual(new PdfReportVisualLineOperation(new PdfPoint(left, bottom), new PdfPoint(right, bottom), bottomStroke));
+            EmitVisualLine(left, bottom, right, bottom, bottomStroke);
         }
 
-        if (border.Left.ToStroke() is { } leftStroke)
+        if (VisualBorderStroke(border.Left) is { } leftStroke)
         {
-            EmitVisual(new PdfReportVisualLineOperation(new PdfPoint(left, top), new PdfPoint(left, bottom), leftStroke));
+            EmitVisualLine(left, top, left, bottom, leftStroke);
         }
     }
 
@@ -90,7 +93,8 @@ internal sealed partial class PdfReportPlanner
 
     private void EmitCollapsedBorders(PdfReportVisualPageChunk chunk)
     {
-        var groups = new Dictionary<(bool Horizontal, double Coordinate), List<CollapsedSegment>>();
+        var segments = collapsedSegments;
+        segments.Clear();
         var order = 0;
 
         foreach (var entry in chunk.Cells)
@@ -106,34 +110,52 @@ internal sealed partial class PdfReportPlanner
             var roundedLeft = Round6(left);
             var roundedTop = Round6(top);
 
-            AddBorderSegment(groups, true, roundedTop, roundedLeft, right, border.Top, order++);
-            AddBorderSegment(groups, false, right, roundedTop, bottom, border.Right, order++);
-            AddBorderSegment(groups, true, bottom, roundedLeft, right, border.Bottom, order++);
-            AddBorderSegment(groups, false, roundedLeft, roundedTop, bottom, border.Left, order++);
+            AddBorderSegment(segments, true, roundedTop, roundedLeft, right, border.Top, order++);
+            AddBorderSegment(segments, false, right, roundedTop, bottom, border.Right, order++);
+            AddBorderSegment(segments, true, bottom, roundedLeft, right, border.Bottom, order++);
+            AddBorderSegment(segments, false, roundedLeft, roundedTop, bottom, border.Left, order++);
         }
 
-        if (groups.Count == 0)
+        if (segments.Count == 0)
         {
             return;
         }
 
-        var keys = new List<(bool Horizontal, double Coordinate)>(groups.Keys);
-        keys.Sort(static (left, right) =>
+        segments.Sort(static (left, right) =>
         {
             var compare = (left.Horizontal ? 0 : 1).CompareTo(right.Horizontal ? 0 : 1);
-            return compare != 0 ? compare : left.Coordinate.CompareTo(right.Coordinate);
+
+            if (compare != 0)
+            {
+                return compare;
+            }
+
+            compare = left.Coordinate.CompareTo(right.Coordinate);
+            return compare != 0 ? compare : left.Order.CompareTo(right.Order);
         });
 
-        foreach (var key in keys)
-        {
-            var group = groups[key];
-            group.Sort(static (left, right) => left.Order.CompareTo(right.Order));
-            var endpoints = new List<double>(group.Count * 2);
+        var groupStart = 0;
 
-            foreach (var segment in group)
+        while (groupStart < segments.Count)
+        {
+            var horizontal = segments[groupStart].Horizontal;
+            var coordinate = segments[groupStart].Coordinate;
+            var groupEnd = groupStart + 1;
+
+            while (groupEnd < segments.Count
+                && segments[groupEnd].Horizontal == horizontal
+                && segments[groupEnd].Coordinate.CompareTo(coordinate) == 0)
             {
-                endpoints.Add(segment.Start);
-                endpoints.Add(segment.End);
+                groupEnd++;
+            }
+
+            var endpoints = collapsedEndpoints;
+            endpoints.Clear();
+
+            for (var index = groupStart; index < groupEnd; index++)
+            {
+                endpoints.Add(segments[index].Start);
+                endpoints.Add(segments[index].End);
             }
 
             endpoints.Sort();
@@ -154,8 +176,10 @@ internal sealed partial class PdfReportPlanner
                 var midpoint = (start + end) / 2d;
                 PdfReportBorderSide? winner = null;
 
-                foreach (var segment in group)
+                for (var segmentIndex = groupStart; segmentIndex < groupEnd; segmentIndex++)
                 {
+                    var segment = segments[segmentIndex];
+
                     if (midpoint < segment.Start - GeometryTolerance || midpoint > segment.End + GeometryTolerance)
                     {
                         continue;
@@ -166,7 +190,7 @@ internal sealed partial class PdfReportPlanner
 
                 if (winner is null || winner.Value.IsNone)
                 {
-                    EmitResolvedBorder(ref merged, key.Horizontal, key.Coordinate);
+                    EmitResolvedBorder(ref merged, horizontal, coordinate);
                     continue;
                 }
 
@@ -178,16 +202,17 @@ internal sealed partial class PdfReportPlanner
                     continue;
                 }
 
-                EmitResolvedBorder(ref merged, key.Horizontal, key.Coordinate);
-                merged = new ResolvedSegment(key.Horizontal, key.Coordinate, start, end, winner.Value);
+                EmitResolvedBorder(ref merged, horizontal, coordinate);
+                merged = new ResolvedSegment(horizontal, coordinate, start, end, winner.Value);
             }
 
-            EmitResolvedBorder(ref merged, key.Horizontal, key.Coordinate);
+            EmitResolvedBorder(ref merged, horizontal, coordinate);
+            groupStart = groupEnd;
         }
     }
 
     private static void AddBorderSegment(
-        Dictionary<(bool Horizontal, double Coordinate), List<CollapsedSegment>> groups,
+        List<CollapsedSegment> segments,
         bool horizontal,
         double coordinate,
         double start,
@@ -200,15 +225,7 @@ internal sealed partial class PdfReportPlanner
             return;
         }
 
-        var key = (horizontal, coordinate);
-
-        if (!groups.TryGetValue(key, out var list))
-        {
-            list = new List<CollapsedSegment>(4);
-            groups[key] = list;
-        }
-
-        list.Add(new CollapsedSegment(horizontal, coordinate, start, end, side, order));
+        segments.Add(new CollapsedSegment(horizontal, coordinate, start, end, side, order));
     }
 
     private static void CompactEndpoints(List<double> endpoints)
@@ -233,7 +250,7 @@ internal sealed partial class PdfReportPlanner
 
     private void EmitResolvedBorder(ref ResolvedSegment? segment, bool horizontal, double coordinate)
     {
-        if (segment is not { } resolved || resolved.Side.ToStroke() is not { } stroke)
+        if (segment is not { } resolved || VisualBorderStroke(resolved.Side) is not { } stroke)
         {
             segment = null;
             return;
@@ -241,17 +258,11 @@ internal sealed partial class PdfReportPlanner
 
         if (horizontal)
         {
-            EmitVisual(new PdfReportVisualLineOperation(
-                new PdfPoint(resolved.Start, coordinate),
-                new PdfPoint(resolved.End, coordinate),
-                stroke));
+            EmitVisualLine(resolved.Start, coordinate, resolved.End, coordinate, stroke);
         }
         else
         {
-            EmitVisual(new PdfReportVisualLineOperation(
-                new PdfPoint(coordinate, resolved.Start),
-                new PdfPoint(coordinate, resolved.End),
-                stroke));
+            EmitVisualLine(coordinate, resolved.Start, coordinate, resolved.End, stroke);
         }
 
         segment = null;

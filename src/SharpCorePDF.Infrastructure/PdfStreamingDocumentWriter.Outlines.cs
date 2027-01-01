@@ -5,18 +5,12 @@ using SharpCorePDF.Infrastructure.Authoring;
 
 namespace SharpCorePDF.Infrastructure;
 
-// The bounded outline of a streaming document: headings and bookmarks are collected as pages are
-// drawn and written at completion, after the page object numbers and offsets are known.
+// The bounded outline of a streaming document: headings and bookmarks are collected as compact
+// records as pages are drawn and written directly at completion, after the page object numbers and
+// offsets are known.
 public sealed partial class PdfStreamingDocumentWriter
 {
-    private readonly List<StreamingBookmark> bookmarks = [];
-
-    /// <summary>One bookmark collected while streaming.</summary>
-    /// <param name="Title">The title of the bookmark.</param>
-    /// <param name="Destination">Where it points, or <see langword="null"/>.</param>
-    /// <param name="IsOpen">Whether a viewer shows its children.</param>
-    /// <param name="Level">Its zero-based nesting level.</param>
-    private sealed record StreamingBookmark(string Title, PdfDestination? Destination, bool IsOpen, int Level);
+    private ChunkedList<BookmarkRecord> bookmarks = new();
 
     /// <summary>Sets the bookmark tree of the document.</summary>
     /// <param name="outline">The top level bookmarks, in the order a reader shows them.</param>
@@ -33,11 +27,10 @@ public sealed partial class PdfStreamingDocumentWriter
     {
         ArgumentNullException.ThrowIfNull(outline);
         EnsureActiveState();
-        var flattened = new List<StreamingBookmark>();
+        var flattened = new ChunkedList<BookmarkRecord>();
         var count = 0;
         FlattenOutline(outline, 0, flattened, ref count);
-        bookmarks.Clear();
-        bookmarks.AddRange(flattened);
+        bookmarks = flattened;
         return this;
     }
 
@@ -51,10 +44,10 @@ public sealed partial class PdfStreamingDocumentWriter
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureActiveState();
-        var flattened = new List<StreamingBookmark>();
+        var flattened = new ChunkedList<BookmarkRecord>();
         var count = bookmarks.Count;
         FlattenOutline([item], 0, flattened, ref count);
-        bookmarks.AddRange(flattened);
+        bookmarks.AddAll(flattened);
         return this;
     }
 
@@ -91,7 +84,7 @@ public sealed partial class PdfStreamingDocumentWriter
         }
 
         CheckOutlineDepth(level);
-        var lastLevel = bookmarks.Count == 0 ? -1 : bookmarks[^1].Level;
+        var lastLevel = bookmarks.Count == 0 ? -1 : bookmarks[bookmarks.Count - 1].Level;
 
         if (level > lastLevel + 1)
         {
@@ -117,7 +110,7 @@ public sealed partial class PdfStreamingDocumentWriter
                 });
         }
 
-        bookmarks.Add(new StreamingBookmark(title, destination, isOpen, level));
+        bookmarks.Add(new BookmarkRecord(title, OutlineTargetRecord.From(destination), level, isOpen));
         return this;
     }
 
@@ -129,7 +122,7 @@ public sealed partial class PdfStreamingDocumentWriter
     private void FlattenOutline(
         IReadOnlyList<PdfOutlineItem> items,
         int level,
-        List<StreamingBookmark> target,
+        ChunkedList<BookmarkRecord> target,
         ref int count)
     {
         CheckOutlineDepth(level);
@@ -176,7 +169,7 @@ public sealed partial class PdfStreamingDocumentWriter
                     });
             }
 
-            target.Add(new StreamingBookmark(item.Title, item.Destination, item.IsOpen, level));
+            target.Add(new BookmarkRecord(item.Title, OutlineTargetRecord.From(item.Destination), level, item.IsOpen));
 
             if (item.Children.Count > 0)
             {
@@ -207,86 +200,49 @@ public sealed partial class PdfStreamingDocumentWriter
         }
     }
 
-    /// <summary>Rebuilds the nested bookmark tree from the flattened records.</summary>
-    /// <returns>The top-level bookmarks, with their children.</returns>
-    private PdfOutlineItem[] BuildOutlineTree()
-    {
-        if (bookmarks.Count == 0)
-        {
-            return [];
-        }
-
-        var roots = new List<OutlineNode>();
-        var stack = new List<OutlineNode>();
-
-        foreach (var bookmark in bookmarks)
-        {
-            while (stack.Count > bookmark.Level)
-            {
-                stack.RemoveAt(stack.Count - 1);
-            }
-
-            var node = new OutlineNode(bookmark);
-
-            if (stack.Count == 0)
-            {
-                roots.Add(node);
-            }
-            else
-            {
-                stack[^1].Children.Add(node);
-            }
-
-            stack.Add(node);
-        }
-
-        return [.. roots.Select(ToOutlineItem)];
-
-        static PdfOutlineItem ToOutlineItem(OutlineNode node) => new()
-        {
-            Title = node.Bookmark.Title,
-            Destination = node.Bookmark.Destination,
-            IsOpen = node.Bookmark.IsOpen,
-            Children = node.Children.Count == 0 ? [] : [.. node.Children.Select(ToOutlineItem)],
-        };
-    }
-
-    /// <summary>Validates the feature destinations and returns the outline tree to write.</summary>
-    /// <returns>The top-level bookmarks, empty when the document has no outline.</returns>
-    private PdfOutlineItem[] ValidateReportFeatures()
+    /// <summary>Validates link and outline destinations against the completed page count.</summary>
+    private void ValidateReportFeatures()
     {
         ValidateLinkPages();
-        var tree = BuildOutlineTree();
-
-        if (tree.Length > 0)
-        {
-            PdfOutlineWriter.ValidateDestinations(tree, pageNumbers);
-        }
-
-        return tree;
+        ValidateOutlineDestinations();
     }
 
-    /// <summary>Queues the outline objects for writing at completion.</summary>
-    /// <param name="tree">The validated bookmark tree.</param>
-    /// <returns>The object number of the outline root, or <see langword="null"/> when there is no outline.</returns>
-    private int? QueueOutlineObjects(PdfOutlineItem[] tree)
+    /// <summary>Checks the destinations of every bookmark in document order.</summary>
+    private void ValidateOutlineDestinations()
     {
-        if (tree.Length == 0)
+        for (var index = 0; index < bookmarks.Count; index++)
         {
-            return null;
+            ValidateOutlineDestination(bookmarks[index]);
         }
-
-        return PdfOutlineWriter.Write(sink, tree, pageNumbers, hash);
     }
 
-    /// <summary>One node of the bookmark tree while it is rebuilt for writing.</summary>
-    /// <param name="bookmark">The bookmark the node carries.</param>
-    private sealed class OutlineNode(StreamingBookmark bookmark)
+    private void ValidateOutlineDestination(in BookmarkRecord item)
     {
-        /// <summary>Gets the bookmark.</summary>
-        public StreamingBookmark Bookmark { get; } = bookmark;
+        var target = item.Target;
 
-        /// <summary>Gets the children of the bookmark.</summary>
-        public List<OutlineNode> Children { get; } = [];
+        switch (target.Kind)
+        {
+            case OutlineTargetKind.File:
+                throw new PdfUnsupportedFeatureException(
+                    "an external file destination",
+                    $"the bookmark '{item.Title}' points at the file '{target.Text}'. A bookmark of an authored document points at one of its pages or at a URL.");
+
+            case OutlineTargetKind.Named:
+                throw new PdfUnsupportedFeatureException(
+                    "a named destination",
+                    $"the bookmark '{item.Title}' points at the name '{target.Text}', and an authored document writes no name tree to resolve it against.");
+
+            case OutlineTargetKind.PageFit:
+            case OutlineTargetKind.PageXyz:
+                if (target.PageNumber < 1 || target.PageNumber > pageNumbers.Count)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(item),
+                        target.PageNumber,
+                        $"The bookmark '{item.Title}' points at page {target.PageNumber}, but the document has {pageNumbers.Count} page(s).");
+                }
+
+                break;
+        }
     }
 }

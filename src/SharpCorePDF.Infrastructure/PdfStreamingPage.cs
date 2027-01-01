@@ -177,7 +177,7 @@ public sealed partial class PdfStreamingPage
     {
         ArgumentNullException.ThrowIfNull(stroke);
         owner.EnsurePageActive(this);
-        PageContentWriter.WritePath(owner.ContentBuilder, Height, PageDrawing.LinePath(from, to), fill: null, stroke);
+        owner.ContentBuilder.DrawCanvasLine(from, to, Height, stroke);
         return this;
     }
 
@@ -201,7 +201,7 @@ public sealed partial class PdfStreamingPage
                 nameof(rectangle));
         }
 
-        PageContentWriter.WritePath(owner.ContentBuilder, Height, PageDrawing.RectanglePath(rectangle), fill, stroke);
+        owner.ContentBuilder.DrawCanvasRectangle(rectangle, Height, fill, stroke);
         return this;
     }
 
@@ -241,7 +241,7 @@ public sealed partial class PdfStreamingPage
         ArgumentNullException.ThrowIfNull(path);
         owner.EnsurePageActive(this);
         PageDrawing.EnsurePaint(fill, stroke);
-        PageContentWriter.WritePath(owner.ContentBuilder, Height, path, fill, stroke);
+        owner.ContentBuilder.DrawCanvasPath(path, Height, fill, stroke);
         return this;
     }
 
@@ -306,7 +306,7 @@ public sealed partial class PdfStreamingPage
             throw new ArgumentOutOfRangeException(nameof(fillRule), fillRule, "The fill rule is not one the engine defines.");
         }
 
-        owner.ContentBuilder.SetClip(PageDrawing.ToPdfPath(path, Height), fillRule);
+        owner.ContentBuilder.SetCanvasClip(path, Height, fillRule);
         return this;
     }
 
@@ -328,7 +328,7 @@ public sealed partial class PdfStreamingPage
     {
         ArgumentNullException.ThrowIfNull(path);
         owner.EnsurePageActive(this);
-        owner.ContentBuilder.Append(PageDrawing.ToPdfPath(path, Height));
+        owner.ContentBuilder.AppendCanvasPath(path, Height);
         owner.ContentBuilder.WriteOperator("f");
         return this;
     }
@@ -341,7 +341,7 @@ public sealed partial class PdfStreamingPage
     {
         ArgumentNullException.ThrowIfNull(path);
         owner.EnsurePageActive(this);
-        owner.ContentBuilder.Append(PageDrawing.ToPdfPath(path, Height));
+        owner.ContentBuilder.AppendCanvasPath(path, Height);
         owner.ContentBuilder.WriteOperator("S");
         return this;
     }

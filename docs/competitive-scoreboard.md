@@ -558,6 +558,39 @@ framework prunes them). Decision recorded in
 the five package IDs stay, the meta package is the one-install entry, and Infrastructure is the
 zero-`Microsoft.Extensions` slim/facade path; no new package or runtime dependency is added.
 
+## Streaming report memory budgets (epic #71, tracked separately from competitor adapters)
+
+The competitive adapters measure reading, extraction and creation; streaming report memory is a library
+contract with its own allocation gates in [ADR-0016](adr/0016-streaming-memory-budgets.md) and the
+`tools/SharpCorePDF.Measure` scenarios. These rows are same-machine absolute allocations, not a
+competitor ratio:
+
+| Workload | Budget gate | Latest measured | Reference |
+| --- | ---: | ---: | --- |
+| 1,000-page text streaming, uncompressed / Flate | 2 MiB (2,097,152 B) each | 236 / 446 KB | `docs/measurements.md` §14, §22 |
+| 1,000-page two-pass text report streaming, Flate | 1,536 KiB (1,572,864 B) | 1,195 KB | `docs/measurements.md` §22 |
+| 2,000-page two-pass text report streaming, Flate | 2,560 KiB (2,621,440 B) | 2,273 KB | `docs/measurements.md` §22 |
+| 1,000-page statement + 1,000 links + 11 bookmarks + XMP (None/Flate) | 1,536,000 B total, 512 KiB navigation delta | 488 / 731 KB total (navigation delta 276,152 / 292,440 B) | `docs/measurements.md` §22 (issue #77 ceilings) |
+| 1,000-page mixed rich-flow report (two-pass, Flate) | 10 MiB (10,485,760 B) | 8,995 KB | `docs/measurements.md` §18 update, §22 |
+| 2,000-page mixed rich-flow scaling control | 20 MiB (20,971,520 B) | 17,879 KB | `docs/measurements.md` §18 update, §22 |
+| 100-page styled visual table (two-pass, Flate) | 100 KiB/page (10,240,000 B) | 8,254 KB gate (`7,071 KB` `--report-tables`) | `docs/measurements.md` §19 update, §22 |
+| 1,000-page styled visual table (two-pass, Flate) | 100 KiB/page (102,400,000 B) | 67,958 KB (~66.4 KiB/page) | `docs/measurements.md` §19 update, §21, §22 |
+| 2,000-page styled visual table scaling control | 100 KiB/page (204,800,000 B) | 135,698 KB (~66.3 KiB/page) | `docs/measurements.md` §19 update, §21, §22 |
+| 1,000-page templated composition report (Flate) | 2 MiB (2,097,152 B) | 1,207 KB | `docs/measurements.md` §20, §22 |
+| 1,000-page in-memory statement, uncompressed (not bounded; streaming recommended) | 40 MiB (41,943,040 B) | 34,709 KB (147x streaming) | `docs/measurements.md` §14 update, §22 |
+| 1,000-page in-memory statement, Flate (not bounded; streaming recommended) | 24 MiB (25,165,824 B) | 14,955 KB (33.5x streaming) | `docs/measurements.md` §14 update, §22 |
+| 1,000-page in-memory report layout (42 lines/page, not bounded) | 48 MiB (50,331,648 B) | 40,115 KB (33.6x streaming) | `docs/measurements.md` §14 update, §22 |
+| `SaveAsync` prebuilt 1,000-page in-memory statement | 16 MiB (16,777,216 B) | 13,940 KB (59.1x streaming) | `docs/measurements.md` §14 update, §22 |
+
+The values are reproduced with `--author`, `--report-navigation`, `--report-flow`, `--report-tables`,
+`--report-visual` and the unified `--memory-budgets --json` gate; deterministic output hashes, validator
+results and profile notes stay in `docs/measurements.md`. All rows are enforced by the scheduled
+`perf.yml` job `streaming-memory-budgets` through `docs/tools/check-memory-budgets.py` (weekly and
+dispatch; off pull requests; allocation first with live/output/determinism/validation checks; artifact
+`perf-streaming-memory`). The ceilings, environment caveats and the reviewed update process are in ADR-0016
+and `docs/measurements.md` §22. In-memory rows are retained-page budgets, not bounded-memory claims: use
+streaming for large reports.
+
 ## Next measurements to add (from the 2026-11 baseline)
 
 - ~~A PdfPig Docstrum **block-level** row~~ **landed (2026-11-06)**: `text-200-all-blocks-docstrum` compares

@@ -1,4 +1,5 @@
 using SharpCorePDF.Domain.ValueObjects;
+using PdfAffine = SharpCorePDF.Domain.ValueObjects.PdfMatrix;
 
 namespace SharpCorePDF.Infrastructure.Authoring;
 
@@ -66,14 +67,14 @@ internal sealed partial class GraphicsState
             throw new ArgumentOutOfRangeException(nameof(blendMode), blendMode, "The blend mode is not one the engine defines.");
         }
 
-        var changed = Differs(current.FillAlpha, alpha)
-            || Differs(current.StrokeAlpha, alpha)
-            || current.BlendMode != blendMode;
+        var changed = Differs(fillAlpha, alpha)
+            || Differs(strokeAlpha, alpha)
+            || publicBlendMode != blendMode;
 
-        current.FillAlpha = alpha;
-        current.StrokeAlpha = alpha;
-        current.BlendMode = blendMode;
-        current.Public = ReplaceAlpha(current.Public, alpha, blendMode);
+        fillAlpha = alpha;
+        strokeAlpha = alpha;
+        publicBlendMode = blendMode;
+        publicAlpha = alpha;
 
         if (changed)
         {
@@ -89,7 +90,9 @@ internal sealed partial class GraphicsState
         ArgumentNullException.ThrowIfNull(path);
 
         new PathWriter(builder).Append(path).Clip(fillRule);
-        current.Public = ReplaceClip(current.Public, path, fillRule);
+        clipPath = path;
+        clipRectangle = null;
+        clipFillRule = fillRule;
     }
 
     /// <summary>Refuses a stream that still has a saved state.</summary>
@@ -106,41 +109,46 @@ internal sealed partial class GraphicsState
     private void WriteTransparency()
     {
         var name = builder.Resources.Register(
-            current.FillAlpha,
-            current.StrokeAlpha,
-            current.BlendMode,
-            current.StrokeAdjustment);
+            fillAlpha,
+            strokeAlpha,
+            publicBlendMode,
+            strokeAdjustment);
         builder.WriteNameOperator("gs", name);
     }
 
-    private sealed class CurrentState
+    private readonly struct StateSnapshot(
+        PdfAffine transform,
+        PdfPaint fill,
+        PdfStroke? stroke,
+        double publicAlpha,
+        PdfBlendMode publicBlendMode,
+        PdfPath? clipPath,
+        ClipRectangle? clipRectangle,
+        PdfFillRule clipFillRule,
+        double fillAlpha,
+        double strokeAlpha,
+        PdfStrokeAdjustment? strokeAdjustment)
     {
-        public CurrentState(
-            PdfGraphicsState publicState,
-            double fillAlpha,
-            double strokeAlpha,
-            PdfBlendMode blendMode,
-            PdfStrokeAdjustment? strokeAdjustment)
-        {
-            Public = publicState;
-            FillAlpha = fillAlpha;
-            StrokeAlpha = strokeAlpha;
-            BlendMode = blendMode;
-            StrokeAdjustment = strokeAdjustment;
-        }
+        public PdfAffine Transform { get; } = transform;
 
-        public PdfGraphicsState Public { get; set; }
+        public PdfPaint Fill { get; } = fill;
 
-        public double FillAlpha { get; set; }
+        public PdfStroke? Stroke { get; } = stroke;
 
-        public double StrokeAlpha { get; set; }
+        public double PublicAlpha { get; } = publicAlpha;
 
-        public PdfBlendMode BlendMode { get; set; }
+        public PdfBlendMode PublicBlendMode { get; } = publicBlendMode;
 
-        public PdfStrokeAdjustment? StrokeAdjustment { get; set; }
+        public PdfPath? ClipPath { get; } = clipPath;
 
-        public CurrentState Clone() => new(Public, FillAlpha, StrokeAlpha, BlendMode, StrokeAdjustment);
+        public ClipRectangle? ClipRectangle { get; } = clipRectangle;
+
+        public PdfFillRule ClipFillRule { get; } = clipFillRule;
+
+        public double FillAlpha { get; } = fillAlpha;
+
+        public double StrokeAlpha { get; } = strokeAlpha;
+
+        public PdfStrokeAdjustment? StrokeAdjustment { get; } = strokeAdjustment;
     }
-
-    private sealed record SavedState(CurrentState State);
 }

@@ -873,6 +873,56 @@ The uncompressed default still leaves the existing reproducibility tests byte-id
   program because it sets Helvetica and reports no font failures. qpdf decoded the font programs without
   error and pypdf/pdfminer/MuPDF extracted their text.
 
+### Update — in-memory builder and report-layout allocations (issue #80, 2027-01-01)
+
+The issue context cites the 1.14.0 comparison figures of about 128.8 MB for a 1,000-page ABeeZee statement
+and 135.2 MB for the in-memory report layout. Those used an external ABeeZee subset on an older tree; on
+this branch with the reproducible `DejaVuSans-subset.ttf` / Helvetica harness the same-branch baseline
+measured before issue #80 was **94,167 KB** uncompressed and **60,462 KB** Flate for the 1,000-page
+statement, and **71,584 KB** for the 1,000-page 42-line report layout (the 117,241 KB report-layout row in
+section 8 was recorded on a different pre-epic tree). Issue #80 reuses one `ContentStreamBuilder` across
+all pages of an authored document, writes each content stream directly into the PDF object without a
+per-page `byte[]`, buffers the output in 64 KiB segments and materializes the exact array only once at
+the end of `ToArray`, and has `SaveAsync` write those segments straight to the destination without the
+duplicate full-output array. Fixed-identity bytes are unchanged: the report-layout output is still
+5,665,299 B, the uncompressed statement 11,029,008 B and the Flate statement 715,315 B, and the
+regenerated validation corpus report files are byte-identical to the pre-change corpus (all 16 report/
+text corpus PDFs; only the randomized encryption/signature fixtures differ).
+
+Recorded on 2027-01-01, same machine (.NET 11.0.1, Arm64, 18 logical cores, workstation GC) and same
+`dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author` harness (one warm-up, median of
+five rounds, full collection before each round). The baseline row was measured on a detached worktree of
+the parent commit `514b5d3` on the same machine and run state:
+
+| Workload (in-memory) | Branch baseline | Issue #80 (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000-page statement, uncompressed | 94,167 KB | **34,686 KB** (-63.2%) | 123.69 ms (baseline 124.46) | 11,029,008 B | 19.41 MB |
+| 1,000-page statement, Flate | 60,462 KB | **14,931 KB** (-75.3%) | 213.79 ms (baseline 224.65) | 715,315 B | 9.57 MB |
+| 1,000-page, 42-line report layout | 71,584 KB | **40,092 KB** (-44.0%) | 169.36 ms (baseline 179.23) | 5,665,299 B | 14.29 MB |
+
+The pass-level profile shows why: before the change, the 1,000-page report layout allocated 15,369 KB to
+plan/collect its 42,000 lines, 10,586 KB to paint them onto builder canvases and 45,619 KB in
+`builder.ToArray()`; the direct 1,000-page statement allocated 10,000 KB to draw strings/operations/canvases
+and 84,167 KB in `ToArray()`. After the change, the write phase is 14,150 KB for the report layout and
+24,709 KB for the uncompressed statement (11,029 KB of 64 KiB output segments plus the one 11,029 KB exact
+final array plus writer overhead), and `SaveAsync` on a prebuilt statement allocates 13,939 KB because it
+writes segments without the final array. The retained plan (15,369 KB) and painted canvases (10,586 KB)
+remain in-memory report-layout cost: in-memory mode is **not** bounded and still keeps every page canvas
+and its drawing operations until the builder finishes; the streaming path remains the low-memory option
+(227 KB uncompressed / 445 KB Flate for the same 1,000-page statement in this run). `SaveAsync` keeps its
+behaviour: it writes the same bytes as `ToArray`, checks cancellation, and leaves the destination untouched
+when options or annotations are invalid because the document is assembled before any segment is written.
+
+Hard regression budgets are enforced on both target frameworks by
+`PdfDocumentBuilderTests.Memory.cs`: 40 MiB (41,943,040 B) for the uncompressed 1,000-page statement, 24 MiB
+(25,165,824 B) for the Flate statement, 48 MiB (50,331,648 B) for the 1,000-page report layout and 16 MiB
+(16,777,216 B) for `SaveAsync` of a prebuilt statement (measured 13,939 KB, ~13.6 MiB). The tests also
+assert repeated-render SHA-256 equality, page counts and first/last-page read-back. Full Release tests
+passed on net11.0 (2,022 passed) and net10.0 win-x64 (2,022 passed), and the regenerated corpus passed
+`validate-pdf.py` (no problems on the report/streaming/composition/visual/flow files),
+`validate-report-tables.py`, `validate-flow-report.py` and `validate-text.py`. Existing report hashes and
+PDF/A conversion tests remain green. See ADR-0016 for the in-memory ceiling and the streaming recommendation.
+
 ## 15. Seek-based lazy reads (2026-12-31)
 
 [`adr/0008-seek-based-lazy-reader.md`](adr/0008-seek-based-lazy-reader.md) adds the opt-in seek-based read
@@ -1035,6 +1085,45 @@ that does not call the new methods takes the baseline path unchanged.
   during completion objects, bounded backpressure writes, `LeaveOpen`, and PDF/A-2b conversion. Existing
   streaming tests continue to prove byte-identical output without the new features.
 
+### Update — compact navigation state (issue #77, 2027-01-01)
+
+The 2026-12-31 rows above remain the 1.14.0 baseline. Issue #77 replaces the per-entry navigation
+object graph with chunked struct storage (80 B per link, 48 B per bookmark plus the caller strings, 16 B
+per page link range) and direct byte-buffer serialization at completion; raw object writes are batched
+and object offsets are stored in chunked arrays, so no dictionary/array/reference object is allocated per
+link or bookmark. Fixed-metadata bytes are unchanged: the fixture byte-hash regression test pins the
+1.14.0 output (`EC134CA9…8E23A2`, 5,811 B uncompressed; `6A7877C0…B6635`, 5,720 B Flate).
+
+Recorded on 2027-01-01 on the same machine class (.NET 11.0.1, Arm64, 18 logical cores, workstation GC,
+Release):
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-navigation
+```
+
+| Workload (1,000-page statement) | Compression | 1.14.0 allocation (median) | Compact allocation (median) | Wall (median) | Output | Navigation delta | Live after GC |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Streaming writer baseline | `None` | 303 KiB | **272 KiB** | 84.38 ms | 11,029,008 B | — | 4.79 MB |
+| Streaming writer baseline | `Flate` | 521 KiB | **499 KiB** | 168.48 ms | 715,315 B | — | 4.79 MB |
+| 1 link + 1 bookmark per page + XMP | `None` | 5,153 KiB | **785 KiB** | 68.09 ms | 11,422,113 B | ~513 KiB | 5.11 MB |
+| 1 link + 1 bookmark per page + XMP | `Flate` | 5,381 KiB | **1,012 KiB** | 124.85 ms | 1,108,421 B | ~513 KiB | 5.12 MB |
+| 1,000 links + 1 internal link + 11 bookmarks + 341 B XMP | `None` | 3,192,456 B | **541 KiB** | 67.52 ms | 11,272,407 B | **266,736 B** (~261 KiB) | 0.57 MB |
+| 1,000 links + 1 internal link + 11 bookmarks + 341 B XMP | `Flate` | 3,428,328 B | **769 KiB** | 162.54 ms | 958,714 B | **276,480 B** (~270 KiB) | 0.57 MB |
+
+The comparison workload's navigation state fell from 2.83 MB to about 261–270 KiB (roughly 90% less)
+while total handler allocation fell from 3.19–3.43 MB to 541–769 KiB. The deterministic fixed-identity
+SHA-256 for the new workload is `2F054B2108987C28597C68378720016C1619DCA0CBA18A9F00F2D05DD5EFD07D`
+(`None`) and `7E4C577BAE46AE1483DB3A64E2A2A93225597CC69888B98A924C9852772C2435` (`Flate`). Wall time is
+within run noise of the baseline. The budget is enforced by
+`PdfStreamingDocumentWriterTests.Thousand_page_navigation_streams_within_compact_state_budget`
+(1,536,000 B total handler allocation and 512 KiB navigation delta); high-count/duplicate/nested read-back
+and the fixed-metadata byte-hash fixture are covered in the same partial test file. Independent checks
+on the regenerated validation corpus passed: qpdf/pikepdf reported no problems on
+`report-streaming-navigation.pdf` (2 pages, 23 objects, 6 streams decoded, 0 failed), and
+`validate-report-navigation.py` (pikepdf 10.19.0, pypdf 7.4.2 strict and MuPDF 1.28.2) agreed on every
+link, destination, outline entry and XMP field.
+
 ## 18. Rich flow report streaming (2026-12-31)
 
 Issue #66 adds rich flowable content to `PdfReportLayout` (inline styled runs, nested lists, multi-column
@@ -1080,9 +1169,51 @@ The deterministic Flate output of the 1,000-page mixed report with fixed identit
 `C59C415DC663DEF7630ADCE207FA79D72AB5365EF19F61AB880BEB3422E78C24`; repeated streams are byte-identical.
 `PdfReportFlowTests.Thousand_page_mixed_flow_report_streams_with_bounded_allocation_and_reads_back` runs the
 same shape (unshared helper, default quota exactly at 1,000 footnotes) against both test legs, asserts the
-per-page allocation bound (`170 KB/page`), renders twice and compares SHA-256, then reads back pages 1, 500
-and 1,000 with `PdfInspectorService` and the content reader (headings, footnote bodies, `Page n of 1000`
-footers).
+handler allocation budget (10 MiB, see the issue #78 update below), renders twice and compares SHA-256, then
+reads back pages 1, 500 and 1,000 with `PdfInspectorService` and the content reader (headings, footnote
+bodies, `Page n of 1000` footers).
+
+### Update — rich flow streaming allocations (issue #78, 2027-01-01)
+
+The 2026-12-31 rows above remain the 1.14.0 baseline. Issue #78 reuses rich-text wrapping state across
+paragraphs and pages (pooled words, lines and fragments, span-based segments, a value-keyed style cache
+and reusable box/footnote workspaces), formats list markers and footnote text without per-item strings,
+skips anchor state when no anchor is referenced, removes closure/LINQ allocations from placement, avoids
+per-page image-key hashing and rectangle/line conversion paths in the streaming page, and batches the
+two-pass planner's per-page working state. Output bytes are unchanged: the deterministic Flate output of
+the measured 1,000-page report is still 1,417,702 B and hashes to
+`3E0CCBB31247E6CBDC40F8CBFDC80FE440B2FCFC08EC715AD229961BB922805D` (the same fixed-identity hash measured
+for the pre-change baseline on this branch); the 2,000-page control is still 2,839,166 B. Repeated streams
+are byte-identical and builder/streaming parity and legacy hash tests pass.
+
+Recorded on 2027-01-01 with the same harness, fixed identity, Flate compression and workstation GC:
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-flow
+```
+
+| Workload (two-pass mixed rich flow, Flate) | Pages | 1.14.0 allocated (median) | Issue #78 allocated (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 page groups, default quotas | **1,000** | 102,468 KB | **9,571 KB** | 321.39 ms | 1,417,702 B | 5.13 MB |
+| 2,000 page groups, `MaxFootnotes = 2000` control | **2,000** | 204,580 KB | **19,004 KB** | 246.93 ms | 2,839,166 B | 9.90 MB |
+
+Handler allocation fell by about 90.7% (about 9.6 KB per page, scaling linearly at 19,004 KB for 2,000
+pages) with the same output size and live-after-GC shape. A pass-level profile of the 1,000-page workload
+(counting pass 2.42 MB / 2,532 B per page, emission planner 2.86 MB / 2,997 B per page, flow scan 0.66 MB,
+and about 3.9 MB for the streaming target, writer, page surfaces and resource keying) shows the remaining
+cost centres. The biggest baseline sources were per-line/per-word rich layout objects and fragments
+(about 56–57 MB for the rich paragraph with its image and footnote), lists (about 20 MB), callouts
+(about 14 MB) and headings/outlines (about 7 MB); after the change, incremental removal runs put the
+marginal cost of each page group's list, callout, heading, image and footnote at roughly 1.3–1.6 MB per
+1,000 pages apiece, with the flow scan and per-page writer/page bookkeeping accounting for the rest.
+What still necessarily scales is documented: the caller's prebuilt report model (outside the measured
+window), the writer's retained outline entries and link state (bounded by `MaxOutlines`/`MaxLinks` and the
+layout quotas), and per-page transient planner/page objects; no page canvas or drawing operation is
+retained between pages. The hard regression budget is **10 MiB (10,485,760 B) handler allocation** for the
+1,000-page mixed report and **20 MiB** for the 2,000-page scaling control, enforced by the two tests in
+`PdfReportFlowTests.Memory.cs`; both also compare repeated-render SHA-256 and read back pages on both
+target frameworks. The 10 MiB ceiling was chosen after the spike; the 1,000-page measurement uses about
+9.35 MiB (9,571 KB) and the per-page slope is stable across 1,000 and 2,000 pages.
 
 ### Independent checks
 
@@ -1106,7 +1237,10 @@ footers).
   binaries. `PdfReportFlowTests` adds 34 focused cases covering inline wrapping, measurement, mixed
   fonts/sizes, scripts, long words, empty runs, hard breaks, nested lists, columns balancing and spill,
   block/figure/summary/rules, links/anchors/outline/TOC, quotas and builder/streaming parity, plus the
-  thousand-page memory read-back case, on each target framework.
+  thousand-page and two-thousand-page memory read-back cases, on each target framework. The direct
+  canvas path serializer is covered by a byte-equality test against the previous converted-path route
+  (`PdfContentStreamBuilderTests.Canvas_path_serialization_matches_converted_path_bytes`), including
+  line, rectangle, cubic, quadratic, close, fill/stroke and clip paths.
 * **Tests**: `PdfReportFlowTests` (the rich flow matrix and the bounded-memory read-back) runs on net10.0
   and net11.0; existing `PdfReportLayoutTests` and `PdfReportStreamingTests` regression suites remain green
   and the legacy report hash tests confirm unchanged output without the new blocks.
@@ -1169,6 +1303,66 @@ output; the counting pass allocates no paint operations, never invokes custom ce
 * **fontTools/OTS** (`docs/tools/validate-fonts.py`): the visual-table corpus documents use standard
   Helvetica and embed no font program, so they report no font failures; the embedded-font report tests
   continue to reuse the DejaVu subset font.
+
+### Update — styled visual table streaming allocations (issue #79, 2027-01-01)
+
+The 2026-12-31 rows above remain the 1.14.0 baseline. Issue #79 profiles and reduces the two-pass styled
+table path without changing its output: intrinsic text measurement normalizes spaces into a stack span or
+pooled buffer without per-line arrays; the visual grid resolves each cell's text style once and caches
+it; the counting pass skips page-cell snapshots and paint work; single-line cells use their precomputed
+start/width in the emission pass instead of building a `PdfTextLayout`; fills, borders, text spans,
+rectangles and rectangular image clips are serialized directly through `IPdfReportVisualFastTarget`
+(no `PdfRectangle`, `PdfStroke`/`PdfPaint` wrapper or clip-path objects per cell); `GraphicsState` keeps
+its current and saved state in plain fields and a struct stack, materializing `PdfGraphicsState` only
+when queried; the border-collapse scan uses reusable segment/endpoint lists instead of dictionaries and
+per-group lists; and `PdfReportVisualPageCell` snapshots are pooled and recycled after each page. The
+remaining transient work is dominated by the two immutable grid builds (one per pass, ~13.5 KiB/page
+each), row metrics/layout lists (~40 KiB/page across both passes) and scan/writer bookkeeping (~2 KiB/page);
+no page cell, canvas or operation record survives the page boundary.
+
+Recorded on 2027-01-01 with the same `--report-tables` harness, shape, fixed identity, Flate compression
+and workstation GC. The same-branch baseline was measured before the issue #79 edits (the historical
+1.14.0 rows above had different hashes on this branch before this change); allocation medians and output
+bytes were reproduced after the change:
+
+| Workload (two-pass streaming, Flate) | Branch baseline allocated | Issue #79 allocated (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 pages, 2,100 styled rows | 34,208 KB | **7,071 KB** | 203.32 ms | 295,360 B | 2.51 MB |
+| 200 pages, 4,200 styled rows, control | 68,194 KB | **13,838 KB** | 200.74 ms | 584,815 B | 4.73 MB |
+
+The fixed-identity Flate stream of the 100-page styled table is still 295,360 B with SHA-256
+`25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379`, identical before and after the
+change; the 200-page output is still 584,815 B. `--report-visual` reproduces the same streaming figures
+plus the larger controls and builder rows (updated in section 21): 100 pages allocate 8,253 KB
+(82.5 KiB/page), 1,000 pages allocate 67,957 KB (66.4 KiB/page, 603.91 ms, 2,907,041 B output, 22.45 MB
+live, SHA-256 `DCE56E27C3FD2D2656A218B9167F80057A4CB15AFD592A1B118598E03F30DA1A`), and the 2,000-page
+control allocates 135,698 KB (66.3 KiB/page, 1,162.16 ms, 5,813,342 B output, 44.64 MB live, SHA-256
+`D133FA3884CCDE4C55397A74673FF5A57BBD9E7CDCF8B18E4ABE3714E2120021`). The in-memory builder drops from
+47,284 KB to 31,408 KB for 100 pages with the same 295,360 B and SHA-256
+`25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379`, and builder/streaming bytes remain
+identical for the 5-page invoice, mixed report and 100-page statement. The before/after pass-level
+profile for 1,000 pages (same shape, 318 paint calls/page) fell from 332–336 MB total (grid build
+12.7 MB, counting planner 53.5 MB, emission planner 249.5 MB with a plain null target) to 69.0 MB total
+(grid build 13.5 MB per pass, counting pass 27.8 MB, emission pass 39.0 MB with the fast target and
+39.8 MB including the real streaming target/writer). What remains is unavoidable live state or bounded
+per-page work: the caller's prebuilt row model and writer bookkeeping account for the 2.51/4.73/22.45/
+44.64 MB live figures, while counting and emission still build the normalized grid independently to
+preserve the two-pass streaming contract, `MaxPlanBytes`, `MaxWork` and forward-only page emission.
+
+The hard regression budget is **100 KiB per page (102,400 bytes/page)** of handler allocation for the
+styled table workload, checked at 100, 1,000 and 2,000 pages by
+`PdfReportVisualTableStreamingTests.Hundred_page_styled_table_streams_with_bounded_memory_and_deterministic_output`
+and `Styled_table_scales_within_the_per_page_budget_and_stays_byte_identical`. The 100-page test also
+asserts builder/streaming byte parity and repeated-render SHA-256 equality; the 1,000/2,000 controls
+assert page counts, the first/last row and footer text, one embedded image object and repeated-render
+byte equality. Existing quota, single-pass/two-pass parity and visual-rendering tests remain green.
+
+* **qpdf via pikepdf 10.19.0**: no problems for `report-visual-table.pdf` and
+  `report-visual-table-streaming.pdf` (2 pages, 9 objects, 3 streams decoded, 0 failed each; identical
+  bytes, 32,443 B each); `validate-report-tables.py` passes qpdf structure, one image object, pypdf text,
+  and PDFium + MuPDF colour/rendering agreement; `validate-text.py` reads all 73 expected lines from
+  pypdf, pdfminer.six and MuPDF. `validate-pdf.py` also reports no problems on the flow and composition
+  corpus files regenerated after the change.
 
 ## 20. Page templates and composition blocks (2026-12-31)
 
@@ -1233,25 +1427,32 @@ window; the streaming destination is a counting stream. One warm-up and the medi
 dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-visual
 ```
 
-Recorded on 2026-12-31, .NET 11.0.1, Arm64, 18 logical cores, workstation GC (`server GC False`):
+Re-measured after issue #79 (2027-01-01), .NET 11.0.1, Arm64, 18 logical cores, workstation GC
+(`server GC False`). The earlier 2026-12-31 rows recorded higher pre-epic allocations (for example
+44,817 KB for the 100-page streaming statement and 446,255 KB for 1,000 pages) and older hashes from the
+branch before epic #71; output byte counts are identical and the hashes below are stable before/after
+issue #79:
 
 | Workload | Allocated (median) | Wall (median) | Output | Live after GC | Deterministic SHA-256 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| 5-page styled invoice table, in-memory builder | **2,896 KB** | 14.95 ms | 21,101 B | 0.87 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
-| 5-page styled invoice table, streaming two-pass | **2,496 KB** | 15.90 ms | 21,101 B | 0.56 MB | `018A89AC11FF2A8EB682DFC1EFE30D95011310F8E220359ECB2424ABE90FC9D3` |
-| 5-page mixed visual report, in-memory builder | **3,362 KB** | 17.87 ms | 23,558 B | 0.91 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
-| 5-page mixed visual report, streaming two-pass | **2,597 KB** | 16.39 ms | 23,558 B | 0.58 MB | `C943EC8A3E86532D6768354E9E7CA1C50B22402548A199300CBDD0D76BD14512` |
-| 100-page styled statement, in-memory builder | **55,214 KB** | 323.89 ms | 295,360 B | 8.98 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
-| 100-page styled statement, streaming two-pass | **44,817 KB** | 147.68 ms | 295,360 B | 4.88 MB | `432187D5C749C2247E7B16FFAA20C9FBCBC15A34B64BEDB688CF4580E221292B` |
-| 1,000-page styled statement, streaming two-pass | **446,255 KB** | 738.93 ms | 2,907,041 B | 22.45 MB | `6FF60CF1128193A2D1D95580EF0E0E8B7F7AD15C2565346BB6C922677F333D27` |
+| 5-page styled invoice table, in-memory builder | **1,793 KB** | 14.38 ms | 21,101 B | 0.83 MB | `6F215930A5C31D67615696245D1D8CA21B9A18A50713205BEE8EC74001B3ECF2` |
+| 5-page styled invoice table, streaming two-pass | **698 KB** | 12.56 ms | 21,101 B | 0.57 MB | `6F215930A5C31D67615696245D1D8CA21B9A18A50713205BEE8EC74001B3ECF2` |
+| 5-page mixed visual report, in-memory builder | **2,095 KB** | 17.59 ms | 23,558 B | 0.87 MB | `115695F67181E8E4A015013A0A87082F2E15C0A63B02E7F2252D3538F77C879B` |
+| 5-page mixed visual report, streaming two-pass | **745 KB** | 13.55 ms | 23,558 B | 0.45 MB | `115695F67181E8E4A015013A0A87082F2E15C0A63B02E7F2252D3538F77C879B` |
+| 100-page styled statement, in-memory builder | **31,408 KB** | 304.34 ms | 295,360 B | 8.19 MB | `25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379` |
+| 100-page styled statement, streaming two-pass | **8,253 KB** | 139.46 ms | 295,360 B | 4.88 MB | `25C1C37E60ED1EE8CF13A322A061A53F930280C1E8ED621349008DD697D2B379` |
+| 1,000-page styled statement, streaming two-pass | **67,957 KB** | 603.91 ms | 2,907,041 B | 22.45 MB | `DCE56E27C3FD2D2656A218B9167F80057A4CB15AFD592A1B118598E03F30DA1A` |
+| 2,000-page styled statement, streaming two-pass | **135,698 KB** | 1,162.16 ms | 5,813,342 B | 44.64 MB | `D133FA3884CCDE4C55397A74673FF5A57BBD9E7CDCF8B18E4ABE3714E2120021` |
 
 The builder and streaming backends are byte-identical for the 5-page invoice, the 5-page mixed report and
 the 100-page styled statement (identical output bytes and SHA-256 above), and repeated rounds are
-deterministic. The 1,000-page styled statement streams at 446 MB total allocation, about 446 KB per page,
-with live heap after GC dominated by caller-owned font/image/writer bookkeeping plus the benchmark's
-output capture buffer; the streaming accounting excludes the destination. The 100-page test and streaming
-memory assertions live in the existing visual-table/composition suites, and `PdfReportIntegrationTests`
-adds combined feature parity and determinism checks.
+deterministic. The 1,000-page styled statement streams at 67,957 KB allocation, about 66.4 KiB per page
+(down from 328,238 KB on the same branch before issue #79; 135,698 KB for the 2,000-page control, about
+66.3 KiB/page), with live heap after GC dominated by the caller's prebuilt row model and writer
+bookkeeping (22.45 MB/44.64 MB); the streaming accounting excludes the destination. The 100-page test,
+the 1,000/2,000-page scaling budgets (100 KiB/page hard ceiling) and the streaming memory assertions live
+in the visual-table/composition suites, and `PdfReportIntegrationTests` adds combined feature parity and
+determinism checks.
 
 ### Same-machine OpenNetPDF 0.1.0 comparison (directional, not apples-to-apples)
 
@@ -1309,4 +1510,86 @@ than producing invalid archival output. The rebuilt 1.14.0 manual (148 pages, 27
 own verifier, qpdf (`1067` decoded streams, 0 failed), pypdf strict (148 pages) and MuPDF (148 pages,
 278 TOC entries); fontTools/OTS reports Chrome's Segoe UI Light subset width table mismatch in the manual,
 a pre-existing browser-print caveat unrelated to the library's embedded report fonts.
+
+## 22. Streaming memory budget scenarios and scheduled regression gate (issue #81)
+
+Issue #81 turns the epic #71 budgets into one reproducible release-mode measurement and a scheduled
+allocation-first gate. `tools/SharpCorePDF.Measure -- --memory-budgets --json <path>` runs 16 scenarios
+and records, for each scenario, the framework/runtime, OS/architecture, processor count, GC mode and
+latency mode, Release configuration, package informational version, UTC timestamp, handler allocation,
+wall time (evidence only), output bytes, SHA-256, live heap after GC, deterministic-output status and
+in-process validation status. Each scenario first renders to a `MemoryStream` (warming the path and
+capturing the bytes), validates that capture, then measures a second render on `CountingHashStream`
+(a 64 KiB-buffered counting+SHA-256 destination that retains no document bytes) and asserts the captured
+and measured hashes and byte counts match. Validation checks `PdfInspectorService` readability, page
+count, zero warnings, expected text tokens on first and last pages, and for visual/navigation scenarios
+the image or link-annotation counts and outline count. The scenario JSON is written only by the harness;
+`docs/tools/check-memory-budgets.py` applies the reviewed ceilings.
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --memory-budgets --json artifacts/perf/streaming-memory.json
+python3 docs/tools/check-memory-budgets.py artifacts/perf/streaming-memory.json
+```
+
+The scheduled workflow `.github/workflows/perf.yml` has a separate `streaming-memory-budgets` job that runs
+those two commands on `ubuntu-latest` (weekly Mondays and `workflow_dispatch`) and uploads
+`perf-streaming-memory` with `if: always()`. It adds no runtime or package dependency (only the existing
+.NET SDK action and the runner's Python 3 standard library) and does not run on pull requests, so PR
+checks stay fast and allocate-wall noise cannot make them flaky. Wall time is recorded for diagnosis and
+is not gated; allocations are deterministic on a given runtime and the approved ceilings leave headroom.
+
+### Ceilings and latest measurement (2027-01-01, .NET 11.0.1, Arm64, 18 logical cores, workstation GC)
+
+| Scenario id | Allocation ceiling | Latest allocated | Live-after-GC ceiling | Latest live | Output | Validation |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `text-streaming-none` | 2 MiB (2,097,152 B) | 241,736 B | 16 MiB | 0.48 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+| `text-streaming-flate` | 2 MiB | 456,664 B | 16 MiB | 0.59 MB | 715,315 B | 1,000 pages, 4 text checks |
+| `report-streaming-text-flate-1000` | 1,536 KiB (1,572,864 B) | 1,223,520 B | 24 MiB | 4.84 MB | 741,626 B | 1,000 pages, 5 text checks |
+| `report-streaming-text-flate-2000` | 2,560 KiB (2,621,440 B) | 2,328,016 B | 32 MiB | 9.18 MB | 1,482,644 B | 2,000 pages, 5 text checks |
+| `navigation-none` | 1,536,000 B total, 512 KiB delta | 499,576 B (delta 276,152 B) | 48 MiB | 22.26 MB | 11,272,407 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
+| `navigation-flate` | 1,536,000 B total, 512 KiB delta | 748,592 B (delta 292,440 B) | 48 MiB | 2.13 MB | 958,714 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
+| `composition-report-1000` | 2 MiB | 1,236,248 B | 24 MiB | 3.82 MB | 753,981 B | 1,001 pages, 5 text checks |
+| `visual-table-100` | 100 KiB/page (10,240,000 B) | 8,452,320 B | 32 MiB | 6.18 MB | 295,360 B | 100 pages, 5 text checks, 1 image |
+| `visual-table-1000` | 100 KiB/page (102,400,000 B) | 69,588,848 B | 64 MiB | 23.09 MB | 2,907,041 B | 1,000 pages, 5 text checks, 1 image |
+| `visual-table-2000` | 100 KiB/page (204,800,000 B) | 138,954,424 B | 96 MiB | 45.34 MB | 5,813,342 B | 2,000 pages, 5 text checks, 1 image |
+| `rich-flow-1000` | 10 MiB (10,485,760 B) | 9,210,976 B | 32 MiB | 5.75 MB | 1,417,702 B | 1,000 pages, 6 text checks, 1,000 outlines |
+| `rich-flow-2000` | 20 MiB (20,971,520 B) | 18,308,080 B | 48 MiB | 10.39 MB | 2,839,166 B | 2,000 pages, 6 text checks, 2,000 outlines |
+| `in-memory-statement-none-1000` | 40 MiB | 35,541,800 B (147.0x streaming) | 64 MiB | 31.43 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+| `in-memory-statement-flate-1000` | 24 MiB | 15,314,128 B (33.5x streaming) | 64 MiB | 11.76 MB | 715,315 B | 1,000 pages, 4 text checks |
+| `in-memory-report-layout-1000` | 48 MiB | 41,078,136 B (33.6x streaming) | 64 MiB | 25.37 MB | 5,665,299 B | 1,000 pages, 5 text checks |
+| `in-memory-saveasync-1000` | 16 MiB | 14,274,944 B (59.1x streaming) | 64 MiB | 14.61 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+
+All 16 scenarios reported `deterministic: true` and `validated: true`, and every gate held
+(`python docs/tools/check-memory-budgets.py <json>` exited 0). The text/navigation/rich-flow/visual/
+in-memory ceilings are the agreed ones from issues #77–#80 and ADR-0016; the report-streaming and
+composition-text ceilings encode the existing 2 MiB target (the 1,000-page Flate report row is ratcheted
+to 1.5 MiB and its 2,000-page control to 2.5 MiB from the measured current-main values 1,195 KB / 2,273 KB;
+the earlier §16 2026-12-31 rows were measured on an older tree, and output bytes remain unchanged). The
+in-memory rows explicitly compare retained-page working sets against the streaming rows: in-memory mode
+uses 33–147x the allocations of the bounded streaming paths and is not a low-memory choice.
+
+The gate script also validates the document schema, every scenario's environment/package/GC fields,
+duplicate or missing ids, SHA-256 format, positive finite wall time, page count, navigation-baseline delta
+arithmetic and minimum output sizes so a scenario cannot pass by producing less work. To prove the gate
+fails on a regression, run it with a tightened ceiling factor against the same reading:
+
+```powershell
+python docs/tools/check-memory-budgets.py artifacts/perf/streaming-memory.json --budget-factor 0.5
+# exits 1 with 14 FAIL lines (allocation ceilings exceeded), e.g.
+# FAIL rich-flow-1000: allocated 9210976 B > ceiling 5242880 B
+```
+
+### Environment caveats and updating a ceiling
+
+Allocations are process-wide `GC.GetTotalAllocatedBytes(precise: true)` around the second render, after a
+full collection; the capture render is outside the measured window. Live-after-GC is
+`GC.GetTotalMemory(forceFullCollection: true)` and includes caller-prepared models/fonts/images and the
+last captured array during validation; it is a generous ceiling intended to catch leaked retention, not a
+tight memory measurement. Absolute wall times and exact byte counts on shared CI runners are not compared
+across machines; output minimums and validation ensure the workload shape, and deterministic hashes are
+compared between the capture and measured render in the same run. Raising or tightening a ceiling is a
+deliberate reviewed change: update `BUDGETS` in `docs/tools/check-memory-budgets.py`, ADR-0016, this table,
+`docs/competitive-scoreboard.md` and the matching unit-test budget in `PdfReport*Tests` /
+`PdfDocumentBuilderTests.Memory.cs` together, then rerun the commands above on a quiet machine. Do not edit
+an artifact or loosen a ceiling to hide an unexplained regression; record the profile and reason first.
 

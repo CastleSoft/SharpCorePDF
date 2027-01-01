@@ -186,6 +186,7 @@ public sealed partial class PdfStreamingDocumentWriter : IAsyncDisposable
 
         content.Reset();
         pageResources.Reset();
+        BeginPageLinks();
         activePage = new PdfStreamingPage(this, size);
         return activePage;
     }
@@ -242,7 +243,7 @@ public sealed partial class PdfStreamingDocumentWriter : IAsyncDisposable
 
             var contentNumber = sink.AllocateObject();
             var pageNumber = sink.AllocateObject();
-            var annotationsNumber = page.Links is { Count: > 0 } ? sink.AllocateObject() : 0;
+            var annotationsNumber = ActivePageLinkCount > 0 ? sink.AllocateObject() : 0;
 
             await sink.WriteContentStreamAsync(contentNumber, body, flate, cancellationToken).ConfigureAwait(false);
 
@@ -252,7 +253,7 @@ public sealed partial class PdfStreamingDocumentWriter : IAsyncDisposable
             await sink.WriteRawObjectAsync(pageNumber, pageBuffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
 
             pageNumbers.Add(pageNumber);
-            RecordPageLinks(pageNumbers.Count - 1, annotationsNumber, page.Links);
+            RecordPageLinks(pageNumbers.Count - 1, annotationsNumber);
             page.MarkCompleted();
             activePage = null;
         }
@@ -306,7 +307,7 @@ public sealed partial class PdfStreamingDocumentWriter : IAsyncDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var outlineTree = ValidateReportFeatures();
+            ValidateReportFeatures();
 
             if (!headerWritten)
             {
@@ -328,13 +329,15 @@ public sealed partial class PdfStreamingDocumentWriter : IAsyncDisposable
             await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
 
             var metadataNumber = QueueXmpObject();
-            var outlinesNumber = QueueOutlineObjects(outlineTree);
-            QueueLinkAnnotations();
 
-            if (metadataNumber is not null || outlinesNumber is not null || pagesWithLinks.Count > 0)
+            if (metadataNumber is not null)
             {
                 await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
             }
+
+            var outlinesNumber = await WriteOutlineObjectsAsync(cancellationToken).ConfigureAwait(false);
+            await WriteLinkAnnotationsAsync(cancellationToken).ConfigureAwait(false);
+            await sink.FlushRawBatchAsync(cancellationToken).ConfigureAwait(false);
 
             await sink.WritePageTreeAsync(pagesNumber, pageNumbers, cancellationToken).ConfigureAwait(false);
 

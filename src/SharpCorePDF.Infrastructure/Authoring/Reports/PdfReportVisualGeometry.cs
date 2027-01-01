@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using SharpCorePDF.Domain.ValueObjects;
 
@@ -108,31 +109,104 @@ internal static class PdfReportVisualGeometry
     public static double MeasureIntrinsicText(string text, PdfTextStyle style)
     {
         var widest = 0d;
-        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        var remaining = text.AsSpan();
+        var start = 0;
 
-        foreach (var rawLine in normalized.Split('\n'))
+        while (true)
         {
-            var words = rawLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var end = start;
 
-            if (words.Length == 0)
+            while (end < remaining.Length && remaining[end] is not ('\r' or '\n'))
             {
-                continue;
+                end++;
             }
 
-            var line = string.Join(' ', words);
-            var measured = style.Typeface.Measure(
-                line,
-                style.FontSize,
-                style.CharacterSpacing,
-                style.WordSpacing) * style.HorizontalScale / 100d;
+            var measured = MeasureIntrinsicLine(remaining[start..end], style);
 
             if (measured > widest)
             {
                 widest = measured;
             }
+
+            if (end >= remaining.Length)
+            {
+                break;
+            }
+
+            start = end + (remaining[end] == '\r' && end + 1 < remaining.Length && remaining[end + 1] == '\n' ? 2 : 1);
         }
 
         return widest;
+    }
+
+    private static double MeasureIntrinsicLine(ReadOnlySpan<char> rawLine, PdfTextStyle style)
+    {
+        if (rawLine.IsEmpty)
+        {
+            return 0d;
+        }
+
+        if (rawLine.Length <= 256)
+        {
+            Span<char> buffer = stackalloc char[256];
+            var length = CollapseIntrinsicLine(rawLine, buffer);
+            return MeasureNormalizedLine(buffer[..length], style);
+        }
+
+        var rented = ArrayPool<char>.Shared.Rent(rawLine.Length);
+
+        try
+        {
+            var length = CollapseIntrinsicLine(rawLine, rented);
+            return MeasureNormalizedLine(rented.AsSpan(0, length), style);
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(rented);
+        }
+    }
+
+    private static int CollapseIntrinsicLine(ReadOnlySpan<char> rawLine, Span<char> destination)
+    {
+        var write = 0;
+        var hasWord = false;
+        var pendingSpace = false;
+
+        for (var index = 0; index < rawLine.Length; index++)
+        {
+            var character = rawLine[index];
+
+            if (character == ' ')
+            {
+                pendingSpace = hasWord;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                destination[write++] = ' ';
+                pendingSpace = false;
+            }
+
+            destination[write++] = character;
+            hasWord = true;
+        }
+
+        return write;
+    }
+
+    private static double MeasureNormalizedLine(ReadOnlySpan<char> line, PdfTextStyle style)
+    {
+        if (line.IsEmpty)
+        {
+            return 0d;
+        }
+
+        return style.Typeface.Measure(
+            line,
+            style.FontSize,
+            style.CharacterSpacing,
+            style.WordSpacing) * style.HorizontalScale / 100d;
     }
 
     /// <summary>Gets the line height used by a visual report text layout.</summary>

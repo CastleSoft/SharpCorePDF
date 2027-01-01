@@ -43,6 +43,64 @@ What changed, from the point of view of someone who has to decide whether to ins
   slim path) and is also available through the `SharpCorePDF` meta package, so no package ID, existing
   public API or runtime dependency changes. See `docs/facade.md` and `docs/adr/0013-task-oriented-facade.md`.
 
+### Changed
+
+- **Compact streaming navigation state (epic #71, issue #77).** `PdfStreamingDocumentWriter` now stores
+  links, page link ranges and bookmarks in chunked struct storage and serializes annotation arrays,
+  outline entries, the outline root and XMP directly into reusable byte buffers, with batched raw object
+  writes and chunked offset tables. The 1,000-page workload with 1,000 links, 11 bookmarks and XMP drops
+  from 3.19–3.43 MB total allocation (2.83 MB navigation state) to 541–769 KiB total and about
+  261–270 KiB of navigation state, enforced by an allocation regression test (1,536,000 B total, 512 KiB
+  navigation delta). Fixed-metadata bytes, quotas, validation and public APIs are unchanged. See
+  `docs/measurements.md` section 17 update and ADR-0016.
+
+- **Bounded rich-flow report streaming memory (epic #71, issue #78).** Rich-text layout now reuses pooled
+  line/word/fragment workspaces and style caches across paragraphs and pages, removes per-line/per-run
+  object and string allocations from list markers, headings, callouts and footnotes, skips unused anchor
+  state and closure/LINQ allocations, caches image resource keys, and serializes streaming canvas lines,
+  rectangles, paths and clips directly without converted path objects. The 1,000-page mixed rich-flow
+  workload drops from 102,468 KB to 9,571 KB of handler allocation (about 9.6 KB/page; 2,000-page control
+  204,580 KB to 19,004 KB) with byte-identical output (same 1,417,702 B stream and fixed-identity SHA-256)
+  and unchanged public APIs. Hard 10 MiB/20 MiB allocation regression budgets, two-thousand-page scaling
+  and byte-parity tests are added; see `docs/measurements.md` section 18 update and ADR-0016.
+
+- **Bounded styled visual-table streaming memory (epic #71, issue #79).** Styled visual tables now
+  precompute resolved cell text styles, measure intrinsic text without per-line arrays, reuse pooled
+  page-cell snapshots, fill/stroke and border-collapse buffers, keep graphics state in struct snapshots
+  and serialize cell rectangles, border lines, text spans and rectangular clips directly through the
+  streaming page without per-cell path or wrapper objects. The 100-page styled statement drops from
+  34,208 KB to 7,071 KB allocation on this branch (328,238 KB to 67,957 KB for 1,000 pages; 135,698 KB
+  for the 2,000-page control, about 66–83 KiB/page), with identical output bytes/hashes, builder/streaming
+  parity and a new hard 100 KiB/page allocation budget checked at 100, 1,000 and 2,000 pages. Public APIs,
+  visual output, quotas and deterministic hashes are unchanged; see `docs/measurements.md` sections 19
+  and 21 and ADR-0016.
+
+- **Lower in-memory builder and report-layout allocation (epic #71, issue #80).** Authored documents now
+  reuse one `ContentStreamBuilder` across pages, write each content stream directly as a PDF stream object
+  without per-page byte arrays, collect output in 64 KiB segments for a single exact materialization in
+  `ToArray`, and have `SaveAsync` write those segments without the duplicate full-output array. The
+  1,000-page in-memory statement drops from 94,167 KB to 34,686 KB uncompressed (-63.2%) and 60,462 KB to
+  14,931 KB Flate (-75.3%); the 1,000-page 42-line report layout drops from 71,584 KB to 40,092 KB
+  (-44.0%); `SaveAsync` of a prebuilt statement allocates 13,939 KB. Output bytes, deterministic hashes,
+  PDF/A conversions, live-after-GC figures and public APIs are unchanged, with new hard budgets (40/24/48/
+  16 MiB) in `PdfDocumentBuilderTests.Memory.cs`. In-memory mode still retains all page canvases and is not
+  bounded; streaming remains recommended for large reports. See `docs/measurements.md` section 14 update
+  and ADR-0016.
+
+- **Streaming memory budget scenarios and scheduled CI regression gate (epic #71, issue #81).**
+  `tools/SharpCorePDF.Measure -- --memory-budgets --json <path>` now runs 16 release-mode scenarios covering
+  text streaming (None/Flate), two-pass text report streaming (1,000/2,000 pages), compact navigation
+  (None/Flate), styled visual tables (100/1,000/2,000 pages), mixed rich flow (1,000/2,000 pages),
+  template/composition reporting and the in-memory baselines (statement None/Flate, report layout and
+  `SaveAsync`). Each scenario records environment/package/GC metadata, allocation, wall time, output size,
+  SHA-256, live heap, determinism (capture vs measured hash) and in-process validation status.
+  `docs/tools/check-memory-budgets.py` enforces the agreed ceilings plus live/output/determinism/validation
+  checks, with `--budget-factor` for controlled failure proof (0.5 reports 14 failed gates). The scheduled
+  `perf.yml` workflow runs the gate weekly and on dispatch as `streaming-memory-budgets`, uploads
+  `perf-streaming-memory`, stays off pull requests and adds no package/runtime dependency. ADR-0016,
+  `docs/measurements.md` section 22, the scoreboard and `docs/workflows.md` document ceilings, caveats and
+  the reviewed update process; no public API changes.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

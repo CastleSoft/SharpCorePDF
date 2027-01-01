@@ -10,7 +10,7 @@ namespace SharpCorePDF.Tests;
 /// <summary>Bounded-memory acceptance tests for mixed rich flow streaming.</summary>
 public sealed partial class PdfReportFlowTests
 {
-    private const long MixedFlowAllocationPerPageTarget = 170L * 1024;
+    private const long MixedFlowAllocationBudget = 10L * 1024 * 1024;
 
     private static PdfReportLayout MixedFlowReport(int pages)
     {
@@ -98,8 +98,8 @@ public sealed partial class PdfReportFlowTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.True(
-            allocated <= Pages * MixedFlowAllocationPerPageTarget,
-            $"the {Pages}-page mixed flow report allocated {allocated} bytes, above the {Pages * MixedFlowAllocationPerPageTarget}-byte per-page bound.");
+            allocated <= MixedFlowAllocationBudget,
+            $"the {Pages}-page mixed flow report allocated {allocated} bytes, above the {MixedFlowAllocationBudget}-byte handler budget.");
 
         var first = await RenderStreamAsync(layout, options);
         var second = await RenderStreamAsync(layout, options);
@@ -119,5 +119,44 @@ public sealed partial class PdfReportFlowTests
         Assert.Contains("Group 1000", lastPage);
         Assert.Contains("Footnote body for group 1000.", lastPage);
         Assert.Contains("Page 1000 of 1000", lastPage);
+    }
+
+    [Fact]
+    public async Task Two_thousand_page_mixed_flow_report_scales_linearly_within_budget()
+    {
+        const int Pages = 2_000;
+        var options = StreamingOptions(compression: PdfContentCompression.Flate);
+        await MixedFlowReport(20).RenderAsync(Stream.Null, options, Token);
+
+        var layout = MixedFlowReport(Pages);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        await layout.RenderAsync(Stream.Null, options, Token);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(
+            allocated <= MixedFlowAllocationBudget * 2,
+            $"the {Pages}-page mixed flow report allocated {allocated} bytes, above the {MixedFlowAllocationBudget * 2}-byte handler budget.");
+
+        var first = await RenderStreamAsync(layout, options);
+        var second = await RenderStreamAsync(layout, options);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(first)), Convert.ToHexString(SHA256.HashData(second)));
+
+        var info = await InspectAsync(first);
+        Assert.Equal(Pages, info.PageCount);
+        var firstPage = await PageTextAsync(first, 1);
+        var middlePage = await PageTextAsync(first, 1_000);
+        var lastPage = await PageTextAsync(first, Pages);
+        Assert.Contains("Group 1", firstPage);
+        Assert.Contains("Footnote body for group 1.", firstPage);
+        Assert.Contains("Page 1 of 2000", firstPage);
+        Assert.Contains("Group 1000", middlePage);
+        Assert.Contains("Footnote body for group 1000.", middlePage);
+        Assert.Contains("Page 1000 of 2000", middlePage);
+        Assert.Contains("Group 2000", lastPage);
+        Assert.Contains("Footnote body for group 2000.", lastPage);
+        Assert.Contains("Page 2000 of 2000", lastPage);
     }
 }

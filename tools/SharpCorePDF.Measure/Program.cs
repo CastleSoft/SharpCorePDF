@@ -70,6 +70,15 @@ if (args.Contains("--report-streaming"))
     return;
 }
 
+// The navigation rows measure the compact link/outline/XMP state on the 1,000-page statement:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-navigation
+if (args.Contains("--report-navigation"))
+{
+    await NavigationScenarios.RunAsync();
+    return;
+}
+
 // The rich flow report rows measure the bounded-memory streaming renderer with mixed flow content per page
 // (inline runs, nested lists, callouts, images, headings/outlines and footnotes) on 1,000 pages and a
 // 2,000-page control:
@@ -108,6 +117,16 @@ if (args.Contains("--report-composition"))
 if (args.Contains("--report-visual"))
 {
     await ReportVisualScenarios.RunAsync();
+    return;
+}
+
+// The release-mode memory-budget scenarios record allocation, wall, output, live heap, determinism and
+// validation for the epic #71 workloads. docs/tools/check-memory-budgets.py checks the ceilings:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --memory-budgets --json artifacts/perf/streaming-memory.json
+if (args.Contains("--memory-budgets"))
+{
+    await MemoryBudgetScenarios.RunAsync(jsonTarget);
     return;
 }
 

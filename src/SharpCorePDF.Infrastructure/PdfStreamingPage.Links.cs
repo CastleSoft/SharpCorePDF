@@ -6,18 +6,8 @@ namespace SharpCorePDF.Infrastructure;
 // The link annotations a streamed page carries, which the writer resolves and writes at completion.
 public sealed partial class PdfStreamingPage
 {
-    private List<PdfStreamingDocumentWriter.StreamingLink>? links;
-
-    /// <summary>Gets the links added to the page, or <see langword="null"/> when it carries none.</summary>
-    internal IReadOnlyList<PdfStreamingDocumentWriter.StreamingLink>? Links => links;
-
-    /// <summary>Records a link whose rectangle is already converted to page space.</summary>
-    /// <param name="link">The resolved link.</param>
-    internal void AddLinkRecord(PdfStreamingDocumentWriter.StreamingLink link)
-    {
-        links ??= [];
-        links.Add(link);
-    }
+    /// <summary>Gets the links added to the active page, or <see langword="null"/> when it carries none.</summary>
+    internal IReadOnlyList<PdfStreamingDocumentWriter.StreamingLink>? Links => owner.GetActiveLinks(this);
 
     /// <summary>Adds a link annotation over a rectangle of the page.</summary>
     /// <param name="rectangle">
@@ -61,6 +51,8 @@ public sealed partial class PdfStreamingPage
             throw new ArgumentException("A link URL must not be empty or whitespace.", nameof(uri));
         }
 
-        return AddLink(rectangle, new PdfDestination { Uri = uri });
+        owner.EnsurePageActive(this);
+        owner.AddLink(this, rectangle, uri);
+        return this;
     }
 }

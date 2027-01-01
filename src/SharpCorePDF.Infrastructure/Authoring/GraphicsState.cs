@@ -14,21 +14,42 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 internal sealed partial class GraphicsState
 {
     private readonly ContentStreamBuilder builder;
-    private readonly Stack<SavedState> saved = new();
-    private CurrentState current = new(PdfGraphicsState.Default, 1.0, 1.0, PdfBlendMode.Normal, null);
+    private readonly Stack<StateSnapshot> saved = new();
+    private PdfAffine transform = PdfAffine.Identity;
+    private PdfPaint fill = PdfPaint.Black;
+    private PdfStroke? currentStroke;
+    private double publicAlpha = 1.0;
+    private PdfBlendMode publicBlendMode = PdfBlendMode.Normal;
+    private PdfPath? clipPath;
+    private ClipRectangle? clipRectangle;
+    private PdfFillRule clipFillRule = PdfFillRule.NonZero;
+    private double fillAlpha = 1.0;
+    private double strokeAlpha = 1.0;
+    private PdfStrokeAdjustment? strokeAdjustment;
 
     /// <summary>Initializes a new instance of the <see cref="GraphicsState"/> class.</summary>
     /// <param name="builder">The stream the state belongs to.</param>
     public GraphicsState(ContentStreamBuilder builder) => this.builder = builder;
 
     /// <summary>Gets the state that is currently in effect.</summary>
-    public PdfGraphicsState Current => current.Public;
+    public PdfGraphicsState Current =>
+        new(transform, fill, currentStroke, publicAlpha, publicBlendMode, clipPath ?? clipRectangle?.ToPath(), clipFillRule);
 
     /// <summary>Resets the state to the default for a new content stream.</summary>
     public void Reset()
     {
         saved.Clear();
-        current = new CurrentState(PdfGraphicsState.Default, 1.0, 1.0, PdfBlendMode.Normal, null);
+        transform = PdfAffine.Identity;
+        fill = PdfPaint.Black;
+        currentStroke = null;
+        publicAlpha = 1.0;
+        publicBlendMode = PdfBlendMode.Normal;
+        clipPath = null;
+        clipRectangle = null;
+        clipFillRule = PdfFillRule.NonZero;
+        fillAlpha = 1.0;
+        strokeAlpha = 1.0;
+        strokeAdjustment = null;
     }
 
     /// <summary>Gets the number of saved states that have not been restored.</summary>
@@ -37,7 +58,18 @@ internal sealed partial class GraphicsState
     /// <summary>Saves the state and writes <c>q</c>.</summary>
     public void Save()
     {
-        saved.Push(new SavedState(current.Clone()));
+        saved.Push(new StateSnapshot(
+            transform,
+            fill,
+            currentStroke,
+            publicAlpha,
+            publicBlendMode,
+            clipPath,
+            clipRectangle,
+            clipFillRule,
+            fillAlpha,
+            strokeAlpha,
+            strokeAdjustment));
         builder.WriteOperator("q");
     }
 
@@ -52,15 +84,26 @@ internal sealed partial class GraphicsState
         }
 
         builder.WriteOperator("Q");
-        current = saved.Pop().State;
+        var snapshot = saved.Pop();
+        transform = snapshot.Transform;
+        fill = snapshot.Fill;
+        currentStroke = snapshot.Stroke;
+        publicAlpha = snapshot.PublicAlpha;
+        publicBlendMode = snapshot.PublicBlendMode;
+        clipPath = snapshot.ClipPath;
+        clipRectangle = snapshot.ClipRectangle;
+        clipFillRule = snapshot.ClipFillRule;
+        fillAlpha = snapshot.FillAlpha;
+        strokeAlpha = snapshot.StrokeAlpha;
+        strokeAdjustment = snapshot.StrokeAdjustment;
     }
 
     /// <summary>Concatenates a transform and writes <c>cm</c>.</summary>
-    /// <param name="matrix">The transform.</param>
+    /// <param name="matrix">The transform matrix.</param>
     public void Transform(PdfAffine matrix)
     {
         builder.WriteMatrixOperator("cm", matrix);
-        current.Public = ReplaceTransform(current.Public, matrix);
+        transform = transform.Multiply(matrix);
     }
 
     /// <summary>Sets the fill paint and writes the colour operator.</summary>
@@ -69,11 +112,11 @@ internal sealed partial class GraphicsState
     {
         ArgumentNullException.ThrowIfNull(paint);
         WriteColor(paint, fill: true);
-        current.Public = ReplaceFill(current.Public, paint);
+        fill = paint;
 
-        if (Differs(current.FillAlpha, paint.Alpha))
+        if (Differs(fillAlpha, paint.Alpha))
         {
-            current.FillAlpha = paint.Alpha;
+            fillAlpha = paint.Alpha;
             WriteTransparency();
         }
     }
@@ -92,18 +135,17 @@ internal sealed partial class GraphicsState
         WriteColor(stroke.Paint, fill: false);
 
         var adjustment = stroke.StrokeAdjustment == PdfStrokeAdjustment.Default ? null : stroke.StrokeAdjustment;
-        var transparencyChanged = Differs(current.StrokeAlpha, stroke.Paint.Alpha)
-            || current.StrokeAdjustment != adjustment;
-        current.Public = ReplaceStroke(current.Public, stroke);
-        current.StrokeAlpha = stroke.Paint.Alpha;
-        current.StrokeAdjustment = adjustment;
+        var transparencyChanged = Differs(strokeAlpha, stroke.Paint.Alpha)
+            || strokeAdjustment != adjustment;
+        currentStroke = stroke;
+        strokeAlpha = stroke.Paint.Alpha;
+        strokeAdjustment = adjustment;
 
         if (transparencyChanged)
         {
             WriteTransparency();
         }
     }
-
     private static bool Differs(double left, double right) => Math.Abs(left - right) > 1e-9;
 
     /// <summary>Sets the line width and writes <c>w</c>.</summary>

@@ -3,21 +3,32 @@ using System.Text;
 using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
-using SharpCorePDF.Infrastructure.Pdf;
+using SharpCorePDF.Infrastructure.Authoring;
 
 namespace SharpCorePDF.Infrastructure;
 
-// The forward-only link annotations: recorded as pages are drawn and serialized at completion, when
-// every page object number is known and the annotation objects can be allocated deterministically.
+// The forward-only link annotations: recorded as compact structs as pages are drawn and serialized
+// straight into the output at completion, when every page object number is known and the annotation
+// objects can be allocated deterministically.
 public sealed partial class PdfStreamingDocumentWriter
 {
-    private readonly List<PageLinks> pagesWithLinks = [];
+    private readonly ChunkedList<LinkRecord> links = new();
+    private readonly ChunkedList<PageLinkRange> pagesWithLinks = new();
+    private readonly StreamingByteBuffer linkBuffer = new();
+    private readonly StreamingByteBuffer annotationArrayBuffer = new();
+    private int activeLinkStart;
     private int linkCount;
 
     /// <summary>One link of a completed page, with its rectangle converted to page space.</summary>
     /// <param name="Rectangle">The clickable area in page space.</param>
     /// <param name="Destination">Where the link points.</param>
     internal sealed record StreamingLink(PdfRectangle Rectangle, PdfDestination Destination);
+
+    /// <summary>Gets the number of links added to the active page.</summary>
+    internal int ActivePageLinkCount => links.Count - activeLinkStart;
+
+    /// <summary>Resets the link range of the page that is about to start.</summary>
+    internal void BeginPageLinks() => activeLinkStart = links.Count;
 
     /// <summary>Allocates and validates a link added to the active page.</summary>
     /// <param name="page">The active page.</param>
@@ -45,35 +56,91 @@ public sealed partial class PdfStreamingDocumentWriter
         }
 
         linkCount++;
-        page.AddLinkRecord(new StreamingLink(ToPageSpace(rectangle, page.Height), destination));
+        links.Add(new LinkRecord(
+            rectangle.Left,
+            page.Height - rectangle.Top,
+            rectangle.Right,
+            page.Height - rectangle.Bottom,
+            LinkTargetRecord.From(destination)));
+    }
+
+    /// <summary>Allocates and validates a URL link added to the active page without a destination object.</summary>
+    /// <param name="page">The active page.</param>
+    /// <param name="rectangle">The clickable area in the page's top-left coordinates.</param>
+    /// <param name="uri">The URL the link opens; already checked for null and whitespace.</param>
+    internal void AddLink(PdfStreamingPage page, PdfRectangle rectangle, string uri)
+    {
+        if (rectangle.IsEmpty)
+        {
+            throw new ArgumentException(
+                "A link annotation needs a rectangle that encloses an area.",
+                nameof(rectangle));
+        }
+
+        if (linkCount >= options.MaxLinks)
+        {
+            throw new InvalidOperationException(
+                $"The document has reached the limit of {options.MaxLinks} link annotations set by PdfStreamingWriterOptions.MaxLinks.");
+        }
+
+        linkCount++;
+        links.Add(new LinkRecord(
+            rectangle.Left,
+            page.Height - rectangle.Top,
+            rectangle.Right,
+            page.Height - rectangle.Bottom,
+            LinkTargetRecord.FromUri(uri)));
+    }
+
+    /// <summary>Gets the active page's links in the shape the internal surface test reads.</summary>
+    /// <param name="page">The page being drawn.</param>
+    /// <returns>The links of the active page, or <see langword="null"/> when it carries none.</returns>
+    internal IReadOnlyList<StreamingLink>? GetActiveLinks(PdfStreamingPage page)
+    {
+        if (!ReferenceEquals(activePage, page) || ActivePageLinkCount == 0)
+        {
+            return null;
+        }
+
+        var result = new StreamingLink[ActivePageLinkCount];
+
+        for (var index = 0; index < result.Length; index++)
+        {
+            var record = links[activeLinkStart + index];
+            result[index] = new StreamingLink(
+                new PdfRectangle(record.Left, record.Bottom, record.Right, record.Top),
+                record.Target.ToDestination());
+        }
+
+        return result;
     }
 
     /// <summary>Remembers the links of a completed page and the object number of its annotation array.</summary>
     /// <param name="pageIndex">The zero-based index of the page in the document.</param>
     /// <param name="annotationsNumber">The object number reserved for the annotation array, or zero.</param>
-    /// <param name="links">The links of the page, or <see langword="null"/> when it has none.</param>
-    private void RecordPageLinks(
-        int pageIndex,
-        int annotationsNumber,
-        IReadOnlyList<StreamingLink>? links)
+    private void RecordPageLinks(int pageIndex, int annotationsNumber)
     {
-        if (annotationsNumber == 0 || links is not { Count: > 0 })
+        var count = ActivePageLinkCount;
+
+        if (annotationsNumber == 0 || count <= 0)
         {
             return;
         }
 
-        pagesWithLinks.Add(new PageLinks(pageIndex, annotationsNumber, [.. links]));
+        pagesWithLinks.Add(new PageLinkRange(pageIndex, annotationsNumber, activeLinkStart, count));
     }
 
     /// <summary>Validates the page numbers of every link against the completed page count.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A link points at a page the document does not have.</exception>
     private void ValidateLinkPages()
     {
-        foreach (var page in pagesWithLinks)
+        for (var pageRangeIndex = 0; pageRangeIndex < pagesWithLinks.Count; pageRangeIndex++)
         {
-            foreach (var link in page.Links)
+            var pageRange = pagesWithLinks[pageRangeIndex];
+
+            for (var offset = 0; offset < pageRange.Count; offset++)
             {
-                ValidateLinkTarget(link.Destination, page.PageIndex + 1);
+                ValidateLinkTarget(links[pageRange.Start + offset].Target, pageRange.PageIndex + 1);
             }
         }
     }
@@ -82,123 +149,147 @@ public sealed partial class PdfStreamingDocumentWriter
     /// <param name="destination">The destination to check.</param>
     /// <param name="pageNumber">The one-based page the link sits on, used in the message.</param>
     /// <exception cref="ArgumentOutOfRangeException">The destination names a page past the last page.</exception>
-    private void ValidateLinkTarget(PdfDestination destination, int pageNumber)
+    private void ValidateLinkTarget(LinkTargetRecord destination, int pageNumber)
     {
-        if (destination.PageNumber is { } target && target > pageNumbers.Count)
+        if (destination.IsPage && destination.PageNumber > pageNumbers.Count)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(destination),
-                target,
+                destination.PageNumber,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"The link on page {pageNumber} points at page {target}, but the document has {pageNumbers.Count} page(s)."));
+                    $"The link on page {pageNumber} points at page {destination.PageNumber}, but the document has {pageNumbers.Count} page(s)."));
         }
     }
 
-    /// <summary>Queues every annotation array and link annotation for writing at completion.</summary>
-    private void QueueLinkAnnotations()
+    /// <summary>Writes every annotation array and link annotation at completion.</summary>
+    /// <param name="cancellationToken">A token to cancel the writes.</param>
+    /// <returns>A task that completes when every link object was written.</returns>
+    private async Task WriteLinkAnnotationsAsync(CancellationToken cancellationToken)
     {
-        foreach (var page in pagesWithLinks)
+        for (var pageRangeIndex = 0; pageRangeIndex < pagesWithLinks.Count; pageRangeIndex++)
         {
-            var references = new PdfArray();
+            var pageRange = pagesWithLinks[pageRangeIndex];
+            annotationArrayBuffer.Reset();
+            annotationArrayBuffer.WriteByte((byte)'[');
 
-            foreach (var link in page.Links)
+            for (var offset = 0; offset < pageRange.Count; offset++)
             {
+                var link = links[pageRange.Start + offset];
                 var number = sink.AllocateObject();
-                sink.WriteObject(number, BuildLinkAnnotation(link));
-                references.Add(new PdfReference(number, 0));
-                AppendLinkHash(page.PageIndex, link);
+                linkBuffer.Reset();
+                WriteLinkAnnotation(linkBuffer, link);
+                sink.WriteRawObject(number, linkBuffer.WrittenMemory);
+                AppendLinkHash(pageRange.PageIndex, link);
+
+                if (offset > 0)
+                {
+                    annotationArrayBuffer.WriteByte((byte)' ');
+                }
+
+                annotationArrayBuffer.WriteInteger(number);
+                annotationArrayBuffer.WriteAscii(" 0 R"u8);
+
+                if (sink.RawBatchFull)
+                {
+                    await sink.FlushRawBatchAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
 
-            sink.WriteObject(page.ArrayObjectNumber, references);
+            annotationArrayBuffer.WriteByte((byte)']');
+            sink.WriteRawObject(pageRange.ArrayObjectNumber, annotationArrayBuffer.WrittenMemory);
+
+            if (sink.RawBatchFull)
+            {
+                await sink.FlushRawBatchAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
-    /// <summary>Builds the link annotation dictionary of one recorded link.</summary>
+    /// <summary>Serializes the link annotation dictionary of one recorded link.</summary>
+    /// <param name="buffer">The buffer to write to.</param>
     /// <param name="link">The link, with its destination already resolved against the page numbers.</param>
-    /// <returns>The annotation dictionary.</returns>
-    private PdfDictionary BuildLinkAnnotation(StreamingLink link)
+    private void WriteLinkAnnotation(StreamingByteBuffer buffer, in LinkRecord link)
     {
-        var rectangle = link.Rectangle;
-        var annotation = new PdfDictionary()
-            .SetName("Type", "Annot")
-            .SetName("Subtype", "Link")
-            .Set("Rect", new PdfArray(
-            [
-                new PdfReal(rectangle.Left),
-                new PdfReal(rectangle.Bottom),
-                new PdfReal(rectangle.Right),
-                new PdfReal(rectangle.Top),
-            ]))
-            .Set("Border", new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfInteger(0)]))
-            .SetInteger("F", 4);
-
-        annotation.Set("A", BuildLinkAction(link.Destination));
-        return annotation;
+        buffer.WriteAscii("<< /Type /Annot /Subtype /Link /Rect ["u8);
+        WritePdfReal(buffer, link.Left);
+        buffer.WriteByte((byte)' ');
+        WritePdfReal(buffer, link.Bottom);
+        buffer.WriteByte((byte)' ');
+        WritePdfReal(buffer, link.Right);
+        buffer.WriteByte((byte)' ');
+        WritePdfReal(buffer, link.Top);
+        buffer.WriteAscii("] /Border [0 0 0] /F 4 /A "u8);
+        WriteLinkAction(buffer, link.Target);
+        buffer.WriteAscii(" >>"u8);
     }
 
-    /// <summary>Turns a link destination into the action the annotation carries.</summary>
-    /// <param name="destination">The destination.</param>
-    /// <returns>The action dictionary.</returns>
-    private PdfDictionary BuildLinkAction(PdfDestination destination)
+    /// <summary>Writes the action dictionary of one link destination.</summary>
+    /// <param name="buffer">The buffer to write to.</param>
+    /// <param name="target">The destination.</param>
+    private void WriteLinkAction(StreamingByteBuffer buffer, in LinkTargetRecord target)
     {
-        if (destination.Uri is { } uri)
+        if (target.Kind == LinkTargetKind.Uri)
         {
-            return new PdfDictionary()
-                .SetName("S", "URI")
-                .Set("URI", PdfString.FromText(uri));
+            buffer.WriteAscii("<< /S /URI /URI "u8);
+            WritePdfString(buffer, target.Uri!);
+            buffer.WriteAscii(" >>"u8);
+            return;
         }
 
-        var page = destination.PageNumber
-            ?? throw new InvalidOperationException("A link annotation has no destination after validation.");
-        var target = new PdfReference(pageNumbers[page - 1], 0);
-        PdfArray viewer;
+        buffer.WriteAscii("<< /S /GoTo /D ["u8);
+        buffer.WriteInteger(pageNumbers[target.PageNumber - 1]);
+        buffer.WriteAscii(" 0 R"u8);
 
-        if (destination.Area is { } area && area.Width > 0 && area.Height > 0)
+        switch (target.Kind)
         {
-            viewer = new PdfArray(
-            [
-                target,
-                new PdfName("FitR"),
-                new PdfReal(area.Left),
-                new PdfReal(area.Bottom),
-                new PdfReal(area.Right),
-                new PdfReal(area.Top),
-            ]);
-        }
-        else if (destination.Area is { } corner)
-        {
-            viewer = new PdfArray(
-            [
-                target,
-                new PdfName("XYZ"),
-                new PdfReal(corner.Left),
-                new PdfReal(corner.Top),
-                PdfNull.Instance,
-            ]);
-        }
-        else
-        {
-            viewer = new PdfArray([target, new PdfName("Fit")]);
+            case LinkTargetKind.FitR:
+                buffer.WriteAscii(" /FitR "u8);
+                WritePdfReal(buffer, target.AreaLeft);
+                buffer.WriteByte((byte)' ');
+                WritePdfReal(buffer, target.AreaBottom);
+                buffer.WriteByte((byte)' ');
+                WritePdfReal(buffer, target.AreaRight);
+                buffer.WriteByte((byte)' ');
+                WritePdfReal(buffer, target.AreaTop);
+                break;
+
+            case LinkTargetKind.Xyz:
+                buffer.WriteAscii(" /XYZ "u8);
+                WritePdfReal(buffer, target.AreaLeft);
+                buffer.WriteByte((byte)' ');
+                WritePdfReal(buffer, target.AreaTop);
+                buffer.WriteAscii(" null"u8);
+                break;
+
+            default:
+                buffer.WriteAscii(" /Fit"u8);
+                break;
         }
 
-        return new PdfDictionary().SetName("S", "GoTo").Set("D", viewer);
+        buffer.WriteAscii("] >>"u8);
     }
 
     /// <summary>Appends a deterministic description of a link to the document digest.</summary>
     /// <param name="pageIndex">The zero-based page index the link belongs to.</param>
     /// <param name="link">The link.</param>
-    private void AppendLinkHash(int pageIndex, StreamingLink link)
+    private void AppendLinkHash(int pageIndex, LinkRecord link)
     {
         if (hash is null)
         {
             return;
         }
 
-        var area = link.Destination.Area;
+        var target = link.Target;
+        var hasArea = target.HasArea;
+        double? left = hasArea ? target.AreaLeft : null;
+        double? bottom = hasArea ? target.AreaBottom : null;
+        double? right = hasArea ? target.AreaRight : null;
+        double? top = hasArea ? target.AreaTop : null;
+        int? page = target.IsPage ? target.PageNumber : null;
         var description = string.Create(
             CultureInfo.InvariantCulture,
-            $"|link|{pageIndex}|{link.Rectangle.Left:R}|{link.Rectangle.Bottom:R}|{link.Rectangle.Right:R}|{link.Rectangle.Top:R}|{link.Destination.Uri}|{link.Destination.PageNumber}|{area?.Left:R}|{area?.Bottom:R}|{area?.Right:R}|{area?.Top:R}");
+            $"|link|{pageIndex}|{link.Left:R}|{link.Bottom:R}|{link.Right:R}|{link.Top:R}|{target.Uri}|{page}|{left:R}|{bottom:R}|{right:R}|{top:R}");
         hash.AppendData(Encoding.UTF8.GetBytes(description));
     }
 
@@ -252,16 +343,4 @@ public sealed partial class PdfStreamingDocumentWriter
         }
     }
 
-    /// <summary>Converts a rectangle from the page's top-left coordinates to PDF page space.</summary>
-    /// <param name="rectangle">The rectangle in top-left coordinates.</param>
-    /// <param name="height">The height of the page in points.</param>
-    /// <returns>The rectangle in page space.</returns>
-    private static PdfRectangle ToPageSpace(PdfRectangle rectangle, double height) =>
-        new(rectangle.Left, height - rectangle.Top, rectangle.Right, height - rectangle.Bottom);
-
-    /// <summary>The link state of one completed page.</summary>
-    /// <param name="PageIndex">The zero-based index of the page.</param>
-    /// <param name="ArrayObjectNumber">The object number reserved for its annotation array.</param>
-    /// <param name="Links">The links of the page, in the order they were added.</param>
-    private sealed record PageLinks(int PageIndex, int ArrayObjectNumber, IReadOnlyList<StreamingLink> Links);
 }

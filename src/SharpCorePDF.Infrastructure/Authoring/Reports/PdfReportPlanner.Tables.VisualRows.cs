@@ -100,13 +100,14 @@ internal sealed partial class PdfReportPlanner
         int startRow,
         int count,
         double[]? rowHeights,
-        bool includeLayouts)
+        bool includeLayouts,
+        bool fastSingleLineText)
     {
         var layouts = new List<PdfReportVisualRowLayout>(count);
 
         for (var rowIndex = startRow; rowIndex < startRow + count; rowIndex++)
         {
-            layouts.Add(MeasureVisualRow(grid, rowIndex, rowHeights?[rowIndex], includeLayouts));
+            layouts.Add(MeasureVisualRow(grid, rowIndex, rowHeights?[rowIndex], includeLayouts, fastSingleLineText));
         }
 
         return layouts;
@@ -116,7 +117,8 @@ internal sealed partial class PdfReportPlanner
         PdfReportVisualTable grid,
         int rowIndex,
         double? fixedHeight,
-        bool includeLayouts)
+        bool includeLayouts,
+        bool fastSingleLineText)
     {
         var row = grid.Rows[rowIndex];
         var cells = grid.RowCells[rowIndex];
@@ -128,7 +130,7 @@ internal sealed partial class PdfReportPlanner
 
         foreach (var cell in cells)
         {
-            var metric = grid.MeasureCell(cell, includeLayouts);
+            var metric = grid.MeasureCell(cell, includeLayouts, fastSingleLineText);
             metrics.Add(metric);
             maxPaddingVertical = Math.Max(maxPaddingVertical, cell.Padding.Vertical);
 
@@ -273,6 +275,7 @@ internal sealed partial class PdfReportPlanner
     {
         var cursor = top;
         var offset = layoutOffset;
+        var includeCells = target!.RequiresLineContent;
 
         for (var rowIndex = startRow; rowIndex < endRowExclusive; rowIndex++)
         {
@@ -280,35 +283,37 @@ internal sealed partial class PdfReportPlanner
             var layout = layouts[offset++];
             var rowTop = cursor;
 
-            foreach (var metric in layout.Metrics)
+            if (includeCells)
             {
-                var cell = metric.Cell;
-                var height = layout.Height;
-
-                if (cell.RowSpan > 1)
+                foreach (var metric in layout.Metrics)
                 {
-                    height = 0d;
+                    var cell = metric.Cell;
+                    var height = layout.Height;
 
-                    for (var spanned = rowIndex; spanned < rowIndex + cell.RowSpan; spanned++)
+                    if (cell.RowSpan > 1)
                     {
-                        height += rowHeights is not null ? rowHeights[spanned] : layout.Height;
-                    }
-                }
+                        height = 0d;
 
-                chunk.Cells.Add(new PdfReportVisualPageCell
-                {
-                    Cell = cell,
-                    Metrics = metric,
-                    Left = grid.CellLeft(cell),
-                    Top = rowTop,
-                    Width = grid.CellWidth(cell),
-                    Height = height,
-                    StartLine = 0,
-                    LineCount = metric.Layout?.LineCount ?? 0,
-                    IsSplitChunk = false,
-                    SuppressTopEdge = false,
-                    SuppressBottomEdge = false,
-                });
+                        for (var spanned = rowIndex; spanned < rowIndex + cell.RowSpan; spanned++)
+                        {
+                            height += rowHeights is not null ? rowHeights[spanned] : layout.Height;
+                        }
+                    }
+
+                    var entry = AcquireVisualPageCell();
+                    entry.Cell = cell;
+                    entry.Metrics = metric;
+                    entry.Left = grid.CellLeft(cell);
+                    entry.Top = rowTop;
+                    entry.Width = grid.CellWidth(cell);
+                    entry.Height = height;
+                    entry.StartLine = 0;
+                    entry.LineCount = metric.Layout?.LineCount ?? 0;
+                    entry.IsSplitChunk = false;
+                    entry.SuppressTopEdge = false;
+                    entry.SuppressBottomEdge = false;
+                    chunk.Cells.Add(entry);
+                }
             }
 
             cursor += layout.Height;

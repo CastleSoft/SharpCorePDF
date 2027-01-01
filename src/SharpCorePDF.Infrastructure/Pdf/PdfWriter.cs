@@ -134,6 +134,28 @@ internal sealed class PdfWriter : IPdfObjectSink
         output.Write("\nendobj\n"u8);
     }
 
+    /// <summary>Writes a stream object from a caller-owned body without copying the body into an array.</summary>
+    /// <param name="objectNumber">The object number.</param>
+    /// <param name="dictionary">The stream dictionary.</param>
+    /// <param name="body">The raw body bytes.</param>
+    public void WriteStreamObject(int objectNumber, PdfDictionary dictionary, ReadOnlySpan<byte> body)
+    {
+        ArgumentNullException.ThrowIfNull(dictionary);
+
+        if (security is not null || isUnchanged is not null)
+        {
+            WriteObject(objectNumber, new PdfStream(dictionary, body.ToArray()));
+            return;
+        }
+
+        offsets[objectNumber] = Length;
+        output.WriteInteger(objectNumber);
+        output.Write(" 0 obj\n"u8);
+        PdfSerializer.WriteStreamHeader(dictionary, output, body.Length);
+        output.Write(body);
+        output.Write("\nendstream\nendobj\n"u8);
+    }
+
     /// <summary>Writes the encryption dictionary and returns the object number it was written as.</summary>
     /// <param name="security">The encryption of the document.</param>
     /// <returns>The object number to reference from the trailer.</returns>

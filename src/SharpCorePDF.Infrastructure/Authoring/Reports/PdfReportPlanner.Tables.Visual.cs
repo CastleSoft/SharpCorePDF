@@ -8,6 +8,7 @@ internal sealed partial class PdfReportPlanner
         var grid = PdfReportVisualTable.Build(element.Table, element.Options, ContentLeft, ContentWidth);
         var options = element.Options;
         var includeLayouts = target!.RequiresLineContent;
+        var fastSingleLineText = target is IPdfReportVisualFastTarget;
         long headerCharge = EstimateVisualRows(grid, 0, grid.HeaderRowCount)
             + EstimateVisualRows(grid, grid.FooterStart, grid.FooterRowCount);
         headerCharge = Math.Max(1L, headerCharge);
@@ -25,8 +26,8 @@ internal sealed partial class PdfReportPlanner
                 rowHeights = ComputeAllVisualRowHeights(grid);
             }
 
-            var headerLayouts = MeasureVisualRowRange(grid, 0, grid.HeaderRowCount, rowHeights, includeLayouts);
-            var footerLayouts = MeasureVisualRowRange(grid, grid.FooterStart, grid.FooterRowCount, rowHeights, includeLayouts);
+            var headerLayouts = MeasureVisualRowRange(grid, 0, grid.HeaderRowCount, rowHeights, includeLayouts, fastSingleLineText);
+            var footerLayouts = MeasureVisualRowRange(grid, grid.FooterStart, grid.FooterRowCount, rowHeights, includeLayouts, fastSingleLineText);
             var headerHeight = headerLayouts.Sum(layout => layout.Height);
             var footerHeight = footerLayouts.Sum(layout => layout.Height);
 
@@ -58,7 +59,7 @@ internal sealed partial class PdfReportPlanner
                 var firstIndex = grid.BodyStart;
                 firstRowCharge = Math.Max(1L, EstimateVisualRow(grid, firstIndex));
                 budget.Reserve(firstRowCharge, "table row");
-                firstRow = MeasureVisualRow(grid, firstIndex, rowHeights?[firstIndex], includeLayouts);
+                firstRow = MeasureVisualRow(grid, firstIndex, rowHeights?[firstIndex], includeLayouts, fastSingleLineText);
                 var firstBlockHeight = VisualBlockHeight(grid, firstIndex, rowHeights, firstRow.Height);
                 var minimumFirst = VisualFirstRowMinimum(
                     firstRow,
@@ -110,7 +111,7 @@ internal sealed partial class PdfReportPlanner
                 {
                     rowCharge = Math.Max(1L, EstimateVisualRow(grid, rowIndex));
                     budget.Reserve(rowCharge, "table row");
-                    rowLayout = MeasureVisualRow(grid, rowIndex, rowHeights?[rowIndex], includeLayouts);
+                    rowLayout = MeasureVisualRow(grid, rowIndex, rowHeights?[rowIndex], includeLayouts, fastSingleLineText);
                 }
 
                 try
@@ -188,6 +189,7 @@ internal sealed partial class PdfReportPlanner
             }
 
             EmitVisualChunk(chunk, grid, options);
+            RecycleVisualChunk(chunk);
             CursorY += options.SpaceAfter;
         }
         finally
@@ -215,7 +217,7 @@ internal sealed partial class PdfReportPlanner
         }
 
         EmitVisualChunk(chunk, grid, options);
-        chunk.Cells.Clear();
+        RecycleVisualChunk(chunk);
         await NewPageAsync().ConfigureAwait(false);
 
         if (options.RepeatHeader && headerLayouts.Count > 0)
@@ -252,6 +254,7 @@ internal sealed partial class PdfReportPlanner
         var start = 0;
         var remainingLines = maxLines;
         var firstChunk = true;
+        var includeCells = target!.RequiresLineContent;
 
         while (remainingLines > 0)
         {
@@ -289,23 +292,25 @@ internal sealed partial class PdfReportPlanner
             var lastChunk = remainingLines - take == 0;
             RecordWork();
 
-            foreach (var metric in rowLayout.Metrics)
+            if (includeCells)
             {
-                var cell = metric.Cell;
-                chunk.Cells.Add(new PdfReportVisualPageCell
+                foreach (var metric in rowLayout.Metrics)
                 {
-                    Cell = cell,
-                    Metrics = metric,
-                    Left = grid.CellLeft(cell),
-                    Top = CursorY,
-                    Width = grid.CellWidth(cell),
-                    Height = chunkHeight,
-                    StartLine = start,
-                    LineCount = take,
-                    IsSplitChunk = true,
-                    SuppressTopEdge = !firstChunk,
-                    SuppressBottomEdge = !lastChunk,
-                });
+                    var cell = metric.Cell;
+                    var entry = AcquireVisualPageCell();
+                    entry.Cell = cell;
+                    entry.Metrics = metric;
+                    entry.Left = grid.CellLeft(cell);
+                    entry.Top = CursorY;
+                    entry.Width = grid.CellWidth(cell);
+                    entry.Height = chunkHeight;
+                    entry.StartLine = start;
+                    entry.LineCount = take;
+                    entry.IsSplitChunk = true;
+                    entry.SuppressTopEdge = !firstChunk;
+                    entry.SuppressBottomEdge = !lastChunk;
+                    chunk.Cells.Add(entry);
+                }
             }
 
             CursorY += chunkHeight;

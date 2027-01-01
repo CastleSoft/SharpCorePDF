@@ -3,7 +3,7 @@ using SharpCorePDF.Domain.ValueObjects;
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
 /// <summary>Paints each completed report page straight onto a forward-only streaming writer page.</summary>
-internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPdfReportNavigationTarget
+internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPdfReportNavigationTarget, IPdfReportVisualFastTarget
 {
     private readonly PdfStreamingDocumentWriter writer;
     private readonly int? expectedPageCount;
@@ -65,6 +65,13 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPd
     public void AddOperation(IPdfReportPageOperation operation)
     {
         guard.ThrowIfStopped();
+
+        if (operation is PdfReportStyledTextOperation text)
+        {
+            ((IPdfReportDirectTextSurface)surface!).DrawSpanText(text.Style, text.Text.AsSpan(), text.X, text.Y);
+            return;
+        }
+
         PdfReportOperationPainter.Paint(operation, surface!);
     }
 
@@ -73,6 +80,87 @@ internal sealed class PdfReportStreamingTarget : IPdfReportDirectTextTarget, IPd
     {
         guard.ThrowIfStopped();
         PdfReportVisualOperationPainter.Paint(surface!, operation);
+    }
+
+    /// <inheritdoc />
+    public void AddVisualRectangle(double left, double upper, double right, double lower, PdfPaint fill)
+    {
+        guard.ThrowIfStopped();
+        surface!.DrawRectangleCoordinates(left, upper, right, lower, fill);
+    }
+
+    /// <inheritdoc />
+    public void AddVisualPathFill(PdfPath path, PdfPaint fill)
+    {
+        guard.ThrowIfStopped();
+        surface!.DrawPath(path, fill, stroke: null);
+    }
+
+    /// <inheritdoc />
+    public void AddVisualPathStroke(PdfPath path, PdfStroke stroke)
+    {
+        guard.ThrowIfStopped();
+        surface!.DrawPath(path, fill: null, stroke);
+    }
+
+    /// <inheritdoc />
+    public void AddVisualLine(double x1, double y1, double x2, double y2, PdfStroke stroke)
+    {
+        guard.ThrowIfStopped();
+        surface!.DrawLine(new PdfPoint(x1, y1), new PdfPoint(x2, y2), stroke);
+    }
+
+    /// <inheritdoc />
+    public void AddVisualText(PdfTextStyle style, PdfTextLine line, double x, double y)
+    {
+        guard.ThrowIfStopped();
+        surface!.DrawTextLine(style, line, new PdfPoint(x, y));
+    }
+
+    /// <inheritdoc />
+    public void AddVisualTextSpan(PdfTextStyle style, string text, double x, double baseline)
+    {
+        guard.ThrowIfStopped();
+
+        if (text.Length > 0)
+        {
+            ((IPdfReportDirectTextSurface)surface!).DrawSpanText(style, text.AsSpan(), x, baseline);
+        }
+    }
+
+    /// <inheritdoc />
+    public void AddVisualImage(PdfImage image, double x, double y, double width, double height)
+    {
+        guard.ThrowIfStopped();
+        surface!.DrawImage(image, x, y, width, height);
+    }
+
+    /// <inheritdoc />
+    public void AddVisualSave()
+    {
+        guard.ThrowIfStopped();
+        surface!.SaveState();
+    }
+
+    /// <inheritdoc />
+    public void AddVisualRestore()
+    {
+        guard.ThrowIfStopped();
+        surface!.RestoreState();
+    }
+
+    /// <inheritdoc />
+    public void AddVisualClip(PdfPath path, PdfFillRule fillRule)
+    {
+        guard.ThrowIfStopped();
+        surface!.SetClip(path, fillRule);
+    }
+
+    /// <inheritdoc />
+    public void AddVisualClipRectangle(double left, double upper, double right, double lower, PdfFillRule fillRule)
+    {
+        guard.ThrowIfStopped();
+        surface!.SetClipCoordinates(left, upper, right, lower, fillRule);
     }
 
     /// <inheritdoc />

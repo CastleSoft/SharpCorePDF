@@ -104,7 +104,7 @@ internal static class ReportStreamingScenarios
         return destination.Written;
     }
 
-    private static PdfReportLayout Statement(int pages, PdfTypeface face, PdfTextStyle style)
+    internal static PdfReportLayout Statement(int pages, PdfTypeface face, PdfTextStyle style)
     {
         var options = new PdfReportLayoutOptions
         {

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
@@ -171,45 +172,81 @@ internal static class EmbeddedImage
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        Span<byte> number = stackalloc byte[8];
+        var filter = image.Filter;
+        var colorSpace = image.ColorSpace.ToString() ?? string.Empty;
+        var decodeParms = image.DecodeParms?.ToString();
+        var colorKey = image.ColorKey;
+        var decode = image.Decode;
+        var filterLength = Encoding.UTF8.GetByteCount(filter);
+        var colorSpaceLength = Encoding.UTF8.GetByteCount(colorSpace);
+        var decodeParmsLength = decodeParms is null ? 0 : Encoding.UTF8.GetByteCount(decodeParms);
+        var length = 8
+            + filterLength
+            + colorSpaceLength
+            + image.ColorData.Length
+            + (image.IccProfile?.Data.Length ?? 0)
+            + (image.AlphaData?.Length ?? 0)
+            + decodeParmsLength
+            + ((colorKey?.Count ?? 0) * 4)
+            + ((decode?.Count ?? 0) * 4);
+        var buffer = ArrayPool<byte>.Shared.Rent(length);
 
-        BinaryPrimitives.WriteInt32BigEndian(number, image.Width);
-        BinaryPrimitives.WriteInt32BigEndian(number[4..], image.Height);
-        hash.AppendData(number);
-
-        hash.AppendData(Encoding.UTF8.GetBytes(image.Filter));
-        hash.AppendData(Encoding.UTF8.GetBytes(image.ColorSpace.ToString() ?? string.Empty));
-        hash.AppendData(image.ColorData);
-
-        if (image.IccProfile is { } profile)
+        try
         {
-            hash.AppendData(profile.Data);
-        }
+            var destination = buffer.AsSpan(0, length);
+            var offset = 0;
+            BinaryPrimitives.WriteInt32BigEndian(destination[offset..], image.Width);
+            offset += 4;
+            BinaryPrimitives.WriteInt32BigEndian(destination[offset..], image.Height);
+            offset += 4;
+            offset += Encoding.UTF8.GetBytes(filter, destination[offset..]);
+            offset += Encoding.UTF8.GetBytes(colorSpace, destination[offset..]);
+            image.ColorData.CopyTo(destination[offset..]);
+            offset += image.ColorData.Length;
 
-        if (image.AlphaData is { } alpha)
+            if (image.IccProfile is { } profile)
+            {
+                profile.Data.CopyTo(destination[offset..]);
+                offset += profile.Data.Length;
+            }
+
+            if (image.AlphaData is { } alpha)
+            {
+                alpha.CopyTo(destination[offset..]);
+                offset += alpha.Length;
+            }
+
+            if (decodeParms is not null)
+            {
+                offset += Encoding.UTF8.GetBytes(decodeParms, destination[offset..]);
+            }
+
+            if (colorKey is not null)
+            {
+                for (var index = 0; index < colorKey.Count; index++)
+                {
+                    BinaryPrimitives.WriteInt32BigEndian(destination[offset..], colorKey[index]);
+                    offset += 4;
+                }
+            }
+
+            if (decode is not null)
+            {
+                for (var index = 0; index < decode.Count; index++)
+                {
+                    BinaryPrimitives.WriteInt32BigEndian(destination[offset..], decode[index]);
+                    offset += 4;
+                }
+            }
+
+            Span<byte> digest = stackalloc byte[32];
+            SHA256.HashData(destination, digest);
+            return Convert.ToHexString(digest);
+        }
+        finally
         {
-            hash.AppendData(alpha);
+            ArrayPool<byte>.Shared.Return(buffer);
         }
-
-        if (image.DecodeParms is { } parms)
-        {
-            hash.AppendData(Encoding.UTF8.GetBytes(parms.ToString() ?? string.Empty));
-        }
-
-        foreach (var value in image.ColorKey ?? [])
-        {
-            BinaryPrimitives.WriteInt32BigEndian(number, value);
-            hash.AppendData(number[..4]);
-        }
-
-        foreach (var value in image.Decode ?? [])
-        {
-            BinaryPrimitives.WriteInt32BigEndian(number, value);
-            hash.AppendData(number[..4]);
-        }
-
-        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     /// <summary>Compresses bytes with the zlib wrapper the <c>FlateDecode</c> filter reads.</summary>

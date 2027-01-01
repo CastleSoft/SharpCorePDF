@@ -20,6 +20,11 @@ internal sealed partial class PdfReportPlanner
     private readonly PdfReportPlanBudget budget;
     private readonly PdfReportParagraphWalker walker = new();
     private readonly PdfReportParagraphWalker measureWalker = new();
+    private readonly PdfReportRichTextWorkspace richWorkspace = new();
+    private readonly PdfReportRichTextWorkspace boxTitleWorkspace = new();
+    private readonly PdfReportRichTextWorkspace boxBodyWorkspace = new();
+    private readonly List<PdfReportRichTextWorkspace> footnoteWorkspaces = [];
+    private int footnoteWorkspaceInUse;
     private readonly IReadOnlyDictionary<string, PdfReportAnchor>? knownAnchors;
     private readonly Dictionary<string, PdfReportAnchor> discoveredAnchors = new(StringComparer.Ordinal);
     private readonly int pageOffset;
@@ -238,6 +243,7 @@ internal sealed partial class PdfReportPlanner
         columnCount = 1;
         currentColumnIndex = 0;
         pageFootnotes.Clear();
+        footnoteWorkspaceInUse = 0;
         footnoteAreaHeight = 0d;
         discoveredAnchors.Clear();
         autoHeadingOrdinal = 0;
@@ -340,7 +346,7 @@ internal sealed partial class PdfReportPlanner
                 break;
 
             case PdfReportRichParagraphElement rich:
-                await PlanRichParagraphAsync(rich, onFirstLine: null).ConfigureAwait(false);
+                await PlanRichParagraphAsync(rich).ConfigureAwait(false);
                 break;
 
             case PdfReportHeadingElement heading:
@@ -435,6 +441,7 @@ internal sealed partial class PdfReportPlanner
         StartPage();
         footnoteAreaHeight = 0d;
         pageFootnotes.Clear();
+        footnoteWorkspaceInUse = 0;
         ReleaseFootnoteBudget();
         guard?.ThrowIfStopped();
     }

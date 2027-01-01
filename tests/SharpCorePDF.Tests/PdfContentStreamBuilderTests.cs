@@ -109,6 +109,62 @@ public sealed class PdfContentStreamBuilderTests
             Text(builder));
     }
 
+    /// <summary>Direct canvas-path serialization produces the same bytes as converting the path first.</summary>
+    [Fact]
+    public void Canvas_path_serialization_matches_converted_path_bytes()
+    {
+        const double Height = 240;
+        var fill = new PdfPaint(PdfColor.FromRgb(0x1F, 0x3A, 0x5F));
+        var stroke = new PdfStroke(PdfPaint.Black, width: 1.5, dashArray: [4, 2]);
+        var path = new PdfPath(
+        [
+            new PdfPathSegment.MoveTo(new PdfPoint(5, 15)),
+            new PdfPathSegment.LineTo(new PdfPoint(30, 25)),
+            new PdfPathSegment.CubicTo(new PdfPoint(35, 30), new PdfPoint(40, 35), new PdfPoint(45, 40)),
+            new PdfPathSegment.QuadraticTo(new PdfPoint(50, 45), new PdfPoint(55, 50)),
+            new PdfPathSegment.Close(),
+        ], isClosed: true);
+        var openPath = new PdfPath(
+        [
+            new PdfPathSegment.MoveTo(new PdfPoint(10, 20)),
+            new PdfPathSegment.LineTo(new PdfPoint(110, 20)),
+            new PdfPathSegment.QuadraticTo(new PdfPoint(120, 30), new PdfPoint(130, 40)),
+        ]);
+
+        var legacy = new ContentStreamBuilder();
+        legacy.DrawPath(PageDrawing.ToPdfPath(path, Height), fill, stroke);
+        var direct = new ContentStreamBuilder();
+        direct.DrawCanvasPath(path, Height, fill, stroke);
+        Assert.Equal(Text(legacy), Text(direct));
+
+        var legacyOpen = new ContentStreamBuilder();
+        legacyOpen.DrawPath(PageDrawing.ToPdfPath(openPath, Height), fill, stroke: null);
+        var directOpen = new ContentStreamBuilder();
+        directOpen.DrawCanvasPath(openPath, Height, fill, stroke: null);
+        Assert.Equal(Text(legacyOpen), Text(directOpen));
+
+        var rectangle = new PdfRectangle(10, 20, 80, 50);
+        var legacyRectangle = new ContentStreamBuilder();
+        legacyRectangle.DrawPath(PageDrawing.ToPdfPath(PageDrawing.RectanglePath(rectangle), Height), fill, stroke);
+        var directRectangle = new ContentStreamBuilder();
+        directRectangle.DrawCanvasRectangle(rectangle, Height, fill, stroke);
+        Assert.Equal(Text(legacyRectangle), Text(directRectangle));
+
+        var from = new PdfPoint(10, 10);
+        var to = new PdfPoint(100, 10);
+        var legacyLine = new ContentStreamBuilder();
+        legacyLine.DrawPath(PageDrawing.ToPdfPath(PageDrawing.LinePath(from, to), Height), fill: null, stroke);
+        var directLine = new ContentStreamBuilder();
+        directLine.DrawCanvasLine(from, to, Height, stroke);
+        Assert.Equal(Text(legacyLine), Text(directLine));
+
+        var legacyClip = new ContentStreamBuilder();
+        legacyClip.SetClip(PageDrawing.ToPdfPath(path, Height), PdfFillRule.EvenOdd);
+        var directClip = new ContentStreamBuilder();
+        directClip.SetCanvasClip(path, Height, PdfFillRule.EvenOdd);
+        Assert.Equal(Text(legacyClip), Text(directClip));
+    }
+
     /// <summary>An even-odd fill selects <c>f*</c>, and a stroke without a fill selects <c>S</c>.</summary>
     [Fact]
     public void Selects_the_operator_for_the_paint_combination()

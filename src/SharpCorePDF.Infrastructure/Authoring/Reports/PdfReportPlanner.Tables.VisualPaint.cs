@@ -29,27 +29,27 @@ internal sealed class PdfReportVisualRowLayout
 /// <summary>One cell placed on a visual table page chunk, ready to paint.</summary>
 internal sealed class PdfReportVisualPageCell
 {
-    public PdfReportVisualCell Cell { get; init; } = null!;
+    public PdfReportVisualCell Cell { get; set; } = null!;
 
-    public PdfReportVisualCellMetrics Metrics { get; init; } = null!;
+    public PdfReportVisualCellMetrics Metrics { get; set; } = null!;
 
-    public double Left { get; init; }
+    public double Left { get; set; }
 
-    public double Top { get; init; }
+    public double Top { get; set; }
 
-    public double Width { get; init; }
+    public double Width { get; set; }
 
-    public double Height { get; init; }
+    public double Height { get; set; }
 
-    public int StartLine { get; init; }
+    public int StartLine { get; set; }
 
-    public int LineCount { get; init; }
+    public int LineCount { get; set; }
 
-    public bool IsSplitChunk { get; init; }
+    public bool IsSplitChunk { get; set; }
 
-    public bool SuppressTopEdge { get; init; }
+    public bool SuppressTopEdge { get; set; }
 
-    public bool SuppressBottomEdge { get; init; }
+    public bool SuppressBottomEdge { get; set; }
 }
 
 /// <summary>The cells placed on one table page chunk before painting.</summary>
@@ -62,6 +62,36 @@ internal sealed class PdfReportVisualPageChunk
 internal sealed partial class PdfReportPlanner
 {
     private const double GeometryTolerance = 1e-6d;
+    private readonly List<(PdfReportFill Fill, PdfPaint Paint)> visualFillPaints = [];
+    private readonly List<(PdfReportBorderSide Side, PdfStroke Stroke)> visualBorderStrokes = [];
+    private readonly List<PdfReportVisualPageCell> visualPageCellPool = [];
+
+    private PdfReportVisualPageCell AcquireVisualPageCell()
+    {
+        var pool = visualPageCellPool;
+
+        if (pool.Count == 0)
+        {
+            return new PdfReportVisualPageCell();
+        }
+
+        var index = pool.Count - 1;
+        var cell = pool[index];
+        pool.RemoveAt(index);
+        return cell;
+    }
+
+    private void RecycleVisualChunk(PdfReportVisualPageChunk chunk)
+    {
+        var cells = chunk.Cells;
+
+        for (var index = 0; index < cells.Count; index++)
+        {
+            visualPageCellPool.Add(cells[index]);
+        }
+
+        cells.Clear();
+    }
 
     private void EmitVisualChunk(
         PdfReportVisualPageChunk chunk,
@@ -81,7 +111,170 @@ internal sealed partial class PdfReportPlanner
         EmitVisualBorders(chunk, options, spacingInset);
     }
 
+    private PdfPaint VisualFillPaint(PdfReportFill fill)
+    {
+        for (var index = 0; index < visualFillPaints.Count; index++)
+        {
+            if (visualFillPaints[index].Fill.Equals(fill))
+            {
+                return visualFillPaints[index].Paint;
+            }
+        }
+
+        var paint = fill.ToPaint()!;
+
+        if (visualFillPaints.Count < 32)
+        {
+            visualFillPaints.Add((fill, paint));
+        }
+
+        return paint;
+    }
+
+    private PdfStroke? VisualBorderStroke(PdfReportBorderSide side)
+    {
+        if (side.IsNone)
+        {
+            return null;
+        }
+
+        for (var index = 0; index < visualBorderStrokes.Count; index++)
+        {
+            if (visualBorderStrokes[index].Side.Equals(side))
+            {
+                return visualBorderStrokes[index].Stroke;
+            }
+        }
+
+        var stroke = side.ToStroke()!;
+
+        if (visualBorderStrokes.Count < 32)
+        {
+            visualBorderStrokes.Add((side, stroke));
+        }
+
+        return stroke;
+    }
+
     private void EmitVisual(IPdfReportVisualOperation operation) => target!.AddVisual(operation);
+
+    private void EmitVisualRectangle(double left, double upper, double right, double lower, PdfPaint fill)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualRectangle(left, upper, right, lower, fill);
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualRectangleFillOperation(
+            new PdfRectangle(left, upper, right, lower),
+            fill));
+    }
+
+    private void EmitVisualPathFill(PdfPath path, PdfPaint fill)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualPathFill(path, fill);
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualPathFillOperation(path, fill));
+    }
+
+    private void EmitVisualPathStroke(PdfPath path, PdfStroke stroke)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualPathStroke(path, stroke);
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualPathStrokeOperation(path, stroke));
+    }
+
+    private void EmitVisualLine(double x1, double y1, double x2, double y2, PdfStroke stroke)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualLine(x1, y1, x2, y2, stroke);
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualLineOperation(
+            new PdfPoint(x1, y1),
+            new PdfPoint(x2, y2),
+            stroke));
+    }
+
+    private void EmitVisualTextLine(PdfTextStyle style, PdfTextLine line, double x, double y)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualText(style, line, x, y);
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualTextOperation(
+            new PdfReportTextOperation(style, line, new PdfPoint(x, y))));
+    }
+
+    private void EmitVisualImageDraw(PdfImage image, double x, double y, double width, double height)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualImage(image, x, y, width, height);
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualImageOperation(image, x, y, width, height));
+    }
+
+    private void EmitVisualSave()
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualSave();
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualSaveOperation());
+    }
+
+    private void EmitVisualRestore()
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualRestore();
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualRestoreOperation());
+    }
+
+    private void EmitVisualClip(PdfPath path, PdfFillRule fillRule)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualClip(path, fillRule);
+            return;
+        }
+
+        EmitVisual(new PdfReportVisualClipOperation(path, fillRule));
+    }
+
+    private void EmitVisualClipRectangle(double left, double upper, double right, double lower, PdfFillRule fillRule)
+    {
+        if (target is IPdfReportVisualFastTarget fast)
+        {
+            fast.AddVisualClipRectangle(left, upper, right, lower, fillRule);
+            return;
+        }
+
+        EmitVisualClip(
+            PdfReportVisualGeometry.RectanglePath(left, upper, right - left, lower - upper),
+            fillRule);
+    }
 
     private static bool TryGetPaintedRect(
         PdfReportVisualPageCell entry,
@@ -129,243 +322,21 @@ internal sealed partial class PdfReportPlanner
                 continue;
             }
 
-            var paint = background.ToPaint();
-
-            if (paint is null)
-            {
-                continue;
-            }
-
+            var paint = VisualFillPaint(background);
             var radius = entry.Cell.Style.CornerRadius;
 
             if (radius.IsZero)
             {
-                EmitVisual(new PdfReportVisualRectangleFillOperation(
-                    new PdfRectangle(left, top, left + width, top + height),
-                    paint));
+                EmitVisualRectangle(left, top, left + width, top + height, paint);
             }
             else
             {
-                EmitVisual(new PdfReportVisualPathFillOperation(
+                EmitVisualPathFill(
                     PdfReportVisualGeometry.RoundedRectanglePath(left, top, width, height, radius),
-                    paint));
+                    paint);
             }
         }
 
         _ = grid;
     }
-
-    private void EmitVisualContent(PdfReportVisualPageChunk chunk, PdfReportVisualTable grid, double spacingInset)
-    {
-        foreach (var entry in chunk.Cells)
-        {
-            if (!TryGetPaintedRect(entry, spacingInset, out var left, out var top, out var width, out var height))
-            {
-                continue;
-            }
-
-            var content = ContentBox(entry, left, top, width, height);
-
-            if (content.Width <= GeometryTolerance || content.Height <= GeometryTolerance)
-            {
-                if (entry.Cell.IsText && entry.Metrics.Layout is { LineCount: 0 })
-                {
-                    continue;
-                }
-
-                if (!entry.Cell.IsText)
-                {
-                    continue;
-                }
-            }
-
-            switch (entry.Cell.Cell.Content)
-            {
-                case PdfReportTextContent:
-                    EmitVisualText(entry, content, grid);
-                    break;
-
-                case PdfReportImageContent image:
-                    EmitVisualImage(entry, image, left, top, width, height, content);
-                    break;
-
-                case PdfReportCustomContent custom:
-                    EmitVisualCustom(entry, custom, left, top, width, height, content);
-                    break;
-            }
-        }
-    }
-
-    private void EmitVisualText(
-        PdfReportVisualPageCell entry,
-        (double Left, double Top, double Width, double Height) content,
-        PdfReportVisualTable grid)
-    {
-        var layout = entry.Metrics.Layout;
-
-        if (layout is null)
-        {
-            return;
-        }
-
-        var textBackground = entry.Cell.TextStyle.Background;
-
-        if (!textBackground.IsNone && textBackground.ToPaint() is { } textPaint && content.Width > GeometryTolerance && content.Height > GeometryTolerance)
-        {
-            EmitVisual(new PdfReportVisualRectangleFillOperation(
-                new PdfRectangle(content.Left, content.Top, content.Left + content.Width, content.Top + content.Height),
-                textPaint));
-        }
-
-        if (content.Width <= GeometryTolerance)
-        {
-            return;
-        }
-
-        var startLine = entry.IsSplitChunk ? entry.StartLine : 0;
-        var lineLimit = entry.IsSplitChunk ? entry.LineCount : layout.LineCount;
-        var linesToDraw = Math.Max(0, Math.Min(lineLimit, layout.LineCount - startLine));
-
-        if (linesToDraw == 0)
-        {
-            return;
-        }
-
-        var style = entry.Cell.ResolvedTextStyle;
-        var ascent = PdfReportVisualGeometry.Ascent(style);
-        var blockHeight = entry.IsSplitChunk
-            ? linesToDraw * layout.LineHeight
-            : layout.LineCount * layout.LineHeight;
-        var verticalOffset = 0d;
-
-        if (!entry.IsSplitChunk && content.Height > GeometryTolerance && blockHeight < content.Height)
-        {
-            verticalOffset = entry.Cell.VerticalAlignment switch
-            {
-                PdfReportVerticalAlignment.Center => (content.Height - blockHeight) / 2d,
-                PdfReportVerticalAlignment.Bottom => content.Height - blockHeight,
-                _ => 0d,
-            };
-        }
-
-        var decorationStroke = entry.Cell.TextStyle.Underline || entry.Cell.TextStyle.StrikeThrough
-            ? new PdfStroke(
-                new PdfPaint(entry.Cell.TextStyle.ForegroundColor),
-                Math.Max(0.25d, style.FontSize * 0.05d))
-            : null;
-
-        for (var offset = 0; offset < linesToDraw; offset++)
-        {
-            var line = layout.Lines[startLine + offset];
-            var baseline = content.Top + verticalOffset + (offset * layout.LineHeight) + ascent;
-            var origin = new PdfPoint(content.Left, baseline - line.Baseline);
-            EmitVisual(new PdfReportVisualTextOperation(new PdfReportTextOperation(style, line, origin)));
-
-            if (decorationStroke is null || line.Width <= 0d)
-            {
-                continue;
-            }
-
-            var startX = content.Left + line.Start.X;
-            var endX = startX + line.Width;
-
-            if (entry.Cell.TextStyle.Underline)
-            {
-                var underlineY = baseline + (style.FontSize * 0.1d);
-                EmitVisual(new PdfReportVisualLineOperation(
-                    new PdfPoint(startX, underlineY),
-                    new PdfPoint(endX, underlineY),
-                    decorationStroke));
-            }
-
-            if (entry.Cell.TextStyle.StrikeThrough)
-            {
-                var strikeY = baseline - (style.FontSize * 0.3d);
-                EmitVisual(new PdfReportVisualLineOperation(
-                    new PdfPoint(startX, strikeY),
-                    new PdfPoint(endX, strikeY),
-                    decorationStroke));
-            }
-        }
-
-        _ = grid;
-    }
-
-    private void EmitVisualImage(
-        PdfReportVisualPageCell entry,
-        PdfReportImageContent image,
-        double left,
-        double top,
-        double width,
-        double height,
-        (double Left, double Top, double Width, double Height) content)
-    {
-        if (content.Width <= GeometryTolerance || content.Height <= GeometryTolerance)
-        {
-            return;
-        }
-
-        var style = entry.Cell.ImageStyle;
-        var natural = style.NaturalSize(image.Image.WidthPixels, image.Image.HeightPixels);
-        var placement = style.Place(natural.Width, natural.Height, new PdfReportSize(content.Width, content.Height));
-        var x = content.Left + placement.OffsetX;
-        var y = content.Top + placement.OffsetY;
-
-        EmitVisual(new PdfReportVisualSaveOperation());
-
-        if (!entry.Cell.Style.CornerRadius.IsZero)
-        {
-            EmitVisual(new PdfReportVisualClipOperation(
-                PdfReportVisualGeometry.RoundedRectanglePath(left, top, width, height, entry.Cell.Style.CornerRadius),
-                PdfFillRule.NonZero));
-        }
-
-        EmitVisual(new PdfReportVisualClipOperation(
-            PdfReportVisualGeometry.RectanglePath(content.Left, content.Top, content.Width, content.Height),
-            PdfFillRule.NonZero));
-        EmitVisual(new PdfReportVisualImageOperation(image.Image, x, y, placement.Width, placement.Height));
-        EmitVisual(new PdfReportVisualRestoreOperation());
-    }
-
-    private void EmitVisualCustom(
-        PdfReportVisualPageCell entry,
-        PdfReportCustomContent custom,
-        double left,
-        double top,
-        double width,
-        double height,
-        (double Left, double Top, double Width, double Height) content)
-    {
-        if (content.Width <= GeometryTolerance || content.Height <= GeometryTolerance)
-        {
-            return;
-        }
-
-        var cellRect = new PdfRectangle(left, top, left + width, top + height);
-        var contentRect = new PdfRectangle(content.Left, content.Top, content.Left + content.Width, content.Top + content.Height);
-        var context = new PdfReportCellPaintContext(
-            cellRect,
-            contentRect,
-            entry.Cell.RowIndex,
-            entry.Cell.ColumnIndex,
-            entry.Cell.ColumnSpan,
-            entry.Cell.RowSpan,
-            entry.Cell.Cell.AltText);
-
-        EmitVisual(new PdfReportVisualSaveOperation());
-
-        if (!entry.Cell.Style.CornerRadius.IsZero)
-        {
-            EmitVisual(new PdfReportVisualClipOperation(
-                PdfReportVisualGeometry.RoundedRectanglePath(left, top, width, height, entry.Cell.Style.CornerRadius),
-                PdfFillRule.NonZero));
-        }
-
-        EmitVisual(new PdfReportVisualClipOperation(
-            PdfReportVisualGeometry.RectanglePath(content.Left, content.Top, content.Width, content.Height),
-            PdfFillRule.NonZero));
-        EmitVisual(new PdfReportVisualCustomOperation(custom.Paint, context));
-        EmitVisual(new PdfReportVisualRestoreOperation());
-    }
-
 }

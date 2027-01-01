@@ -56,6 +56,7 @@ internal static class ReportVisualScenarios
         await MeasureBuilderOnlyAsync("100-page styled statement (in-memory builder)", StyledTable(100, face, style, image), authoring).ConfigureAwait(false);
         await MeasureStreamOnlyAsync("100-page styled statement (streaming)", StyledTable(100, face, style, image), streaming).ConfigureAwait(false);
         await MeasureStreamOnlyAsync("1,000-page styled statement (streaming)", StyledTable(1_000, face, style, image), streaming).ConfigureAwait(false);
+        await MeasureStreamOnlyAsync("2,000-page styled statement (streaming)", StyledTable(2_000, face, style, image), streaming).ConfigureAwait(false);
     }
 
     private static async Task MeasurePairAsync(
@@ -198,7 +199,9 @@ internal static class ReportVisualScenarios
         return PdfReportTable.FromRows(columns, rows);
     }
 
-    private static PdfReportLayout StyledTable(int pages, PdfTypeface face, PdfTextStyle style, PdfImage image)
+    internal static PdfImage Logo() => PdfImage.Open(Convert.FromBase64String(LogoPngBase64));
+
+    internal static PdfReportLayout StyledTable(int pages, PdfTypeface face, PdfTextStyle style, PdfImage image)
     {
         var table = StyledTableModel(pages, face, style, image);
         var options = new PdfReportTableOptions(new PdfTextStyle(face, 8, PdfColor.White, 10), style, cellPadding: 1)

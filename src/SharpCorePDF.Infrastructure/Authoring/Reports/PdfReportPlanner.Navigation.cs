@@ -37,7 +37,7 @@ internal sealed partial class PdfReportPlanner
                     $"Table of contents entry '{entry.Anchor}' is indented by {indent:0.###} points, which leaves no positive title width beside the page number column.");
             }
 
-            var titleLayout = PdfReportRichTextLayouter.Layout(
+            var titleLayout = richWorkspace.Layout(
                 [PdfReportInline.Text(entry.Title, options.Style)],
                 new PdfReportParagraphOptions(PdfTextAlignment.Left, breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether),
                 titleWidth,
@@ -202,7 +202,7 @@ internal sealed partial class PdfReportPlanner
             if (index == titleLayout.Lines.Count - 1 && hasContent)
             {
                 var baseline = cursor + line.Ascent;
-                target!.AddOperation(new PdfReportStyledTextOperation(pageText, pageNumberX, baseline, drawStyle));
+                EmitStyledText(pageText, pageNumberX, baseline, drawStyle);
 
                 if (options.DotLeaders)
                 {
@@ -216,7 +216,7 @@ internal sealed partial class PdfReportPlanner
                             0.5d,
                             dashArray: [0.5d, 2.5d]);
                         var y = baseline - (drawStyle.FontSize * 0.25d);
-                        target.AddOperation(new PdfReportLineOperation(
+                        target!.AddOperation(new PdfReportLineOperation(
                             new PdfPoint(titleEnd, y),
                             new PdfPoint(leaderEnd, y),
                             leaderStroke));
