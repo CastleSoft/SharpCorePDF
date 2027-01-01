@@ -727,97 +727,131 @@ internal sealed class JpegDecoder
         var mcuColumns = (width + mcuWidth - 1) / mcuWidth;
         var mcuRows = (height + mcuHeight - 1) / mcuHeight;
 
-        foreach (var component in components)
-        {
-            if (component.Coefficients.Length == 0)
-            {
-                component.BlocksX = mcuColumns * component.H;
-                component.BlocksY = mcuRows * component.V;
-                component.Coefficients = new int[component.BlocksX * component.BlocksY * 64];
-            }
-        }
+        EnsureCoefficientBuffers(mcuColumns, mcuRows);
 
         var bits = new JpegBits(data.Span, dataStart);
         eobRun = 0;
-        var mcu = 0;
 
-        if (scanComponents.Length == 1)
+        var decoded = scanComponents.Length == 1
+            ? DecodeProgressiveSingleScan(ref bits, scanComponents[0])
+            : DecodeProgressiveInterleavedScan(ref bits, mcuColumns, mcuRows);
+
+        if (!decoded)
         {
-            var component = scanComponents[0];
-            var total = component.BlocksX * component.BlocksY;
-
-            for (var blockY = 0; blockY < component.BlocksY; blockY++)
-            {
-                for (var blockX = 0; blockX < component.BlocksX; blockX++)
-                {
-                    if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
-                    {
-                        return false;
-                    }
-
-                    mcu++;
-
-                    if (restartInterval > 0 && mcu % restartInterval == 0 && mcu < total)
-                    {
-                        if (!bits.TryReadRestart())
-                        {
-                            return false;
-                        }
-
-                        component.Predictor = 0;
-                        eobRun = 0;
-                    }
-                }
-            }
-        }
-        else
-        {
-            var total = mcuColumns * mcuRows;
-
-            for (var mcuY = 0; mcuY < mcuRows; mcuY++)
-            {
-                for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
-                {
-                    foreach (var component in scanComponents)
-                    {
-                        for (var vertical = 0; vertical < component.V; vertical++)
-                        {
-                            for (var horizontal = 0; horizontal < component.H; horizontal++)
-                            {
-                                var blockY = (mcuY * component.V) + vertical;
-                                var blockX = (mcuX * component.H) + horizontal;
-
-                                if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
-                                {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-
-                    mcu++;
-
-                    if (restartInterval > 0 && mcu % restartInterval == 0 && mcu < total)
-                    {
-                        if (!bits.TryReadRestart())
-                        {
-                            return false;
-                        }
-
-                        foreach (var component in scanComponents)
-                        {
-                            component.Predictor = 0;
-                        }
-
-                        eobRun = 0;
-                    }
-                }
-            }
+            return false;
         }
 
         nextOffset = bits.Position;
         return true;
     }
+
+    private void EnsureCoefficientBuffers(int mcuColumns, int mcuRows)
+    {
+        foreach (var component in components)
+        {
+            if (component.Coefficients.Length != 0)
+            {
+                continue;
+            }
+
+            component.BlocksX = mcuColumns * component.H;
+            component.BlocksY = mcuRows * component.V;
+            component.Coefficients = new int[component.BlocksX * component.BlocksY * 64];
+        }
+    }
+
+    private bool DecodeProgressiveSingleScan(ref JpegBits bits, JpegComponent component)
+    {
+        var total = component.BlocksX * component.BlocksY;
+        var mcu = 0;
+
+        for (var blockY = 0; blockY < component.BlocksY; blockY++)
+        {
+            for (var blockX = 0; blockX < component.BlocksX; blockX++)
+            {
+                if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
+                {
+                    return false;
+                }
+
+                mcu++;
+
+                if (!ShouldRestart(mcu, total))
+                {
+                    continue;
+                }
+
+                if (!bits.TryReadRestart())
+                {
+                    return false;
+                }
+
+                component.Predictor = 0;
+                eobRun = 0;
+            }
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveInterleavedScan(ref JpegBits bits, int mcuColumns, int mcuRows)
+    {
+        var total = mcuColumns * mcuRows;
+        var mcu = 0;
+
+        for (var mcuY = 0; mcuY < mcuRows; mcuY++)
+        {
+            for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
+            {
+                if (!DecodeProgressiveMcu(ref bits, mcuX, mcuY))
+                {
+                    return false;
+                }
+
+                mcu++;
+
+                if (!ShouldRestart(mcu, total))
+                {
+                    continue;
+                }
+
+                if (!bits.TryReadRestart())
+                {
+                    return false;
+                }
+
+                ResetPredictors(scanComponents);
+                eobRun = 0;
+            }
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveMcu(ref JpegBits bits, int mcuX, int mcuY)
+    {
+        foreach (var component in scanComponents)
+        {
+            for (var vertical = 0; vertical < component.V; vertical++)
+            {
+                for (var horizontal = 0; horizontal < component.H; horizontal++)
+                {
+                    var blockY = (mcuY * component.V) + vertical;
+                    var blockX = (mcuX * component.H) + horizontal;
+
+                    if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private bool ShouldRestart(int mcu, int total) =>
+        restartInterval > 0 && mcu % restartInterval == 0 && mcu < total;
 
     private bool DecodeProgressiveBlock(ref JpegBits bits, JpegComponent component, int blockY, int blockX)
     {
