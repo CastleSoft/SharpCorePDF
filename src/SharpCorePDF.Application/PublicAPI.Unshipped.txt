@@ -1,2 +1,1 @@
 #nullable enable
-SharpCorePDF.Application.Ports.IPdfDocumentReader.PrefersSeekBasedReadFor(long sourceLength) -> bool

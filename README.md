@@ -10,8 +10,9 @@
   question from a host that is. Read them as:
 
     nuget.org version  the vpre endpoint for the entry-point id, which read "unknown" until 1.0.0 was
-                       pushed on 2026-10-17, and reads 1.14.0 now (published 2027-01-01); the four layer
-                       ids resolve at the same version too
+                       pushed on 2026-10-17, and reads 1.14.0 now (published 2027-01-01); 1.15.0 is
+                       prepared locally in this tree and is not published yet; the four layer ids
+                       resolve at 1.14.0 too
     tests              the ci.yml runs: the build, both test legs and the SonarCloud analysis
     PDF/A              the compliance.yml runs: veraPDF 1.30.4, PDFBox preflight and Ghostscript
                        over the archival documents the archive-pdfa example writes
@@ -64,9 +65,11 @@ illustrative cloud-cost model are on [`docs/cloud-savings.md`](docs/cloud-saving
 The product boundary is recorded in [ADR-001](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/adr/0001-pdf-platform-boundary.md).
 The capability target is PDFsharp 6.5 for creation and processing and PdfPig 0.1.x for reading and layout
 analysis; rendering, conversion, OCR, conformance validation, services and CLIs stay outside the product.
-`1.14.0` ships that target for creation, editing and reading — authoring (including rich report flow,
+`1.15.0` ships that target for creation, editing and reading — authoring (including rich report flow,
 styled visual tables, page templates and composition blocks with bounded-memory streaming), page editing,
-over/under layers and stationery, reading with layout analysis, signatures and PDF/A — with the exceptions [`docs/parity.md`](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/parity.md)
+over/under layers and stationery, reading with layout analysis, signatures and PDF/A — plus the task
+facade, automatic seek-based reading for large files, uniform machine-readable limit metadata, task-focused
+quickstarts and bounded memory budgets — with the exceptions [`docs/parity.md`](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/parity.md)
 still records; that file names the release of every row and the test and external command behind it.
 Current capability is described below, not the target.
 
@@ -329,7 +332,7 @@ or pack all five into a local feed and install them from there:
 ```powershell
 dotnet pack .\SharpCorePDF.slnx -c Release -o $env:TEMP\SharpCorePDF-feed
 dotnet nuget add source $env:TEMP\SharpCorePDF-feed --name SharpCorePDF
-dotnet add package SharpCorePDF --version 1.14.0
+dotnet add package SharpCorePDF --version 1.15.0
 ```
 
 Every package carries the logo as its package icon and embeds this README, so the page a feed shows for
@@ -417,8 +420,8 @@ writer, a cookbook of complete recipes, editing an existing document (including 
 stationery plan), extraction, layout analysis, the object graph, digital signatures, archival output, the
 fonts a document uses, the seek-based lazy read path, paginated report layout with rich flow, styled tables
 and page templates, and how the manual itself is built. Read it as
-[a PDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/SharpCorePDF-Manual-1.14.0.pdf)
-(the 1.14.0 edition) or chapter by chapter as Markdown, starting with
+[a PDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/SharpCorePDF-Manual-1.15.0.pdf)
+(the 1.15.0 edition) or chapter by chapter as Markdown, starting with
 [Installation and First Merge](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/manual/src/03-installation.md).
 The [documentation index](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/README.md)
 links every chapter and the supporting measurement, release and governance documents. The
@@ -428,7 +431,10 @@ turns the measured allocation and CPU time into a bill, with the tariff left as 
 records the pinned head-to-head harness against PdfPig, PDFsharp and OpenNetPDF, and the
 [SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0 comparison report](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)
 records how SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0 compare on shared workloads, where each is stronger,
-and the same-machine evidence, caveats and reproducible sources in one place.
+and the same-machine evidence, caveats and reproducible sources in one place. The scoreboard's large-file
+section and `docs/measurements.md` §24 add the renewed 2027-01-01 OpenNetPDF 0.1.0 head-to-head on the
+1.15.0 development tree, on deterministic 100/500/560 MiB fixtures, including automatic seek and raised
+and default limits.
 
 This README remains the short tour: what the library does, how to install it, and how the repository is
 built, tested and published. The manual is where the behaviour of each option, the warning kinds and the

@@ -24,5 +24,8 @@ what it obliges later work to prove; it does not restate the implementation.
 | [0016](0016-streaming-memory-budgets.md) | Accepted | Replace per-entry streaming navigation objects with compact chunked struct state and direct byte-buffer serialization, keep fixed-metadata bytes identical, and enforce allocation-first budgets for streaming navigation and report memory (epic #71; extended by the rich-flow, visual-table, in-memory and CI budget tasks). |
 | [0017](0017-full-read-materialization-and-bounded-backing.md) | Accepted | Keep the `byte[]` contract for full reads but read known-length sources directly into one exact array, gather unknown-length streams in bounded 1 MiB pooled chunks, attach uniform `PdfLimitInfo` metadata (with legacy `LimitName`/`LimitValue` keys) to `MaxSourceBytes` refusals, and allow incremental edits on the seek-based path. Windowed positioned reads are retained; segmented parser backing and BCL memory-mapped reads are rejected for 1.x with spike measurements in `docs/measurements.md` §23. |
 
+All records through ADR-0017 are Accepted as of the 1.15.0 release; 1.15.0 adds no new ADR and the
+epic #70–#72 addenda are recorded in ADR-0008, ADR-0014, ADR-0015, ADR-0016 and ADR-0017.
+
 New records use the next four-digit number and are added to this table in the same pull request. A
 record is superseded, not rewritten: a later ADR states which decision replaces it and why.

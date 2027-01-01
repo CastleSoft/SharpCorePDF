@@ -5,7 +5,7 @@ answers two questions: what the 173 files under `tests/SharpCorePDF.Tests` hold,
 duplication worth pruning. The second answer is no, and this record says how that was checked, so a later
 pass can be held to the same reading rather than to a feeling.
 
-Recorded: 2027-01-01, `Release`, 2,072 tests executed on each of `net10.0` and `net11.0`.
+Recorded for the 1.15.0 release: 2027-01-01, `Release`, 2,072 tests executed on each of `net10.0` and `net11.0`.
 
 ## How the numbers were taken
 

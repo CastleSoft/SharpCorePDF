@@ -70,9 +70,9 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
 
-    <Version>1.14.0</Version>
-    <AssemblyVersion>1.14.0.0</AssemblyVersion>
-    <FileVersion>1.14.0.0</FileVersion>
+    <Version>1.15.0</Version>
+    <AssemblyVersion>1.15.0.0</AssemblyVersion>
+    <FileVersion>1.15.0.0</FileVersion>
     <Authors>MPCoreDeveloper</Authors>
     <Company>SharpCorePDF</Company>
     <Product>SharpCorePDF</Product>
@@ -88,7 +88,7 @@
       consumer reads before downloading. It stays a pointer rather than a copy: the changelog is the
       detail, and two copies of the same notes drift the moment one of them is edited.
     -->
-    <PackageReleaseNotes>1.14.0 - Adds rich flowable report content, styled visual report tables, page templates and composition blocks, and bounded-memory streaming report rendering with links, outlines and XMP. PdfReportLayout now flows inline styled runs, lists, columns, callouts, figures, summary panels, rules, footnotes, anchors, heading bookmarks and two-pass tables of contents; paints styled tables with fills, per-edge borders, rounded corners, padding, images, spans and auto/fixed/weighted columns; and composes first/odd/even/default templates with section page-number styles, closing blocks and keep/break policies. The report layer shares one page surface between PdfDocumentBuilder and PdfStreamingDocumentWriter, produces byte-identical deterministic output where both backends are supported, and bounds streaming with quotas and deadlines. Existing 1.13.0 report output remains byte-identical when the new options are unused; all public API changes are additive. Validated with qpdf/pikepdf, pypdf, pdfminer.six, MuPDF, PDFium, fontTools/OTS, veraPDF 1.30.4, combined parity tests and same-machine measurements against OpenNetPDF 0.1.0 (with documented profile differences). Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>1.15.0 - Adds the task-oriented PdfTasks facade (merge with optional cover page, inspect, selected-page text and bounded-memory streaming reports), uniform PdfLimitInfo metadata on every quota refusal with existing exception types and messages preserved (legacy LimitName/LimitValue keys remain), package/dependency/API footprint tracking and task-focused quickstarts, automatic seek-based reading for large seekable sources, bounded full-read materialization with lazy incremental edits, compact streaming navigation state, and lower in-memory, rich-flow and styled-table streaming allocations. All public API changes are additive; existing 1.14.0 output stays byte-identical for fixed metadata apart from the default /Producer version string, which follows 1.15.0. Validated with qpdf/pikepdf, pypdf, pdfminer.six, MuPDF, PDFium, fontTools/OTS, veraPDF 1.30.4, the full 2,072-test suite on net10.0 and net11.0, memory and large-file budget gates, and same-machine OpenNetPDF 0.1.0 comparisons (with documented profile differences). Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <!--

@@ -14,8 +14,8 @@ long-form reference for the API.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
 - **[Test inventory](test-inventory.md)** — what the 2,072 tests cover and why the repeated names are not duplicates.
-- **[Competitive scoreboard](competitive-scoreboard.md)** — the pinned same-machine harness and the current four-engine run (SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF).
-- **[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)** — the public same-machine comparison report, including capability, memory and reproducibility evidence.
+- **[Competitive scoreboard](competitive-scoreboard.md)** — the pinned same-machine harness, the current four-engine run (SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF), and the 1.15.0-engine OpenNetPDF 0.1.0 large-file head-to-head.
+- **[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)** — the public same-machine comparison report for the 1.14.0 release (historical), including capability, memory and reproducibility evidence; the renewed OpenNetPDF comparison for 1.15.0 is in [`measurements.md`](measurements.md) §24 and the scoreboard.
 - **[Roadmap and feature history](history/roadmap.md)** — the feature workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 
@@ -24,24 +24,24 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.14.0.pdf)** — 157 pages, A4, the 1.14.0 edition, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.15.0.pdf)** — 157 pages, A4, the 1.15.0 edition, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
-  file-name order is the chapter order. This edition describes `1.14.0`. Chapters 16 to 19 were written
+  file-name order is the chapter order. This edition describes `1.15.0`. Chapters 16 to 19 were written
   while `1.1.0` was the package on the feed, and their heads used to say which part of their surface it
   already carried — the annotation writer and the form model shipped there, while the form writer, the
   text layouter and the JPEG, BMP and GIF readers are what `1.2.0` added. They now describe the surface as
-  it stands. Earlier editions (`1.12.0` back to `1.0.0`) were removed from the tree to keep it small — they
-  were about 48 MB of binaries that change nothing — and remain in the repository history at the commit that
+  it stands. Earlier editions (`1.14.0` back to `1.0.0`) were removed from the tree to keep it small — they
+  were tens of megabytes of binaries that change nothing — and remain in the repository history at the commit that
   shipped each one. Only the current edition ships in `docs/`, and the chapter numbers are kept so a
   cross-reference survives across editions. The PDF and the Markdown are in step: this edition includes the
-  diagnostics report and the seek-based lazy read path in Chapter 8 — where `JPXDecode` and `JBIG2Decode`
-  decode to pixels — the stationery section in Chapter 14, the PDF/A preflight followed to the end of the
+  diagnostics report, the seek-based lazy read path and automatic selection in Chapter 8 — where `JPXDecode` and `JBIG2Decode`
+  decode to pixels — uniform resource-limit metadata in Chapter 9, the stationery section in Chapter 14, the PDF/A preflight followed to the end of the
   reference validator's corpus in Chapter 24, Chapter 26 (fonts), Chapter 27 (the image decoders and the
   bounds for untrusted input), content-stream compression and the forward-only streaming writer in
-  Chapter 12, and Chapter 28 (the paginated report flow layout, rich flow, styled visual tables and page
-  templates/composition blocks); it is rebuilt before a release with
-  (`dotnet run --project .\tools\SharpCorePDF.Manual`).
+  Chapter 12, Chapter 28 (the paginated report flow layout, rich flow, styled visual tables and page
+  templates/composition blocks with bounded-memory streaming) and Chapter 29 (task-focused quickstarts);
+  it is rebuilt before a release with (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 
 | Chapter | What it covers |
 | --- | --- |
@@ -115,7 +115,7 @@ page, running footer and bookmarks stay in step.
 | [`migration/pdfpig.md`](migration/pdfpig.md) | Moving from PdfPig/UglyToad: pages are selected rather than enumerated, `password:` on every call, and a refused resource is a warning rather than a throw. |
 | [`parity.md`](parity.md) | The capability scorecard: the 1.1/1.2 reference rows plus the additive 1.14 report surface (visual tables, templates/composition, rich flow, streaming report rendering, links/outlines/XMP), each with its named tests and recorded evidence. |
 | [`competitive-scoreboard.md`](competitive-scoreboard.md) | How to measure against pinned PdfPig, PDFsharp and OpenNetPDF builds without shipping them: harness boundary, scenarios, label conventions, n/a rules and the current four-engine baseline. |
-| [`comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md`](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md) | The public same-machine comparison of SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0: report/layout memory, streaming determinism, large-file reading, independent validation, where each library is stronger and stated fairness boundaries. |
+| [`comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md`](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md) | The public same-machine comparison report of SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0 (historical): report/layout memory, streaming determinism, large-file reading, independent validation, where each library is stronger and stated fairness boundaries. The 1.15.0-engine comparison is recorded in the scoreboard and [`measurements.md`](measurements.md) §24. |
 | [`parity/README.md`](parity/README.md) | The fixture corpus: manifest, provenance, licence, regeneration command and the integrity test. |
 | [`api/1.1-api-review.md`](api/1.1-api-review.md) | The Phase 0 API review: placement, immutability, naming, dependency and platform rules for the 1.1 surface. |
 | [`measurements.md`](measurements.md) | The recorded cost of a merge, of a content read and of writing a page - allocations, wall time, throughput, retained heap and output bytes - and the performance and memory budgets they are read against, §10 on what a 100 MB document costs, §14 on content compression and the streaming writer, §15 on the opt-in seek-based lazy read path, §16 on bounded-memory streaming report rendering, §17 on streaming links/outlines/XMP, §18 on rich flow report streaming, §19 on styled visual report tables, §20 on page templates and composition blocks, §21 on combined visual report benchmarks and OpenNetPDF comparison, §22 on streaming memory budget scenarios and the scheduled regression gate, §23 on full-read materialization and bounded backing, and §24 on large-file head-to-head and lazy allocation gates. |
@@ -124,7 +124,7 @@ page, running footer and bookmarks stay in step.
 | [`mutation-testing.md`](mutation-testing.md) | What the suite would notice changing: the Stryker configuration, how to read a report, the statuses that count toward the score, and the recorded runs — what each survivor says about the tests, what moved between two readings, and the one assertion that was withdrawn after `1.4.0` and what it cost. |
 | [`aot.md`](aot.md) | The Native AOT and trimming claim: what the packages declare, the one overload that is outside it, the smoke app that proves it on win-x64 and linux-x64, and what AOT changes. |
 | [`release-checklist.md`](release-checklist.md) | The gates a version has to clear before it reaches nuget.org: version, packages, tests, coverage, changelog, symbols and the dry run. |
-| [`adr/`](adr/) | Architecture decision records. ADR-001 records the creation, editing and reading product boundary and the PDFsharp/PdfPig parity target; ADR-002 records the new-code coverage figure `1.1.0` ships with and the `1.2` task that closes it; ADR-003 records why the per-letter read model stays a record graph until 2.0, with the measurement that decided it; ADR-004 records the buffer-model decision - one `byte[]`, no pipelines, and the second read in a merge that is left open for approval; ADR-007 records the additive paginated report layout profile and its narrow scope and policies; ADR-008 records the opt-in seek-based lazy read path that supersedes part of ADR-004; ADR-009 records bounded-memory streaming report rendering with deterministic two-pass page numbers; ADR-010 records rich flowable report content (inline runs, lists, columns, blocks, links, footnotes and table of contents) and its quotas and boundaries; ADR-011 records styled visual report tables; ADR-012 records report page templates, sections, closing blocks and composition blocks with streaming parity; ADR-013 records the task-oriented facade; ADR-014 records the package and dependency strategy; ADR-015 records uniform resource-limit metadata; ADR-016 records streaming memory budgets and compact navigation state; ADR-017 records full-read materialization, bounded backing and lazy incremental edits. |
+| [`adr/`](adr/) | Architecture decision records. ADR-001 records the creation, editing and reading product boundary and the PDFsharp/PdfPig parity target; ADR-002 records the new-code coverage figure `1.1.0` ships with and the `1.2` task that closes it; ADR-003 records why the per-letter read model stays a record graph until 2.0, with the measurement that decided it; ADR-004 records the buffer-model decision - one `byte[]`, no pipelines, and the second read in a merge that is left open for approval; ADR-005 records the in-house image filter decoders and their independent-decoder acceptance; ADR-006 records the consumer-side font metrics adapter boundary; ADR-007 records the additive paginated report layout profile and its narrow scope and policies; ADR-008 records the opt-in seek-based lazy read path that supersedes part of ADR-004, including automatic selection for large seekable sources; ADR-009 records bounded-memory streaming report rendering with deterministic two-pass page numbers; ADR-010 records rich flowable report content (inline runs, lists, columns, blocks, links, footnotes and table of contents) and its quotas and boundaries; ADR-011 records styled visual report tables; ADR-012 records report page templates, sections, closing blocks and composition blocks with streaming parity; ADR-013 records the task-oriented facade; ADR-014 records the package and dependency strategy; ADR-015 records uniform resource-limit metadata; ADR-016 records streaming memory budgets and compact navigation state; ADR-017 records full-read materialization, bounded backing and lazy incremental edits. |
 | [`foundation-readiness.md`](foundation-readiness.md) | Every .NET Foundation eligibility criterion mapped to a repository artifact, with the remaining gaps named. |
 | [`foundation-application.md`](foundation-application.md) | The eight conditions that decide when the Foundation application is filed, and the answers it will contain. |
 

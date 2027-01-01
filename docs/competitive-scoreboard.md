@@ -3,7 +3,9 @@
 **Purpose**: turn "come close to or beat PdfPig / PDFsharp / OpenNetPDF" into measured evidence, not a slogan.
 **Harness**: `benchmarks/SharpCorePDF.Competitive` (separate solution; never part of `SharpCorePDF.slnx`).
 **Latest local report** (gitignored): `artifacts/competitive/report.md` and `results.json`.
-**Public report**: [SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md).
+**Public report**: [SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)
+(historical 1.14.0 release report). The renewed 1.15.0-engine OpenNetPDF 0.1.0 comparison is in
+[Large-file low-memory reading](#large-file-low-memory-reading-epic-70-2027-01-01) below and `docs/measurements.md` §24.
 
 ## What this is, and is not
 
@@ -205,6 +207,13 @@ Reading these rows honestly:
   checks the harness JSON (and `--self-test` fails inflated lazy rows), and `.github/workflows/perf.yml`
   runs the 100 MiB row plus the gate weekly with `contents: read`; full details and caveats are in
   `docs/measurements.md` §24 and `benchmarks/README.md`.
+- **1.15.0 release-gate rerun (100 MiB, 2027-01-01):** with `SharpCorePDF
+  1.15.0+42e38fcda224fc922c94a105daad274504257c26` and OpenNetPDF `0.1.0`, the weekly both-engine
+  command passed `check-large-file-budgets.py --require-size 100 --require-opennet`. SharpCorePDF lazy and
+  automatic inspect allocated 21,728 B and lazy selected-page text 77,832 B; OpenNetPDF's three default
+  rows were refused (`MaxWorkPerOperation`) and its raised rows allocated 86,576 B preview, 83,608 B lazy
+  inspect, 150,544 B full inspect, 250,544/250,376 B lazy text and 354,960/353,496 B full text. Exact rows
+  and caveats are in `docs/measurements.md` §24.
 
 ## Scenarios
 
@@ -679,7 +688,7 @@ before a release cite.
 
 Performance is tracked above; adoption cost is tracked here on the same release cadence. The full
 inventory, reproducible commands and per-workflow package guidance are in
-[`docs/footprint.md`](footprint.md), measured from the packed 1.14.0 packages on this branch
+[`docs/footprint.md`](footprint.md), measured from the packed 1.15.0 packages on this branch
 (`docs/tools/footprint.py`). The task-focused usage guides and runnable examples are in
 [`docs/quickstarts.md`](quickstarts.md).
 
@@ -688,13 +697,13 @@ inventory, reproducible commands and per-workflow package guidance are in
 | Package IDs | 5: `SharpCorePDF` meta + 4 layer packages | 2: `OpenNetPdf`, `OpenNetPdf.Layout` |
 | Target frameworks | `net10.0`, `net11.0` | `net10.0` |
 | NuGet dependencies of entry/Core | meta: 4 transitive `Microsoft.Extensions.*` on net10.0, 0 on net11.0; `SharpCorePDF.Infrastructure` slim path: 0 on both | Core: 0 NuGet dependencies |
-| `.nupkg` size | 2,793,802 bytes total (largest 1,883,187 bytes) | not measured here |
+| `.nupkg` size | 2,794,876 bytes total (largest 1,883,398 bytes) | not measured here |
 | Public API surface | 325 public types, 4,360 snapshot entries | not measured here (smaller surface; report §6–§7) |
 | Trimming/AOT | `IsTrimmable` + `IsAotCompatible` on all four assemblies; AOT smoke published in CI | not measured here |
 | Install for merge + logo cover | `SharpCorePDF` meta or `SharpCorePDF.Infrastructure` (slim, zero `Microsoft.Extensions`), `PdfTasks` facade | `OpenNetPdf` + `OpenNetPdf.Layout` |
 
-Measured package totals: `SharpCorePDF` meta 91,165 B (no assembly), Domain 544,457 B, Application
-169,331 B, Infrastructure 1,883,187 B, DependencyInjection 105,662 B. Only
+Measured package totals: `SharpCorePDF` meta 91,395 B (no assembly), Domain 544,654 B, Application
+169,551 B, Infrastructure 1,883,398 B, DependencyInjection 105,878 B. Only
 `SharpCorePDF.DependencyInjection` has NuGet dependencies (`Microsoft.Extensions.Configuration.Abstractions`,
 `DependencyInjection.Abstractions`, `Options` 11.0.1 on net10.0; none on net11.0 once the shared
 framework prunes them). Decision recorded in

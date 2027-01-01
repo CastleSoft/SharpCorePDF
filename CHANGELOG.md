@@ -2,9 +2,22 @@
 
 What changed, from the point of view of someone who has to decide whether to install this version.
 
-## [Unreleased]
+## [1.15.0] - 2027-01-01
 
 ### Added
+
+- **1.15.0 release: low-memory reading, streaming memory budgets, packages, facade and uniform limit
+  metadata (epics #70–#72, issues #73–#85).** This release integrates automatic seek-based reading and
+  bounded full-read materialization for large files, streaming navigation/report allocation reductions
+  and the scheduled memory-budget regression gate, the task-oriented `PdfTasks` facade, uniform
+  `PdfLimitInfo` metadata on quota refusals, package/dependency/API footprint tracking and task-focused
+  quickstarts. All public API additions are additive and move from `PublicAPI.Unshipped.txt` to
+  `PublicAPI.Shipped.txt` in this release (Application 1, Domain 68, Infrastructure 83 entries; 152
+  total), while every prior shipped line stays unchanged. Existing 1.14.0 output remains byte-identical
+  for fixed metadata apart from the default `/Producer` string, which follows `SharpCorePDF 1.15.0`; the
+  1.14.0 navigation byte-hash regression pins the earlier producer explicitly. The manual is rebuilt as
+  `docs/SharpCorePDF-Manual-1.15.0.pdf`, and measurements, scoreboard, footprint, test inventory, API map,
+  ADR index and release checklist are refreshed for 1.15.0.
 
 - **Workflow quickstarts and footprint tracking (issue #85).** `docs/quickstarts.md` and manual
   chapter 29 give task-focused guides for merging PDFs with a logo cover page, reading a large PDF with

@@ -1279,3 +1279,86 @@ virtual SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportCellContent.Print
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportSize.ToString() -> string
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness.Equals(object obj) -> bool
 ~override SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportThickness.ToString() -> string
+override SharpCorePDF.Facade.PdfCoverPage.Equals(object? obj) -> bool
+override SharpCorePDF.Facade.PdfCoverPage.GetHashCode() -> int
+override SharpCorePDF.Facade.PdfCoverPage.ToString() -> string!
+override SharpCorePDF.Facade.PdfFacadeOptions.Equals(object? obj) -> bool
+override SharpCorePDF.Facade.PdfFacadeOptions.GetHashCode() -> int
+override SharpCorePDF.Facade.PdfFacadeOptions.ToString() -> string!
+SharpCorePDF.Facade.PdfCoverPage
+SharpCorePDF.Facade.PdfCoverPage.<Clone>$() -> SharpCorePDF.Facade.PdfCoverPage!
+SharpCorePDF.Facade.PdfCoverPage.Author.get -> string?
+SharpCorePDF.Facade.PdfCoverPage.Author.init -> void
+SharpCorePDF.Facade.PdfCoverPage.Body.get -> string?
+SharpCorePDF.Facade.PdfCoverPage.Body.init -> void
+SharpCorePDF.Facade.PdfCoverPage.Creator.get -> string?
+SharpCorePDF.Facade.PdfCoverPage.Creator.init -> void
+SharpCorePDF.Facade.PdfCoverPage.Equals(SharpCorePDF.Facade.PdfCoverPage? other) -> bool
+SharpCorePDF.Facade.PdfCoverPage.LogoBytes.get -> System.ReadOnlyMemory<byte>?
+SharpCorePDF.Facade.PdfCoverPage.LogoBytes.init -> void
+SharpCorePDF.Facade.PdfCoverPage.LogoHeight.get -> double
+SharpCorePDF.Facade.PdfCoverPage.LogoHeight.init -> void
+SharpCorePDF.Facade.PdfCoverPage.LogoPath.get -> string?
+SharpCorePDF.Facade.PdfCoverPage.LogoPath.init -> void
+SharpCorePDF.Facade.PdfCoverPage.LogoWidth.get -> double
+SharpCorePDF.Facade.PdfCoverPage.LogoWidth.init -> void
+SharpCorePDF.Facade.PdfCoverPage.LogoX.get -> double
+SharpCorePDF.Facade.PdfCoverPage.LogoX.init -> void
+SharpCorePDF.Facade.PdfCoverPage.LogoY.get -> double
+SharpCorePDF.Facade.PdfCoverPage.LogoY.init -> void
+SharpCorePDF.Facade.PdfCoverPage.PageSize.get -> SharpCorePDF.Domain.ValueObjects.PdfPageSize
+SharpCorePDF.Facade.PdfCoverPage.PageSize.init -> void
+SharpCorePDF.Facade.PdfCoverPage.PdfCoverPage() -> void
+SharpCorePDF.Facade.PdfCoverPage.Subject.get -> string?
+SharpCorePDF.Facade.PdfCoverPage.Subject.init -> void
+SharpCorePDF.Facade.PdfCoverPage.Subtitle.get -> string?
+SharpCorePDF.Facade.PdfCoverPage.Subtitle.init -> void
+SharpCorePDF.Facade.PdfCoverPage.Title.get -> string?
+SharpCorePDF.Facade.PdfCoverPage.Title.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions
+SharpCorePDF.Facade.PdfFacadeOptions.<Clone>$() -> SharpCorePDF.Facade.PdfFacadeOptions!
+SharpCorePDF.Facade.PdfFacadeOptions.Authoring.get -> SharpCorePDF.Infrastructure.PdfAuthoringOptions!
+SharpCorePDF.Facade.PdfFacadeOptions.Authoring.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions.EngineOptions.get -> SharpCorePDF.Infrastructure.PdfEngineOptions!
+SharpCorePDF.Facade.PdfFacadeOptions.EngineOptions.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions.Equals(SharpCorePDF.Facade.PdfFacadeOptions? other) -> bool
+SharpCorePDF.Facade.PdfFacadeOptions.LowMemoryReads.get -> bool
+SharpCorePDF.Facade.PdfFacadeOptions.LowMemoryReads.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions.MaxFiles.get -> int
+SharpCorePDF.Facade.PdfFacadeOptions.MaxFiles.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions.MaxTotalInputBytes.get -> long
+SharpCorePDF.Facade.PdfFacadeOptions.MaxTotalInputBytes.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions.MaxTotalPages.get -> int
+SharpCorePDF.Facade.PdfFacadeOptions.MaxTotalPages.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions.MergeOutput.get -> SharpCorePDF.Domain.ValueObjects.MergeOutputOptions!
+SharpCorePDF.Facade.PdfFacadeOptions.MergeOutput.init -> void
+SharpCorePDF.Facade.PdfFacadeOptions.PdfFacadeOptions() -> void
+SharpCorePDF.Facade.PdfFacadeOptions.WithFixedIdentity(System.DateTimeOffset creationDate, string? documentId = null) -> SharpCorePDF.Facade.PdfFacadeOptions!
+SharpCorePDF.Facade.PdfTasks
+SharpCorePDF.Infrastructure.PdfDocumentReader.PrefersSeekBasedReadFor(long sourceLength) -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.AutomaticSeekBasedReadThresholdBytes.get -> long
+SharpCorePDF.Infrastructure.PdfEngineOptions.AutomaticSeekBasedReadThresholdBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseAutomaticSeekBasedRead.get -> bool
+SharpCorePDF.Infrastructure.PdfEngineOptions.UseAutomaticSeekBasedRead.init -> void
+static SharpCorePDF.Facade.PdfCoverPage.operator !=(SharpCorePDF.Facade.PdfCoverPage? left, SharpCorePDF.Facade.PdfCoverPage? right) -> bool
+static SharpCorePDF.Facade.PdfCoverPage.operator ==(SharpCorePDF.Facade.PdfCoverPage? left, SharpCorePDF.Facade.PdfCoverPage? right) -> bool
+static SharpCorePDF.Facade.PdfFacadeOptions.Default.get -> SharpCorePDF.Facade.PdfFacadeOptions!
+static SharpCorePDF.Facade.PdfFacadeOptions.operator !=(SharpCorePDF.Facade.PdfFacadeOptions? left, SharpCorePDF.Facade.PdfFacadeOptions? right) -> bool
+static SharpCorePDF.Facade.PdfFacadeOptions.operator ==(SharpCorePDF.Facade.PdfFacadeOptions? left, SharpCorePDF.Facade.PdfFacadeOptions? right) -> bool
+static SharpCorePDF.Facade.PdfTasks.Inspect(string! path, string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> SharpCorePDF.Domain.ReadModels.PdfDocumentInfo!
+static SharpCorePDF.Facade.PdfTasks.InspectAsync(SharpCorePDF.Domain.Ports.IPdfContentSource! source, string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfDocumentInfo!>!
+static SharpCorePDF.Facade.PdfTasks.InspectAsync(string! path, string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfDocumentInfo!>!
+static SharpCorePDF.Facade.PdfTasks.InspectAsync(System.IO.Stream! content, string! displayName = "document.pdf", string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfDocumentInfo!>!
+static SharpCorePDF.Facade.PdfTasks.MergeFiles(System.Collections.Generic.IEnumerable<string!>! sourcePaths, string! destinationPath, SharpCorePDF.Facade.PdfCoverPage? cover = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> SharpCorePDF.Domain.ReadModels.MergeResult!
+static SharpCorePDF.Facade.PdfTasks.MergeFilesAsync(System.Collections.Generic.IEnumerable<string!>! sourcePaths, string! destinationPath, SharpCorePDF.Facade.PdfCoverPage? cover = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.MergeResult!>!
+static SharpCorePDF.Facade.PdfTasks.MergeFilesAsync(System.Collections.Generic.IEnumerable<string!>! sourcePaths, System.IO.Stream! destination, SharpCorePDF.Facade.PdfCoverPage? cover = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.MergeResult!>!
+static SharpCorePDF.Facade.PdfTasks.MergeFilesToBytesAsync(System.Collections.Generic.IEnumerable<string!>! sourcePaths, SharpCorePDF.Facade.PdfCoverPage? cover = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+static SharpCorePDF.Facade.PdfTasks.MergeSourcesAsync(System.Collections.Generic.IEnumerable<SharpCorePDF.Domain.Ports.IPdfContentSource!>! sources, System.IO.Stream! destination, SharpCorePDF.Facade.PdfCoverPage? cover = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.MergeResult!>!
+static SharpCorePDF.Facade.PdfTasks.MergeSourcesToBytesAsync(System.Collections.Generic.IEnumerable<SharpCorePDF.Domain.Ports.IPdfContentSource!>! sources, SharpCorePDF.Facade.PdfCoverPage? cover = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+static SharpCorePDF.Facade.PdfTasks.ReadText(string! path, string? pages = null, string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> SharpCorePDF.Domain.ReadModels.PdfReadResult<SharpCorePDF.Domain.ReadModels.PdfTextBlock!>!
+static SharpCorePDF.Facade.PdfTasks.ReadTextAsync(SharpCorePDF.Domain.Ports.IPdfContentSource! source, SharpCorePDF.Domain.ValueObjects.PageRange pages, string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfReadResult<SharpCorePDF.Domain.ReadModels.PdfTextBlock!>!>!
+static SharpCorePDF.Facade.PdfTasks.ReadTextAsync(SharpCorePDF.Domain.Ports.IPdfContentSource! source, string? pages = null, string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfReadResult<SharpCorePDF.Domain.ReadModels.PdfTextBlock!>!>!
+static SharpCorePDF.Facade.PdfTasks.ReadTextAsync(string! path, string? pages = null, string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfReadResult<SharpCorePDF.Domain.ReadModels.PdfTextBlock!>!>!
+static SharpCorePDF.Facade.PdfTasks.ReadTextAsync(System.IO.Stream! content, string? pages = null, string! displayName = "document.pdf", string? password = null, SharpCorePDF.Facade.PdfFacadeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfReadResult<SharpCorePDF.Domain.ReadModels.PdfTextBlock!>!>!
+static SharpCorePDF.Facade.PdfTasks.RenderReportAsync(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout! report, System.IO.Stream! destination, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static SharpCorePDF.Facade.PdfTasks.RenderReportToFileAsync(SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportLayout! report, string! destinationPath, SharpCorePDF.Infrastructure.Authoring.Reports.PdfReportStreamingOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

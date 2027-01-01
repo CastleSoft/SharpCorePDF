@@ -1724,7 +1724,9 @@ file and are never referenced by `src/`, `tests/` or shipped packages.
 
 Recorded on 2027-01-01, .NET 10.0.16 (the competitive harness targets `net10.0`), Windows 10.0.28000 Arm64,
 18 logical processors, workstation GC (`ServerGarbageCollection=false`), invariant globalization, Release,
-with SharpCorePDF `1.14.0+87483cdb16fe28bad16ec7268c99f4cc5888c491` and OpenNetPDF
+with the 1.15.0 development tree at commit `87483cdb16fe28bad16ec7268c99f4cc5888c491` (the assembly
+informational version recorded by that pre-bump run was `1.14.0+87483cdb16fe28bad16ec7268c99f4cc5888c491`; the
+released packages report `1.15.0`) and OpenNetPDF
 `0.1.0+f678cb35991fa00094b807d7b281a7b67a7ccc9e` (NuGet `OpenNetPdf` 0.1.0, pinned in
 `benchmarks/SharpCorePDF.Competitive/packages.lock.json`):
 
@@ -1828,3 +1830,15 @@ equality.
   machine; OpenNetPDF rows are single-sample because of fixture-scan time; wall times are not gated; the
   fixture is synthetic deterministic comment padding and is not a claim about arbitrary large PDFs;
   `SharpCorePDF.Competitive` is not part of `SharpCorePDF.slnx` and must stay out of shipped/test packages.
+- **1.15.0 release-gate rerun (100 MiB, both engines, 2027-01-01).** The final tree
+  (`SharpCorePDF 1.15.0+42e38fcda224fc922c94a105daad274504257c26`, OpenNetPDF
+  `0.1.0+f678cb35991fa00094b807d7b281a7b67a7ccc9e`) reran the weekly 100 MiB command with
+  `--warmups 1 --iterations 1`. SharpCorePDF lazy inspect allocated 21,728 B (3.36 ms), automatic inspect
+  21,728 B (3.36 ms), and selected-page text 77,832 B (4.17/3.94 ms); the default full path allocated
+  104,879,912 B for inspect (182.02 ms) and 104,934,512/104,933,560 B for first/last-page text. OpenNetPDF's
+  three default rows were refused with `MaxWorkPerOperation`; with raised limits preview inspect allocated
+  86,576 B (505.24 ms), lazy inspect 83,608 B (3,555.42 ms), full inspect 150,544 B (3,575.48 ms), lazy
+  text 250,544/250,376 B (3,634.68/3,611.42 ms) and full text 354,960/353,496 B (7,614.08/7,681.25 ms).
+  `check-large-file-budgets.py --require-size 100 --require-opennet` passed every lazy allocation, sentinel,
+  metadata and default-refusal gate (`large-file budgets: every gate holds`). Single-iteration wall times
+  are informational; allocation is the stable result.

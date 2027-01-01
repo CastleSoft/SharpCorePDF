@@ -209,6 +209,18 @@ PDF/A-2b conversion when those fonts are not embedded, which is reported honestl
 archival output. `docs/measurements.md` records the exact rule counts, checked documents and section 21
 benchmarks.
 
+The 1.15.0 release validation run on 2027-01-01 repeated those checks on the rebuilt example output and
+fresh validation corpus with the same pinned readers: qpdf/pikepdf, pypdf strict, pdfminer.six, MuPDF,
+PDFium, fontTools/OTS, pyHanko and the XLSX openpyxl/dependency checks all passed; `render-compare.py`
+reported 0 solid differing pixels and agreement on every page of the example output plus both
+visual-table and both composition documents; veraPDF 1.30.4 passed every `archive-*` and
+`archive-source-*` example output for its declared profile (1b/2b/2u/3b/3u/4) and both signed archive
+examples as 3b; the five synthesized hostile documents were read with no fault, crash or timeout. The
+workstation does not have `opj_decompress` or `jbig2dec` installed, so `validate-jpx.py` used Pillow's
+OpenJPEG fallback (20 fixtures agreed, one subsampled fixture skipped) and the strict `jbig2dec` fixture
+reading remained container/CI-only; the streaming memory-budget gate (16 scenarios) and the 100 MiB
+both-engine large-file budget gate both passed.
+
 `docker-compose.validation.yml` exists because the JPEG 2000 reading is the one check whose tool a Windows
 workstation does not usually have: the container installs `opj_decompress` and `jbig2dec`, mounts the tree
 read-only and runs as an unprivileged user, so nothing is installed on the host and nothing in it needs to be

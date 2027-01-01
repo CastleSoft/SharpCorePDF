@@ -20,8 +20,12 @@ nuget.org, published on 2027-01-01** (tag `v1.14.0` on `bb2281e`); `1.13.0` was 
 pushed on 2026-12-15 (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
 or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
-below record how each version reached the feed; [`G1–G9 at 1.14.0`](#g1g9-at-1140-cut-and-published-2027-01-01)
-is the current release and the 1.13.0 section remains the previous published record.
+below record how each version reached the feed; **`1.15.0` (working tree `<Version>` 1.15.0) is prepared
+locally on `main` on 2027-01-01 and is not published**: no tag, GitHub release or NuGet package exists
+for it, so
+[`G1–G9 at 1.15.0`](#g1g9-at-1150-local-release-preparation-2027-01-01) is the current preparation record
+and the 1.14.0 section remains the latest published record. `scheduled-release.yml` is the 1.14.0
+publication guard and stays untouched.
 
 | Fact | State |
 | --- | --- |
@@ -66,7 +70,7 @@ is the first time the entry-point id is claimed, and G0 is what decided it. It w
 | G7 | The tag equals `<Version>` | a tag must name the version, prerelease suffix included | **Yes** — `v1.0.0` names `<Version>` `1.0.0`, and `publish.yml` refuses a mismatch | `v` + the exact `<Version>` |
 | G8 | The published packages install and open a document | the feed page is not the product | **Yes, 2026-10-17** — `1.0.0` installed from nuget.org into an empty `net11.0` console app; `AddSharpCorePDF()`, a merge of two sources (3 pages, 1,976 bytes, PDF 1.7, 0 warnings) and an inspection of the output that reported it readable with outlines | G8 below |
 | G9 | The quality gate is green on the commit being released | a release is the one build nobody re-runs; the coverage and the analysis have to be true of the tree, not of a branch it came from | **Yes, enforced twice** — `ci.yml` fails on the gate, and `publish.yml` reads it again for the tagged commit before it packs anything; see G9 below | keep it green; tag the commit whose analysis is the newest on `main` |
-| G10 | The package, dependency and public-API footprint is reviewed and recorded | growth in package count, dependencies or public surface is visible rather than accidental, and small consumers keep a documented slim path | **Yes, 2027-01-01 (epic #72)** — `docs/footprint.md` records five packages, 2,793,802 bytes of `.nupkg`, 3 direct NuGet dependency ids (net10.0 only), 325 public types and 4,360 public API snapshot entries, with the transitive probe and reproducible script | re-run `docs/tools/footprint.py` at each version bump and update `docs/footprint.md` and the scoreboard summary; new package IDs, runtime dependencies or target frameworks need an issue and ADR first (`docs/adr/0014-package-and-dependency-strategy.md`) |
+| G10 | The package, dependency and public-API footprint is reviewed and recorded | growth in package count, dependencies or public surface is visible rather than accidental, and small consumers keep a documented slim path | **Yes, 2027-01-01 (1.15.0, epic #72)** — `docs/footprint.md` records the five packed 1.15.0 packages with their measured sizes, 3 direct NuGet dependency ids (net10.0 only), 325 public types and 4,360 public API snapshot entries, with the transitive probe and reproducible script | re-run `docs/tools/footprint.py` at each version bump and update `docs/footprint.md` and the scoreboard summary; new package IDs, runtime dependencies or target frameworks need an issue and ADR first (`docs/adr/0014-package-and-dependency-strategy.md`) |
 
 ## G10 — the footprint is measured, not accidental
 
@@ -745,6 +749,38 @@ What is deliberately not in this version, and is tracked rather than implied:
   `specs/006-jpx-decode/tasks.md` T014–T016. A codestream that needs them is refused with
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
+
+## G1–G9 at `1.15.0` (local release preparation, 2027-01-01)
+
+This release integrates epics #70–#72 and issues #73–#85: automatic seek-based reading for large
+seekable sources and bounded full-read materialization with lazy incremental edits, streaming navigation
+and report allocation reductions with the scheduled memory-budget gate, the task-oriented `PdfTasks`
+facade, uniform `PdfLimitInfo` metadata on every quota refusal, package/dependency/API footprint tracking
+and task-focused quickstarts. Existing 1.14.0 APIs, exception types/messages and output are preserved;
+all additions are additive and move from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` in this
+release (Application 1, Domain 68, Infrastructure 83 entries; 152 total; all five unshipped snapshots
+return to `#nullable enable`). The default `/Producer` string carries the new 1.15.0 release version;
+the pinned regression tests keep the earlier explicit producer strings.
+
+| Gate | State at `1.15.0` (local preparation, not published) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.15.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes** | 152 additive entries moved from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` (Application 1, Domain 68, Infrastructure 83); all unshipped snapshots hold only `#nullable enable`; `RS0016`/`RS0017` and `TreatWarningsAsErrors` are on |
+| G2 — the shipped leg | **Unchanged: both legs ship** | every layer still targets `net10.0` and `net11.0`; Release build covers both |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.15.0] - 2027-01-01`; `PackageReleaseNotes` in `src/Directory.Build.props` summarizes the facade, limit metadata, footprint/quickstarts, low-memory reading, memory budgets and validation |
+| G4 — symbols and reproducible binaries | **Yes** | five `.nupkg` and four `.snupkg` packed locally into `C:\Users\Posse\.copilot\shared\sharpcorepdf-1.15.0-feed` (2,794,876 B across the `.nupkg` set); `dotnet pack` ran NuGet package validation against `PackageValidationBaselineVersion` 1.13.0 with 0 errors; `docs/tools/verify-reproducible.ps1` reported `5 package(s), 4 symbol package(s), every entry identical`; no code signing |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the nuget.org policy, `NUGET_USERNAME` and `SONAR_TOKEN` live in repository settings and are untouched; no publication is performed by this preparation |
+| G6 — a dry run on the commit to be tagged | **Local pack/package validation only** | no scheduled workflow or PR is created for 1.15.0; the five packages and symbols are packed into the local feed under `C:\Users\Posse\.copilot\shared\sharpcorepdf-1.15.0-feed` |
+| G7 — the tag equals `<Version>` | **No tag created (local preparation)** | `src/Directory.Build.props` states `Version` 1.15.0 and `AssemblyVersion`/`FileVersion` 1.15.0.0; no tag or release is created |
+| G8 — the packages reach the feed | **Not published (explicitly out of scope)** | packages are packed locally only; nuget.org still lists 1.14.0 as newest |
+| G9 — the quality gate on the tree | **Local gates green; not yet on CI/Sonar** | `./build.ps1 -Target Build` → 0 warnings, 0 errors; `./build.ps1 -Target Test` → **2,072 passed, 0 failed, 0 skipped** on each of `net11.0` and `net10.0` (`win-x64`); all **25** examples ran and exited 0; manual rebuilt as `docs/SharpCorePDF-Manual-1.15.0.pdf` (30 chapters, 157 pages, 285 bookmarks, verifier `check: ok`); local independent validators passed on the example output and validation corpus (qpdf/pikepdf 10.19.0, pypdf 7.4.2 strict, pdfminer.six 20260107, MuPDF 1.28.2, PDFium 5.16.0, fontTools 4.69.1/OTS 9.2.0: `validate-pdf`, `validate-text`, `validate-report-navigation`, `validate-flow-report`, `validate-report-tables`, `validate-encryption`, `validate-incremental`, `validate-signatures`, `validate-fonts`, `render-compare` with 0 solid differing pixels, and the XLSX adapter/openpyxl/dependency checks); veraPDF 1.30.4 passed every archival example output (1b/2b/2u/3b/3u/4 and their `archive-source-*` conversions) plus both signed archive examples as 3b; 5 synthesized hostile documents were all read with no fault, crash or timeout; `tools/SharpCorePDF.Measure -- --memory-budgets` passed all 16 scenarios in `check-memory-budgets.py`; `check-large-file-budgets.py --self-test` passed and the 100 MiB both-engine run passed every gate; `validate-jpx.py` passed 20 fixtures with Pillow's OpenJPEG fallback (1 subsampled fixture skipped); `jbig2dec` and `opj_decompress` are not installed on this workstation, so their strict external-decoder readings remain container/CI-only |
+
+The manual for 1.15.0 is `docs/SharpCorePDF-Manual-1.15.0.pdf`, 30 chapters, 157 pages, 285 bookmarks,
+rebuilt from the same Markdown sources with `tools/SharpCorePDF.Manual` and verified by its own
+`check: ok`; the `1.14.0` PDF was removed from the tree as earlier editions were and stays in repository
+history. The comparison refresh records the
+1.15.0-engine OpenNetPDF 0.1.0 large-file head-to-head in `docs/competitive-scoreboard.md` and
+`docs/measurements.md` §24 while keeping the 1.14.0 public report link as historical evidence.
 
 ## G1–G9 at `1.14.0` (cut and published, 2027-01-01)
 

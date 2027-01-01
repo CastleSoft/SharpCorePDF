@@ -12,6 +12,7 @@ example runs with `dotnet run --project examples/SharpCorePDF.Examples -- <name>
 | To… | Use | Manual | Example |
 | --- | --- | --- | --- |
 | Merge files, streams or bytes into one document | `IPdfMerger` + `MergePlan` | [04](manual/src/04-mergeplan-basics.md), [05](manual/src/05-page-selection.md) | `merge-files`, `select-pages` |
+| Merge files with an optional generated logo cover page in one call | `PdfTasks.MergeFilesAsync` + `PdfCoverPage`, `PdfFacadeOptions` | [29](manual/src/29-quickstarts.md) | `facade-merge` |
 | Make a source from a file, a stream or a byte array | `IPdfContentSource` / `PdfSource` | [04](manual/src/04-mergeplan-basics.md) | `merge-streams` |
 | Control metadata, bookmarks, version, reproducibility, output encryption | `MergeOutputOptions`, `MergePlan.WithOutput` | [06](manual/src/06-output-options.md), [07](manual/src/07-encryption-permissions.md) | `options`, `protect-result` |
 
@@ -25,6 +26,8 @@ example runs with `dotnet run --project examples/SharpCorePDF.Examples -- <name>
 | Letters, words, blocks, reading order; export to ALTO / PAGE / hOCR / SVG | `IPdfLayoutReader` / `IPdfLayoutSession` | [21](manual/src/21-layout-analysis.md) | `extract-layout` |
 | Walk the object graph and the content operators | `IPdfObjectInspector` | [22](manual/src/22-object-graph.md) | `inspect-objects` |
 | List the fonts a document uses and whether each is embedded | `IPdfFontInspector` | [26](manual/src/26-fonts.md) | — |
+| Inspect metadata/page count or extract selected-page text through the task facade | `PdfTasks.InspectAsync` / `ReadTextAsync` | [29](manual/src/29-quickstarts.md) | `large-pdf` |
+| Read large seekable files automatically through the bounded lazy path | `PdfEngineOptions.UseAutomaticSeekBasedRead` + `AutomaticSeekBasedReadThresholdBytes` | [08](manual/src/08-inspection.md), [10](manual/src/10-dependency-injection.md), [11](manual/src/11-architecture.md) | `large-pdf` |
 
 ## Editing and authoring
 
@@ -43,6 +46,7 @@ example runs with `dotnet run --project examples/SharpCorePDF.Examples -- <name>
 | Compose headings, rules, spacers, figures, callout panels and breaks with keep constraints | `PdfReportBlock`, `PdfReportHeading`, `PdfReportHorizontalRule`, `PdfReportSpacer`, `PdfReportTextBlock`, `PdfReportFigure`, `PdfReportCallout`, `PdfReportBlockOptions` | [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --report-composition`) |
 | Stream a paginated report with bounded memory and deterministic page numbers | `PdfReportLayout.RenderAsync`, `PdfReportStreamingOptions`, `PdfReportStreamingMode` | [12](manual/src/12-authoring.md), [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --report-streaming`, `--report-composition`) |
 | Combine rich flow, styled tables, templates/composition and streaming with byte parity and deterministic output | `PdfReportLayout`, `PdfReportStreamingOptions`, shared `PdfReportPageSurface` | [12](manual/src/12-authoring.md), [28](manual/src/28-report-layout.md) | — (benchmark: `tools/SharpCorePDF.Measure --report-visual`) |
+| Render a streaming report to a stream or file through the task facade | `PdfTasks.RenderReportAsync` / `RenderReportToFileAsync` | [29](manual/src/29-quickstarts.md) | `streaming-report` |
 
 ## Trust and output
 
@@ -59,3 +63,4 @@ example runs with `dotnet run --project examples/SharpCorePDF.Examples -- <name>
 | Register every port behind its interface | `services.AddSharpCorePDF()` | [10](manual/src/10-dependency-injection.md) | — |
 | Use the layers with no container | construct the services by hand | [10](manual/src/10-dependency-injection.md) | `no-container` |
 | Recognise the ways a call is refused | the `Pdf*Exception` types and `PdfWarning.Kind` | [09](manual/src/09-error-handling.md) | `errors`, `warnings` |
+| Read machine-readable quota metadata from any refusal | `PdfLimitInfo.TryGet` / `PdfException.Limit`, `PdfLimitNames`, `PdfLimitStages` | [09](manual/src/09-error-handling.md), [`limits.md`](limits.md) | `errors`, `facade-merge` |

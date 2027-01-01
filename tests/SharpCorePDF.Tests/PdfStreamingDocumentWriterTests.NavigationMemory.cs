@@ -192,7 +192,8 @@ public sealed partial class PdfStreamingDocumentWriterTests
 
     /// <summary>
     /// Fixed identity navigation documents keep the exact bytes the 1.14.0 writer produced, including
-    /// UTF-16 outline titles and escaped URIs.
+    /// UTF-16 outline titles and escaped URIs. The 1.14.0 producer is pinned explicitly because the
+    /// default producer string follows the release version.
     /// </summary>
     [Theory]
     [InlineData(PdfContentCompression.None, "EC134CA91EC8C478B87CF480C485B381765D155599AD2E7E98F0F48BCD8E23A2", 5811)]
@@ -202,7 +203,12 @@ public sealed partial class PdfStreamingDocumentWriterTests
         string expectedHash,
         int expectedLength)
     {
-        var bytes = await BuildAsync(Options(compression), async writer =>
+        var options = Options(compression);
+        var baselined = options with
+        {
+            Authoring = options.Authoring with { Producer = "SharpCorePDF 1.14.0" },
+        };
+        var bytes = await BuildAsync(baselined, async writer =>
         {
             writer.WithMetadata(new PdfMetadata { Title = "Deterministic report", Author = "Tests", Subject = "S", Keywords = "k", Creator = "C" })
                 .WithXmp(Encoding.UTF8.GetBytes(NavigationFixturePacket.ReplaceLineEndings("\n")))
