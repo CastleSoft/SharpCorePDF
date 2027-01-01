@@ -100,7 +100,7 @@ public sealed class PdfReportLayout
     /// <param name="options">The alignment, spacing and break policy; the defaults when omitted.</param>
     /// <returns>This layout, so calls can be chained.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> or <paramref name="style"/> is <see langword="null"/>.</exception>
-    public PdfReportLayout AddHeading(
+    public PdfReportLayout AddHeading( // NOSONAR S107: published fluent API with optional defaults; splitting the signature would break PublicAPI.
         string text,
         PdfTextStyle style,
         int level = 1,
@@ -153,7 +153,7 @@ public sealed class PdfReportLayout
     /// <param name="options">The alignment, spacing and break policy; the defaults when omitted.</param>
     /// <returns>This layout, so calls can be chained.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="inlines"/> is <see langword="null"/>.</exception>
-    public PdfReportLayout AddRichHeading(
+    public PdfReportLayout AddRichHeading( // NOSONAR S107: published fluent API with optional defaults; splitting the signature would break PublicAPI.
         IEnumerable<PdfReportInline> inlines,
         int level = 1,
         string? anchor = null,
@@ -314,7 +314,7 @@ public sealed class PdfReportLayout
     /// <param name="captionSpacing">The space between the image box and the caption, in points.</param>
     /// <param name="options">The block spacing, break and keep options; the defaults when omitted.</param>
     /// <returns>This layout, so calls can be chained.</returns>
-    public PdfReportLayout AddFigure(
+    public PdfReportLayout AddFigure( // NOSONAR S107: published fluent API with optional defaults; splitting the signature would break PublicAPI.
         PdfImage image,
         PdfReportImageStyle? style = null,
         double? width = null,

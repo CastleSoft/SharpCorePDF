@@ -44,7 +44,7 @@ public sealed record PdfReportListOptions
     /// An enum is not defined, an indent is not positive, or a spacing is negative or not finite.
     /// </exception>
     /// <exception cref="ArgumentException"><paramref name="bulletGlyph"/> is empty.</exception>
-    public PdfReportListOptions(
+    public PdfReportListOptions( // NOSONAR S107: published options record constructor with optional defaults; changing it would break PublicAPI.
         PdfReportListKind kind = PdfReportListKind.Bullet,
         string? bulletGlyph = null,
         double indentPerLevel = 18d,

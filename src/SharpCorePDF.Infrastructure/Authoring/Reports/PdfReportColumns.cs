@@ -124,7 +124,7 @@ public sealed class PdfReportColumns
     /// <param name="isOpen">Whether the bookmark is open by default.</param>
     /// <param name="options">The alignment, spacing and break policy; the defaults when omitted.</param>
     /// <returns>This section, so calls can be chained.</returns>
-    public PdfReportColumns AddHeading(
+    public PdfReportColumns AddHeading( // NOSONAR S107: published fluent API with optional defaults; splitting the signature would break PublicAPI.
         string text,
         PdfTextStyle style,
         int level = 1,
@@ -161,7 +161,7 @@ public sealed class PdfReportColumns
     /// <param name="isOpen">Whether the bookmark is open by default.</param>
     /// <param name="options">The alignment, spacing and break policy; the defaults when omitted.</param>
     /// <returns>This section, so calls can be chained.</returns>
-    public PdfReportColumns AddRichHeading(
+    public PdfReportColumns AddRichHeading( // NOSONAR S107: published fluent API with optional defaults; splitting the signature would break PublicAPI.
         IEnumerable<PdfReportInline> inlines,
         int level = 1,
         string? anchor = null,

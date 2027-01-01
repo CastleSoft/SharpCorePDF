@@ -285,7 +285,7 @@ public sealed record PdfReportTableCell
     /// <param name="horizontalAlignment">The horizontal alignment override, or <see langword="null"/> to inherit.</param>
     /// <param name="verticalAlignment">The vertical alignment override, or <see langword="null"/> to inherit.</param>
     /// <returns>The cell.</returns>
-    public static PdfReportTableCell Image(
+    public static PdfReportTableCell Image( // NOSONAR S107: published static cell factory with optional cell geometry, style and accessibility overrides; changing it would break PublicAPI.
         PdfImage image,
         string? altText = null,
         PdfReportImageStyle? imageStyle = null,
@@ -313,7 +313,7 @@ public sealed record PdfReportTableCell
     /// <param name="horizontalAlignment">The horizontal alignment override, or <see langword="null"/> to inherit.</param>
     /// <param name="verticalAlignment">The vertical alignment override, or <see langword="null"/> to inherit.</param>
     /// <returns>The cell.</returns>
-    public static PdfReportTableCell Custom(
+    public static PdfReportTableCell Custom( // NOSONAR S107: published static cell factory with optional cell geometry, style and accessibility overrides; changing it would break PublicAPI.
         Action<PdfReportCellPaintContext, PdfReportPageSurface> paint,
         PdfReportSize? size = null,
         string? altText = null,

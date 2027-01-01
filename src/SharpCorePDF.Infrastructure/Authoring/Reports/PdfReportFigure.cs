@@ -35,7 +35,7 @@ public sealed class PdfReportFigure : PdfReportBlock
     /// A width, height or caption spacing is not finite or is outside its allowed range, or
     /// <paramref name="captionAlignment"/> is not defined.
     /// </exception>
-    public PdfReportFigure(
+    public PdfReportFigure( // NOSONAR S107: published composition block constructor with optional defaults; changing it would break PublicAPI.
         Infrastructure.Authoring.PdfImage image,
         PdfReportImageStyle? style = null,
         double? width = null,

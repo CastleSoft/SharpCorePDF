@@ -84,5 +84,32 @@ dotnet_diagnostic.S2365.severity = none
 # S2094: PdfReportCellContent is the closed discriminated union base of the visual table cell content
 # model. The three sealed records carry the text, image and custom payloads, and the painter switches over
 # them; an interface would let an arbitrary type claim to be cell content the engine cannot paint.
+#
+# S107: Image and Custom are published static cell factories with optional cell geometry, style and
+# accessibility overrides. Grouping the options would require a new public type and change the frozen
+# PublicAPI surface in a minor release.
 [**/Authoring/Reports/PdfReportTableVisual.cs]
 dotnet_diagnostic.S2094.severity = none
+dotnet_diagnostic.S107.severity = none
+
+# S107: AddHeading and AddRichHeading are published fluent builder methods whose optional parameters are
+# part of the frozen PublicAPI surface. Collapsing them into a parameter object would be a breaking change
+# in a minor release.
+[**/Authoring/Reports/PdfReportColumns.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: AddHeading, AddRichHeading and AddFigure are published fluent builder methods whose optional
+# parameters are part of the frozen PublicAPI surface. Collapsing them into a parameter object would be a
+# breaking change in a minor release.
+[**/Authoring/Reports/PdfReportLayout.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: PdfReportFigure is a published composition block constructor with optional fit, caption and spacing
+# parameters. Grouping them would change the frozen PublicAPI surface in a minor release.
+[**/Authoring/Reports/PdfReportFigure.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: PdfReportListOptions is a published record constructor with optional styling and spacing
+# parameters. Grouping them would change the frozen PublicAPI surface in a minor release.
+[**/Authoring/Reports/PdfReportList.cs]
+dotnet_diagnostic.S107.severity = none
