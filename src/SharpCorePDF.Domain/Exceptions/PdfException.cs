@@ -24,4 +24,14 @@ public abstract class PdfException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>
+    /// Gets the machine-readable limit metadata when this exception refuses work past a configured
+    /// resource limit, or <see langword="null"/> for any other error.
+    /// </summary>
+    /// <remarks>
+    /// The exception type, base class and message are unchanged; this property is the additive view
+    /// over <see cref="PdfLimitInfo.TryGet"/>.
+    /// </remarks>
+    public PdfLimitInfo? Limit => PdfLimitInfo.Get(this);
 }

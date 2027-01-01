@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring;
@@ -92,8 +93,19 @@ internal sealed class AuthoringResources
     {
         if (resourceLimit is { } limit && Count >= limit)
         {
-            throw new InvalidOperationException(
-                $"The document has reached the limit of {limit} distinct font and image resources set by PdfReportStreamingOptions.MaxResources.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The document has reached the limit of {limit} distinct font and image resources set by PdfReportStreamingOptions.MaxResources."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxResources,
+                    Stage = PdfLimitStages.ReportStream,
+                    Operation = "register font or image resource",
+                    ActualValue = Count + 1L,
+                    ConfiguredLimit = limit,
+                    Unit = "resources",
+                    Remedy = "Raise PdfReportStreamingOptions.MaxResources or reuse fonts and images.",
+                });
         }
     }
 

@@ -23,6 +23,7 @@ internal sealed class PdfSeekSource
     private readonly CancellationToken cancellationToken;
     private readonly long started;
     private readonly long timeoutTicks;
+    private readonly long timeoutMilliseconds;
     private long bytesRead;
 
     /// <summary>Initializes a new instance over a stream positioned at the start of the document.</summary>
@@ -69,6 +70,9 @@ internal sealed class PdfSeekSource
         timeoutTicks = options.SeekReadTimeout <= TimeSpan.Zero
             ? 0
             : (long)(options.SeekReadTimeout.TotalSeconds * Stopwatch.Frequency);
+        timeoutMilliseconds = options.SeekReadTimeout <= TimeSpan.Zero
+            ? 0
+            : (long)Math.Ceiling(options.SeekReadTimeout.TotalMilliseconds);
     }
 
     /// <summary>Gets the number of bytes the document occupies from its starting position.</summary>
@@ -140,16 +144,40 @@ internal sealed class PdfSeekSource
 
         if (timeoutTicks > 0 && Stopwatch.GetTimestamp() - started > timeoutTicks)
         {
-            throw new PdfReadLimitException(
-                sourceName,
-                $"the seek-based read took longer than {sourceName}'s SeekReadTimeout; raise PdfEngineOptions.SeekReadTimeout or read the document through the full-read path.");
+            throw PdfLimitInfo.Attach(
+                new PdfReadLimitException(
+                    sourceName,
+                    $"the seek-based read took longer than {sourceName}'s SeekReadTimeout; raise PdfEngineOptions.SeekReadTimeout or read the document through the full-read path."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.SeekReadTimeout,
+                    Stage = PdfLimitStages.ReadSeek,
+                    Operation = "read positioned range",
+                    SourceName = sourceName,
+                    ActualValue = (long)Math.Ceiling(Stopwatch.GetElapsedTime(started).TotalMilliseconds),
+                    ConfiguredLimit = timeoutMilliseconds > 0 ? timeoutMilliseconds : null,
+                    Unit = "milliseconds",
+                    Remedy = "Raise PdfEngineOptions.SeekReadTimeout or read the document through the full-read path.",
+                });
         }
 
         if (requested > 0 && BytesRead + requested > maxBytes)
         {
-            throw new PdfReadLimitException(
-                sourceName,
-                $"the seek-based read asked for more than {maxBytes} byte(s) of positioned reads; raise PdfEngineOptions.MaxSeekReadBytes or read the document through the full-read path.");
+            throw PdfLimitInfo.Attach(
+                new PdfReadLimitException(
+                    sourceName,
+                    $"the seek-based read asked for more than {maxBytes} byte(s) of positioned reads; raise PdfEngineOptions.MaxSeekReadBytes or read the document through the full-read path."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxSeekReadBytes,
+                    Stage = PdfLimitStages.ReadSeek,
+                    Operation = "read positioned range",
+                    SourceName = sourceName,
+                    ActualValue = BytesRead + requested,
+                    ConfiguredLimit = maxBytes,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfEngineOptions.MaxSeekReadBytes or read the document through the full-read path.",
+                });
         }
     }
 }

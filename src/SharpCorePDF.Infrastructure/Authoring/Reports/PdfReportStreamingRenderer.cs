@@ -1,3 +1,4 @@
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
@@ -186,8 +187,19 @@ internal static class PdfReportStreamingRenderer
         {
             if (writer.ResourceCount > maxResources)
             {
-                throw new InvalidOperationException(
-                    $"The document already holds {writer.ResourceCount} resource(s), more than the MaxResources limit of {maxResources}.");
+                throw PdfLimitInfo.Attach(
+                    new InvalidOperationException(
+                        $"The document already holds {writer.ResourceCount} resource(s), more than the MaxResources limit of {maxResources}."),
+                    new PdfLimitInfo
+                    {
+                        LimitName = PdfLimitNames.MaxResources,
+                        Stage = PdfLimitStages.ReportStream,
+                        Operation = "render report",
+                        ActualValue = writer.ResourceCount,
+                        ConfiguredLimit = maxResources,
+                        Unit = "resources",
+                        Remedy = "Raise PdfReportStreamingOptions.MaxResources or reuse fonts and images.",
+                    });
             }
 
             writer.ResourceLimit = maxResources;
@@ -216,8 +228,19 @@ internal static class PdfReportStreamingRenderer
 
         if (remaining <= 0)
         {
-            throw new InvalidOperationException(
-                $"The document has reached the limit of {writer.Options.MaxPages} pages set by PdfStreamingWriterOptions.MaxPages.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The document has reached the limit of {writer.Options.MaxPages} pages set by PdfStreamingWriterOptions.MaxPages."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxPages,
+                    Stage = PdfLimitStages.ReportStream,
+                    Operation = "render report",
+                    ActualValue = writer.PageCount + 1L,
+                    ConfiguredLimit = writer.Options.MaxPages,
+                    Unit = "pages",
+                    Remedy = "Raise PdfStreamingWriterOptions.MaxPages or split the report.",
+                });
         }
 
         var effective = layoutOptions.MaxPages is { } maxPages ? Math.Min(maxPages, remaining) : remaining;

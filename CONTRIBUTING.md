@@ -132,6 +132,10 @@ likely to be declined on grounds that have nothing to do with its quality:
   a reach decision with a build-matrix cost, not a fix.
 - **anything that changes the shape of a public API** without saying so in the pull request. The snapshot
   will catch it; the reviewer still needs to know whether it was intended.
+- **a new package ID or a public-API/dependency footprint increase** — the measured package count, runtime
+  dependencies, shipped sizes and public API snapshot counts live in `docs/footprint.md` (reproduce with
+  `docs/tools/footprint.py` after `dotnet pack`); a new package, runtime dependency, target framework or
+  large surface addition needs an issue and an ADR first, per ADR-0014.
 
 ## Review, and what happens after a merge
 

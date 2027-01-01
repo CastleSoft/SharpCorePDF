@@ -1,4 +1,5 @@
-﻿using SharpCorePDF.Domain.ValueObjects;
+﻿using SharpCorePDF.Domain.Exceptions;
+using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
@@ -413,8 +414,19 @@ internal sealed partial class PdfReportPlanner
     {
         if (layoutOptions.MaxPages is { } maxPages && pageCount >= maxPages)
         {
-            throw new InvalidOperationException(
-                $"The report needs more than the {maxPages} page(s) allowed by MaxPages.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The report needs more than the {maxPages} page(s) allowed by MaxPages."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxPages,
+                    Stage = PdfLimitStages.ReportPlan,
+                    Operation = "plan report page",
+                    ActualValue = pageCount + 1L,
+                    ConfiguredLimit = maxPages,
+                    Unit = "pages",
+                    Remedy = "Raise PdfReportLayoutOptions.MaxPages or split the report.",
+                });
         }
 
         guard?.ThrowIfStopped();
@@ -481,8 +493,19 @@ internal sealed partial class PdfReportPlanner
 
         if (maxWork is { } limit && work > limit)
         {
-            throw new InvalidOperationException(
-                $"The report exceeded the MaxWork limit of {limit} placed line(s) while planning.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The report exceeded the MaxWork limit of {limit} placed line(s) while planning."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxWork,
+                    Stage = PdfLimitStages.ReportPlan,
+                    Operation = "plan report lines",
+                    ActualValue = work,
+                    ConfiguredLimit = limit,
+                    Unit = "lines",
+                    Remedy = "Raise PdfReportStreamingOptions.MaxWork or reduce the report content.",
+                });
         }
 
         guard?.ThrowIfStopped();

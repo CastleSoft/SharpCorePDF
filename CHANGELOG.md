@@ -4,6 +4,45 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+### Added
+
+- **Workflow quickstarts and footprint tracking (issue #85).** `docs/quickstarts.md` and manual
+  chapter 29 give task-focused guides for merging PDFs with a logo cover page, reading a large PDF with
+  low memory, generating a large report (in-memory versus bounded-memory streaming, `{pages}` two-pass
+  behavior, memory caveats and report budgets) and choosing the right package/API; the runnable examples
+  `facade-merge`, `large-pdf` and `streaming-report` back the snippets. The measured
+  package/dependency/API footprint is recorded in `docs/footprint.md`, summarized on the competitive
+  scoreboard, reproducible with `docs/tools/footprint.py`, and tied into the release checklist as gate
+  G10 and the contribution guidance. The manual is rebuilt with the new chapter and resource-limit
+  section.
+- **Uniform resource-limit metadata and errors (issue #84).** Every quota refusal now carries
+  machine-readable `PdfLimitInfo` metadata (`LimitName` from `PdfLimitNames`, `Stage` from
+  `PdfLimitStages`, `Operation`, `SourceName`, actual and configured values with unit, and `Remedy`)
+  through `Exception.Data`, retrievable with `PdfLimitInfo.TryGet`/`Get` for any exception and through
+  the additive `PdfException.Limit` property. Existing exception types, base classes and message text
+  are unchanged, including `InvalidOperationException` for writer/report/facade quotas and
+  `TimeoutException` for the report `Deadline`. `PdfEngineOptions.MaxPagesPerSource` is now enforced
+  during page tree walking as documented. Cancellation remains `OperationCanceledException` with no
+  limit metadata. The complete inventory is in `docs/limits.md` and
+  `docs/adr/0015-uniform-resource-limit-metadata.md`.
+- **Package and dependency strategy (issue #83).** The five package IDs and layer boundaries stay
+  unchanged (see `docs/adr/0014-package-and-dependency-strategy.md`). `SharpCorePDF` remains the
+  one-install meta package; `SharpCorePDF.Infrastructure` is documented and tested as the zero-NuGet
+  dependency slim path (including the task facade), while `SharpCorePDF.DependencyInjection` remains
+  the only package with `Microsoft.Extensions.*` references (net10.0 only; pruned on net11.0).
+  `docs/footprint.md` and `docs/competitive-scoreboard.md` record the measured package sizes,
+  transitive dependency graph, public API surface counts and workflow-to-package guidance, with
+  `docs/tools/footprint.py` as the reproducible measurement.
+- **Task-oriented facade (issue #82).** `SharpCorePDF.Facade.PdfTasks` adds a small additive API for
+  common workflows: merge files or content sources with an optional generated `PdfCoverPage` (title,
+  subtitle, body and logo), inspect metadata/page counts, extract selected-page text, and render a
+  report to a stream or file with the bounded-memory streaming renderer. `PdfFacadeOptions` states
+  explicit limits (`MaxFiles = 100`, `MaxTotalPages = 100_000`, `MaxTotalInputBytes = 2 GiB`),
+  deterministic fixed identity and low-memory read defaults; every call delegates to the existing
+  services and engine. The facade lives in `SharpCorePDF.Infrastructure` (the zero-`Microsoft.Extensions`
+  slim path) and is also available through the `SharpCorePDF` meta package, so no package ID, existing
+  public API or runtime dependency changes. See `docs/facade.md` and `docs/adr/0013-task-oriented-facade.md`.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

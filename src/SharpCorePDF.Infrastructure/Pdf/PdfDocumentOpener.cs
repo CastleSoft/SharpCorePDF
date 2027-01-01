@@ -43,10 +43,22 @@ internal static class PdfDocumentOpener
             {
                 if (length > options.MaxSourceBytes)
                 {
-                    throw new PdfSourceFormatException(
-                        sourceName,
-                        $"{exception.Detail} The fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).",
-                        exception);
+                    throw PdfLimitInfo.Attach(
+                        new PdfSourceFormatException(
+                            sourceName,
+                            $"{exception.Detail} The fallback also refuses it because it is {length} bytes long, past MaxSourceBytes ({options.MaxSourceBytes}).",
+                            exception),
+                        new PdfLimitInfo
+                        {
+                            LimitName = PdfLimitNames.MaxSourceBytes,
+                            Stage = PdfLimitStages.ReadSource,
+                            Operation = "open document through the full-read fallback",
+                            SourceName = sourceName,
+                            ActualValue = length,
+                            ConfiguredLimit = options.MaxSourceBytes,
+                            Unit = "bytes",
+                            Remedy = "Raise PdfEngineOptions.MaxSourceBytes or read the document through the seek-based path.",
+                        });
                 }
 
                 content.Position = origin;

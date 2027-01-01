@@ -60,7 +60,7 @@ internal static partial class PdfFilters
 
                 if (result.Length + (long)count > maxDecodedBytes)
                 {
-                    throw DecodedTooLarge(sourceName, "a RunLength", maxDecodedBytes);
+                    throw DecodedTooLarge(sourceName, "a RunLength", maxDecodedBytes, result.Length + (long)count);
                 }
 
                 result.Write(span.Slice(index, count));
@@ -77,7 +77,7 @@ internal static partial class PdfFilters
 
             if (result.Length + (long)repeat > maxDecodedBytes)
             {
-                throw DecodedTooLarge(sourceName, "a RunLength", maxDecodedBytes);
+                throw DecodedTooLarge(sourceName, "a RunLength", maxDecodedBytes, result.Length + (long)repeat);
             }
 
             var value = span[index++];

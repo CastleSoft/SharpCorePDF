@@ -1,3 +1,5 @@
+using SharpCorePDF.Domain.Exceptions;
+
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
 /// <summary>Tracks the bytes of plan state the streaming report planner holds at one time.</summary>
@@ -25,8 +27,19 @@ internal sealed class PdfReportPlanBudget
 
         if (maxBytes is { } max && next > max)
         {
-            throw new InvalidOperationException(
-                $"The report plan state ({next} bytes) exceeds the MaxPlanBytes limit of {max} bytes while planning the {what}.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The report plan state ({next} bytes) exceeds the MaxPlanBytes limit of {max} bytes while planning the {what}."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxPlanBytes,
+                    Stage = PdfLimitStages.ReportPlan,
+                    Operation = $"plan {what}",
+                    ActualValue = next,
+                    ConfiguredLimit = max,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfReportStreamingOptions.MaxPlanBytes or split the report.",
+                });
         }
 
         currentBytes = next;

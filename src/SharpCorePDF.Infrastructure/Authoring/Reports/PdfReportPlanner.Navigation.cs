@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
@@ -100,8 +101,19 @@ internal sealed partial class PdfReportPlanner
 
         if (entries.Count > layoutOptions.MaxTocEntries)
         {
-            throw new InvalidOperationException(
-                $"The table of contents has {entries.Count} entries, more than the MaxTocEntries limit of {layoutOptions.MaxTocEntries}.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The table of contents has {entries.Count} entries, more than the MaxTocEntries limit of {layoutOptions.MaxTocEntries}."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxTocEntries,
+                    Stage = PdfLimitStages.ReportPlan,
+                    Operation = "plan table of contents",
+                    ActualValue = entries.Count,
+                    ConfiguredLimit = layoutOptions.MaxTocEntries,
+                    Unit = "entries",
+                    Remedy = "Raise PdfReportLayoutOptions.MaxTocEntries or reduce the table of contents.",
+                });
         }
 
         return entries;

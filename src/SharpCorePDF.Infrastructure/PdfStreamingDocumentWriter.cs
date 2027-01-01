@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Authoring;
 using SharpCorePDF.Infrastructure.Pdf;
@@ -160,8 +161,19 @@ public sealed partial class PdfStreamingDocumentWriter : IAsyncDisposable
 
         if (pageNumbers.Count >= maxPages)
         {
-            throw new InvalidOperationException(
-                $"The document has reached the limit of {maxPages} pages set by PdfStreamingWriterOptions.MaxPages.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The document has reached the limit of {maxPages} pages set by PdfStreamingWriterOptions.MaxPages."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxPages,
+                    Stage = PdfLimitStages.StreamingWrite,
+                    Operation = "begin page",
+                    ActualValue = pageNumbers.Count + 1L,
+                    ConfiguredLimit = maxPages,
+                    Unit = "pages",
+                    Remedy = "Raise PdfStreamingWriterOptions.MaxPages or write fewer pages.",
+                });
         }
 
         if (size.WidthPoints <= 0d || size.HeightPoints <= 0d)

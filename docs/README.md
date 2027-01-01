@@ -7,9 +7,13 @@ long-form reference for the API.
 ## Where to start
 
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
+- **[Task facade](facade.md)** — the small `PdfTasks` API for merge-with-cover, inspect, selected-page text and streaming reports, and when to use the layered DI API instead.
+- **[Task-focused quickstarts](quickstarts.md)** — merge PDFs with a logo cover page, read a large PDF with low memory, generate a large report (in-memory vs streaming) and choose the right package/API, each backed by a runnable example.
+- **[Package, dependency and API footprint](footprint.md)** — measured package sizes, NuGet dependency graph, public API surface counts and what to install for each workflow.
+- **[Resource limits and quota metadata](limits.md)** — complete inventory of read, streaming, report and facade limits, their defaults, exception types and machine-readable `PdfLimitInfo` contract.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 2,009 tests cover and why the repeated names are not duplicates.
+- **[Test inventory](test-inventory.md)** — what the 2,031 tests cover and why the repeated names are not duplicates.
 - **[Competitive scoreboard](competitive-scoreboard.md)** — the pinned same-machine harness and the current four-engine run (SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF).
 - **[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)** — the public same-machine comparison report, including capability, memory and reproducibility evidence.
 - **[Roadmap and feature history](history/roadmap.md)** — the feature workstreams and what each left behind.
@@ -20,7 +24,7 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.14.0.pdf)** — 148 pages, A4, the 1.14.0 edition, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.14.0.pdf)** — 153 pages, A4, the 1.14.0 edition, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
   file-name order is the chapter order. This edition describes `1.14.0`. Chapters 16 to 19 were written
@@ -70,12 +74,13 @@ bill, with the tariff left as a value to replace.
 | [26. Fonts](manual/src/26-fonts.md) | Which fonts a document uses, whether each program travels with it, which pages select it, what a subset and a missing `/ToUnicode` mean, and what the read does not open. |
 | [27. Reading Images and Untrusted Input](manual/src/27-reading-images-and-untrusted-input.md) | The filters that turn a payload into pixels (RunLength, CCITT, JPEG, JPEG 2000 and JBIG2 beside Flate and LZW), the pixel formats they yield, the forms named `ImageFilterVariantUnsupported`, and the bounds and hardening that make an untrusted file safe. |
 | [28. Paginated Report Layout](manual/src/28-report-layout.md) | The additive `PdfReportLayout` flow profile: paragraphs and simple tables across pages, first/odd/even/default page templates with per-template margins/bands and shared-surface background/watermark painters, page-number formats/restarts/suppression for sections, a closing block, headings/rules/spacers/figures/callouts with keep and break policies, styled visual tables (fills, borders, spans, images, custom cells and auto/fixed/weighted columns), rich flowable content (inline styled runs, lists, columns, boxes, figures, summary panels, rules, footnotes, links, anchors, heading bookmarks and two-pass table of contents), and bounded-memory streaming with deterministic page numbers, quotas and parity. |
+| [29. Quickstarts](manual/src/29-quickstarts.md) | Task-focused quickstarts backed by runnable examples: merge PDFs with a logo cover page, read a large PDF with low memory, generate a large report in-memory versus streaming, and choose the right package and API. |
 
 The first four chapters are the shortest path to a working merge. Chapters 5 to 10 cover one part of the
 API each, chapters 11 to 14 are for design context, authoring, ready-to-adapt recipes and editing, chapters
 15 to 19 continue the authoring surface — drawing, text layout, images, annotations and forms — chapters 20
 to 22 cover the reading surface, chapters 23 and 24 cover signatures and archival output, chapter 25
-describes how the manual itself is built, chapter 26 reads the fonts a document depends on, chapter 27 turns image payloads into pixels under the bounds that keep a hostile file from reading as an instruction to allocate, and chapter 28 covers the paginated report flow layout and its documented break policies.
+describes how the manual itself is built, chapter 26 reads the fonts a document depends on, chapter 27 turns image payloads into pixels under the bounds that keep a hostile file from reading as an instruction to allocate, chapter 28 covers the paginated report flow layout and its documented break policies, and chapter 29 gives the four task-focused quickstarts.
 `Chapter 3` is the place to start if you only want to see a document merged.
 
 ### Building the PDF

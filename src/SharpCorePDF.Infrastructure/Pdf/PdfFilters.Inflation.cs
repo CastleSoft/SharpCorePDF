@@ -36,7 +36,7 @@ internal static partial class PdfFilters
     /// <param name="result">The decompressed bytes when decompression succeeded.</param>
     /// <returns><see langword="true"/> when the data could be decompressed within the default limit.</returns>
     public static bool TryInflate(ReadOnlyMemory<byte> data, out byte[] result) =>
-        TryInflate(data, DefaultMaxDecodedBytes, out result) == InflateOutcome.Inflated;
+        TryInflate(data, DefaultMaxDecodedBytes, out result, out _) == InflateOutcome.Inflated;
 
     /// <summary>
     /// Determines whether zlib data ends with the Adler-32 checksum of what it inflated to, which only data
@@ -90,10 +90,10 @@ internal static partial class PdfFilters
     /// <returns>The decompressed bytes.</returns>
     /// <exception cref="PdfSourceFormatException">The data could not be decompressed, or decodes past the limit.</exception>
     public static byte[] Inflate(ReadOnlyMemory<byte> data, string sourceName, long maxDecodedBytes) =>
-        TryInflate(data, maxDecodedBytes, out var result) switch
+        TryInflate(data, maxDecodedBytes, out var result, out var actual) switch
         {
             InflateOutcome.Inflated => result,
-            InflateOutcome.TooLarge => throw DecodedTooLarge(sourceName, "a Flate", maxDecodedBytes),
+            InflateOutcome.TooLarge => throw DecodedTooLarge(sourceName, "a Flate", maxDecodedBytes, actual),
             _ => throw new PdfSourceFormatException(sourceName, "a Flate compressed stream could not be decompressed."),
         };
 
@@ -101,29 +101,59 @@ internal static partial class PdfFilters
     /// <param name="sourceName">The name of the source.</param>
     /// <param name="what">The kind of stream, for the message.</param>
     /// <param name="maxDecodedBytes">The limit that was reached.</param>
+    /// <param name="actualBytes">The decoded bytes observed when the limit was crossed.</param>
     /// <returns>The exception to throw.</returns>
-    internal static PdfSourceFormatException DecodedTooLarge(string sourceName, string what, long maxDecodedBytes) =>
-        new(sourceName, $"{what} stream decodes to more than {maxDecodedBytes} bytes, the limit PdfEngineOptions.MaxDecodedStreamBytes sets, so it was not decoded.");
+    internal static PdfSourceFormatException DecodedTooLarge(
+        string sourceName,
+        string what,
+        long maxDecodedBytes,
+        long actualBytes) =>
+        PdfLimitInfo.Attach(
+            new PdfSourceFormatException(
+                sourceName,
+                $"{what} stream decodes to more than {maxDecodedBytes} bytes, the limit PdfEngineOptions.MaxDecodedStreamBytes sets, so it was not decoded."),
+            new PdfLimitInfo
+            {
+                LimitName = PdfLimitNames.MaxDecodedStreamBytes,
+                Stage = PdfLimitStages.ReadDecode,
+                Operation = $"decode {what} stream",
+                SourceName = sourceName,
+                ActualValue = actualBytes,
+                ConfiguredLimit = maxDecodedBytes,
+                Unit = "bytes",
+                Remedy = "Raise PdfEngineOptions.MaxDecodedStreamBytes if the stream is legitimate.",
+            });
 
-    private static InflateOutcome TryInflate(ReadOnlyMemory<byte> data, long maxDecodedBytes, out byte[] result)
+    private static InflateOutcome TryInflate(
+        ReadOnlyMemory<byte> data,
+        long maxDecodedBytes,
+        out byte[] result,
+        out long actual)
     {
         result = [];
+        actual = 0;
 
         if (data.IsEmpty)
         {
             return InflateOutcome.Invalid;
         }
 
-        var outcome = TryInflateCore(data, zlibWrapper: true, maxDecodedBytes, out result);
+        var outcome = TryInflateCore(data, zlibWrapper: true, maxDecodedBytes, out result, out actual);
 
         return outcome == InflateOutcome.Invalid
-            ? TryInflateCore(data, zlibWrapper: false, maxDecodedBytes, out result)
+            ? TryInflateCore(data, zlibWrapper: false, maxDecodedBytes, out result, out actual)
             : outcome;
     }
 
-    private static InflateOutcome TryInflateCore(ReadOnlyMemory<byte> data, bool zlibWrapper, long maxDecodedBytes, out byte[] result)
+    private static InflateOutcome TryInflateCore(
+        ReadOnlyMemory<byte> data,
+        bool zlibWrapper,
+        long maxDecodedBytes,
+        out byte[] result,
+        out long actual)
     {
         result = [];
+        actual = 0;
 
         try
         {
@@ -155,6 +185,7 @@ internal static partial class PdfFilters
                 // instead of being allowed to take the process with it.
                 if (output.Length + (long)read > maxDecodedBytes)
                 {
+                    actual = output.Length + (long)read;
                     return InflateOutcome.TooLarge;
                 }
 
@@ -162,6 +193,7 @@ internal static partial class PdfFilters
             }
 
             result = output.ToExactArray();
+            actual = result.LongLength;
             return InflateOutcome.Inflated;
         }
         catch (InvalidDataException)

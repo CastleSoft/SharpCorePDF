@@ -1,3 +1,5 @@
+using SharpCorePDF.Domain.Exceptions;
+
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
 /// <summary>The page lifecycle, sections and closing flow of the report planner.</summary>
@@ -129,8 +131,19 @@ internal sealed partial class PdfReportPlanner
     {
         if (layoutOptions.MaxPages is { } maxPages && pageCount >= maxPages)
         {
-            throw new InvalidOperationException(
-                $"The report needs more than the {maxPages} page(s) allowed by MaxPages.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The report needs more than the {maxPages} page(s) allowed by MaxPages."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxPages,
+                    Stage = PdfLimitStages.ReportPlan,
+                    Operation = "place report page",
+                    ActualValue = pageCount + 1L,
+                    ConfiguredLimit = maxPages,
+                    Unit = "pages",
+                    Remedy = "Raise PdfReportLayoutOptions.MaxPages or split the report.",
+                });
         }
     }
 

@@ -161,7 +161,7 @@ internal static partial class PdfFilters
             {
                 if (output.Length + (long)bytes.Length > maxDecodedBytes)
                 {
-                    throw DecodedTooLarge(sourceName, "an LZW", maxDecodedBytes);
+                    throw DecodedTooLarge(sourceName, "an LZW", maxDecodedBytes, output.Length + (long)bytes.Length);
                 }
 
                 output.Write(bytes);

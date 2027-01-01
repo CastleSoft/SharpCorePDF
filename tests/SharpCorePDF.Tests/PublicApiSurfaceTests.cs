@@ -397,12 +397,13 @@ public sealed class PublicApiSurfaceTests
     /// <returns><see langword="true"/> when an entry names it.</returns>
     /// <remarks>
     /// The character after the name decides, so <c>Type.Items</c> is not mistaken for <c>Type.Item</c>:
-    /// a dot begins an accessor, a parenthesis a parameter list, a space a return type, an equals sign an
-    /// enumeration value, and the end of the line a type or a field.
+    /// a dot begins an accessor, a parenthesis a parameter list, an angle bracket a generic method's
+    /// type parameter list, a space a return type, an equals sign an enumeration value, and the end of the
+    /// line a type or a field.
     /// </remarks>
     private static bool Declares(List<string> signatures, string prefix) =>
         signatures.Any(entry => entry.StartsWith(prefix, StringComparison.Ordinal)
-            && (entry.Length == prefix.Length || entry[prefix.Length] is '.' or '(' or ' ' or '='));
+            && (entry.Length == prefix.Length || entry[prefix.Length] is '.' or '(' or '<' or ' ' or '='));
 
     /// <summary>
     /// Tells whether an entry declares an extension member, which the analyzer writes as

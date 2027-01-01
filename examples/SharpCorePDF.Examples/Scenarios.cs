@@ -12,6 +12,9 @@ internal static class Scenarios
     /// <summary>Gets every example, easiest first.</summary>
     public static IReadOnlyList<Scenario> All { get; } =
     [
+        new("facade-merge", "merge files with a generated cover and logo through the task facade", FacadeExamples.MergeWithCoverAsync),
+        new("large-pdf", "read a PDF with the seek-based low-memory path and explicit budgets", QuickstartExamples.ReadLargePdfAsync),
+        new("streaming-report", "stream a multi-page report to a file with bounded memory and a two-pass {pages} footer", QuickstartExamples.StreamReportAsync),
         new("merge-files", "merge whole documents from disk", MergeExamples.MergeFilesAsync),
         new("select-pages", "take selected pages, in a selected order", MergeExamples.SelectPagesAsync),
         new("merge-streams", "merge documents that are already in memory", SourceExamples.MergeStreamsAsync),
