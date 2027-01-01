@@ -370,6 +370,8 @@ The [documentation index](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/m
 links every chapter and the supporting measurement, release and governance documents. The
 [cloud-cost page](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/cloud-savings.md)
 turns the measured allocation and CPU time into a bill, with the tariff left as a value to replace.
+The [same-machine comparison against OpenNetPDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)
+records how SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0 compare on shared workloads, and where each is stronger.
 
 This README remains the short tour: what the library does, how to install it, and how the repository is
 built, tested and published. The manual is where the behaviour of each option, the warning kinds and the
