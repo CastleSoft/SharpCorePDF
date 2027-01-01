@@ -91,12 +91,7 @@ internal static class PdfContentScanner
         List<PdfWarning>? warnings)
     {
         var index = 0;
-        var numbers = new List<double>();
-        var names = new List<string>();
-        var reals = new List<double>();
-        var dictionaries = new List<ReadOnlyMemory<byte>>();
-        var longestString = 0;
-        var malformedHex = false;
+        var state = new OperandState();
 
         while (index < data.Length)
         {
@@ -109,57 +104,13 @@ internal static class PdfContentScanner
 
             var current = data[index];
 
-            switch (current)
+            if (TryConsumeDelimited(current, data, ref index, state))
             {
-                case (byte)'/':
-                    names.Add(ReadName(data, ref index));
-                    continue;
-
-                case (byte)'(':
-                    longestString = Math.Max(longestString, SkipLiteralString(data, ref index));
-                    continue;
-
-                case (byte)'<':
-                    if (index + 1 < data.Length && data[index + 1] == (byte)'<')
-                    {
-                        var dictionaryStart = index;
-                        SkipDictionary(data, ref index);
-                        dictionaries.Add(new ReadOnlyMemory<byte>(data, dictionaryStart, index - dictionaryStart));
-                    }
-                    else
-                    {
-                        var (digits, valid) = SkipHexString(data, ref index);
-                        longestString = Math.Max(longestString, (digits + 1) / 2);
-                        malformedHex |= !valid || digits % 2 == 1;
-                    }
-
-                    continue;
-
-                case (byte)'[':
-                    SkipArray(data, ref index);
-                    continue;
-
-                case (byte)']' or (byte)'>' or (byte)'{' or (byte)'}' or (byte)')':
-                    index++;
-                    continue;
+                continue;
             }
 
-            if (IsNumberStart(current))
+            if (TryConsumeNumber(current, data, ref index, state))
             {
-                if (TryReadNumber(data, ref index, out var number, out var real))
-                {
-                    numbers.Add(number);
-
-                    if (real)
-                    {
-                        reals.Add(number);
-                    }
-                }
-                else
-                {
-                    index++;
-                }
-
                 continue;
             }
 
@@ -179,13 +130,7 @@ internal static class PdfContentScanner
             if (keyword == "BI")
             {
                 var inline = ReadInlineImage(data, ref index, sourceName, pageNumber, warnings);
-
-                numbers.Clear();
-                names.Clear();
-                reals.Clear();
-                dictionaries.Clear();
-                longestString = 0;
-                malformedHex = false;
+                state.Clear();
 
                 if (inline is not null)
                 {
@@ -195,22 +140,142 @@ internal static class PdfContentScanner
                 continue;
             }
 
-            var operation = new PdfContentOperation { Operator = keyword };
-            operation.Numbers.AddRange(numbers);
-            operation.Names.AddRange(names);
-            operation.Reals.AddRange(reals);
-            operation.Dictionaries.AddRange(dictionaries);
-            operation.LongestString = longestString;
-            operation.HasMalformedHexString = malformedHex;
-
-            numbers.Clear();
-            names.Clear();
-            reals.Clear();
-            dictionaries.Clear();
-            longestString = 0;
-            malformedHex = false;
+            var operation = state.BuildOperation(keyword);
+            state.Clear();
 
             yield return operation;
+        }
+    }
+
+    private static bool TryConsumeDelimited(byte current, byte[] data, ref int index, OperandState state)
+    {
+        switch (current)
+        {
+            case (byte)'/':
+                state.Names.Add(ReadName(data, ref index));
+                return true;
+
+            case (byte)'(':
+                state.LongestString = Math.Max(state.LongestString, SkipLiteralString(data, ref index));
+                return true;
+
+            case (byte)'<':
+                state.ConsumeDictionaryOrHex(data, ref index);
+                return true;
+
+            case (byte)'[':
+                SkipArray(data, ref index);
+                return true;
+
+            case (byte)']' or (byte)'>' or (byte)'{' or (byte)'}' or (byte)')':
+                index++;
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryConsumeNumber(byte current, byte[] data, ref int index, OperandState state)
+    {
+        if (!IsNumberStart(current))
+        {
+            return false;
+        }
+
+        if (TryReadNumber(data, ref index, out var number, out var real))
+        {
+            state.Numbers.Add(number);
+
+            if (real)
+            {
+                state.Reals.Add(number);
+            }
+        }
+        else
+        {
+            index++;
+        }
+
+        return true;
+    }
+
+    private sealed class OperandState
+    {
+        public List<double> Numbers { get; } = [];
+        public List<string> Names { get; } = [];
+        public List<double> Reals { get; } = [];
+        public List<ReadOnlyMemory<byte>> Dictionaries { get; } = [];
+        public int LongestString { get; set; }
+        public bool MalformedHex { get; private set; }
+
+        public void ConsumeDictionaryOrHex(byte[] data, ref int index)
+        {
+            if (index + 1 < data.Length && data[index + 1] == (byte)'<')
+            {
+                var dictionaryStart = index;
+                SkipDictionary(data, ref index);
+                Dictionaries.Add(new ReadOnlyMemory<byte>(data, dictionaryStart, index - dictionaryStart));
+                return;
+            }
+
+            var (digits, valid) = SkipHexString(data, ref index);
+            LongestString = Math.Max(LongestString, (digits + 1) / 2);
+            MalformedHex |= !valid || digits % 2 == 1;
+        }
+
+        public PdfContentOperation BuildOperation(string keyword)
+        {
+            var operation = new PdfContentOperation { Operator = keyword };
+            operation.Numbers.AddRange(Numbers);
+            operation.Names.AddRange(Names);
+            operation.Reals.AddRange(Reals);
+            operation.Dictionaries.AddRange(Dictionaries);
+            operation.LongestString = LongestString;
+            operation.HasMalformedHexString = MalformedHex;
+            return operation;
+        }
+
+        public void Clear()
+        {
+            Numbers.Clear();
+            Names.Clear();
+            Reals.Clear();
+            Dictionaries.Clear();
+            LongestString = 0;
+            MalformedHex = false;
+        }
+
+        private static (int Digits, bool Valid) SkipHexString(byte[] data, ref int index)
+        {
+            index++;
+
+            var digits = 0;
+            var valid = true;
+
+            while (index < data.Length && data[index] != (byte)'>')
+            {
+                var current = data[index++];
+
+                if (current <= 32)
+                {
+                    continue;
+                }
+
+                digits++;
+
+                if (!Uri.IsHexDigit((char)current))
+                {
+                    valid = false;
+                }
+            }
+
+            if (index < data.Length)
+            {
+                index++;
+            }
+
+            return (digits, valid);
         }
     }
 
@@ -347,38 +412,6 @@ internal static class PdfContentScanner
         return Math.Min(index, data.Length) - start - 1;
     }
 
-    private static (int Digits, bool Valid) SkipHexString(byte[] data, ref int index)
-    {
-        index++;
-
-        var digits = 0;
-        var valid = true;
-
-        while (index < data.Length && data[index] != (byte)'>')
-        {
-            var current = data[index++];
-
-            if (current <= 32)
-            {
-                continue;
-            }
-
-            digits++;
-
-            if (!Uri.IsHexDigit((char)current))
-            {
-                valid = false;
-            }
-        }
-
-        if (index < data.Length)
-        {
-            index++;
-        }
-
-        return (digits, valid);
-    }
-
     private static void SkipArray(byte[] data, ref int index)
     {
         index++;
@@ -457,99 +490,13 @@ internal static class PdfContentScanner
         List<PdfWarning>? warnings)
     {
         var dictionary = new PdfDictionary();
-        string? key = null;
 
-        while (true)
+        if (!ReadInlineHeader(data, ref index, dictionary))
         {
-            SkipWhitespaceAndComments(data, ref index);
-
-            if (index >= data.Length)
-            {
-                return null;
-            }
-
-            var current = data[index];
-
-            if (current == (byte)'/')
-            {
-                var name = ReadName(data, ref index);
-
-                // A name that follows a name is the value of the entry, not a new key: "/CS /RGB" states
-                // a colour space, and reading the second name as a key loses it.
-                if (key is not null)
-                {
-                    dictionary.Set(key, new PdfName(name));
-                    key = null;
-                    continue;
-                }
-
-                key = name;
-                continue;
-            }
-
-            if (current is (byte)'[' or (byte)'<' or (byte)'(')
-            {
-                var value = ReadInlineValue(data, ref index);
-
-                if (key is not null && value is not null)
-                {
-                    dictionary.Set(key, value);
-                }
-
-                key = null;
-                continue;
-            }
-
-            if (IsNumberStart(current))
-            {
-                if (TryReadNumber(data, ref index, out var number, out _) && key is not null)
-                {
-                    dictionary.Set(
-                        key,
-                        PdfNumberFormat.IsWholeNumber(number)
-                            ? new PdfInteger((long)number)
-                            : new PdfReal(number));
-
-                    key = null;
-                }
-                else
-                {
-                    index++;
-                }
-
-                continue;
-            }
-
-            var keyword = ReadKeyword(data, ref index);
-
-            if (keyword == "ID")
-            {
-                break;
-            }
-
-            if (keyword.Length == 0)
-            {
-                index++;
-                continue;
-            }
-
-            if (keyword is "true" or "false" && key is not null)
-            {
-                dictionary.Set(key, PdfBoolean.From(keyword == "true"));
-                key = null;
-            }
+            return null;
         }
 
-        // Exactly one separator follows ID — a single whitespace byte, with a CR LF pair counting as
-        // one — and the separator is not part of the data.
-        if (index < data.Length && PdfLexer.IsWhitespace(data[index]))
-        {
-            index += data[index] == (byte)'\r'
-                && index + 1 < data.Length
-                && data[index + 1] == (byte)'\n'
-                    ? 2
-                    : 1;
-        }
+        SkipInlineIdSeparator(data, ref index);
 
         var start = index;
         var normalized = NormalizeInlineDictionary(dictionary);
@@ -578,6 +525,140 @@ internal static class PdfContentScanner
             InlineImage = normalized,
             InlineData = new ReadOnlyMemory<byte>(data, start, end - start),
         };
+    }
+
+    private static bool ReadInlineHeader(byte[] data, ref int index, PdfDictionary dictionary)
+    {
+        string? key = null;
+
+        while (true)
+        {
+            SkipWhitespaceAndComments(data, ref index);
+
+            if (index >= data.Length)
+            {
+                return false;
+            }
+
+            var current = data[index];
+
+            if (TryReadInlineName(current, data, ref index, dictionary, ref key))
+            {
+                continue;
+            }
+
+            if (current is (byte)'[' or (byte)'<' or (byte)'(')
+            {
+                ReadInlineCompositeValue(data, ref index, dictionary, ref key);
+                continue;
+            }
+
+            if (IsNumberStart(current))
+            {
+                ReadInlineNumber(data, ref index, dictionary, ref key);
+                continue;
+            }
+
+            var keyword = ReadKeyword(data, ref index);
+
+            if (keyword == "ID")
+            {
+                return true;
+            }
+
+            if (keyword.Length == 0)
+            {
+                index++;
+                continue;
+            }
+
+            if (keyword is "true" or "false" && key is not null)
+            {
+                dictionary.Set(key, PdfBoolean.From(keyword == "true"));
+                key = null;
+            }
+        }
+    }
+
+    private static bool TryReadInlineName(
+        byte current,
+        byte[] data,
+        ref int index,
+        PdfDictionary dictionary,
+        ref string? key)
+    {
+        if (current != (byte)'/')
+        {
+            return false;
+        }
+
+        var name = ReadName(data, ref index);
+
+        // A name that follows a name is the value of the entry, not a new key: "/CS /RGB" states
+        // a colour space, and reading the second name as a key loses it.
+        if (key is not null)
+        {
+            dictionary.Set(key, new PdfName(name));
+            key = null;
+            return true;
+        }
+
+        key = name;
+        return true;
+    }
+
+    private static void ReadInlineCompositeValue(
+        byte[] data,
+        ref int index,
+        PdfDictionary dictionary,
+        ref string? key)
+    {
+        var value = ReadInlineValue(data, ref index);
+
+        if (key is not null && value is not null)
+        {
+            dictionary.Set(key, value);
+        }
+
+        key = null;
+    }
+
+    private static void ReadInlineNumber(
+        byte[] data,
+        ref int index,
+        PdfDictionary dictionary,
+        ref string? key)
+    {
+        if (TryReadNumber(data, ref index, out var number, out _) && key is not null)
+        {
+            dictionary.Set(
+                key,
+                PdfNumberFormat.IsWholeNumber(number)
+                    ? new PdfInteger((long)number)
+                    : new PdfReal(number));
+
+            key = null;
+        }
+        else
+        {
+            index++;
+        }
+    }
+
+    private static void SkipInlineIdSeparator(byte[] data, ref int index)
+    {
+        // Exactly one separator follows ID — a single whitespace byte, with a CR LF pair counting as
+        // one — and the separator is not part of the data.
+        if (index >= data.Length || !PdfLexer.IsWhitespace(data[index]))
+        {
+            return;
+        }
+
+        index += data[index] == (byte)'\r'
+            && index + 1 < data.Length
+            && data[index + 1] == (byte)'\n'
+                ? 2
+                : 1;
     }
 
     // The bytes of an inline image may contain the letters "EI", so the end is the length its header
@@ -709,68 +790,90 @@ internal static class PdfContentScanner
     {
         if (data[index] == (byte)'[')
         {
-            index++;
-
-            var array = new PdfArray();
-
-            while (index < data.Length && data[index] != (byte)']')
-            {
-                SkipWhitespaceAndComments(data, ref index);
-
-                if (index >= data.Length || data[index] == (byte)']')
-                {
-                    break;
-                }
-
-                if (data[index] == (byte)'/')
-                {
-                    array.Add(new PdfName(ReadName(data, ref index)));
-                    continue;
-                }
-
-                if (IsNumberStart(data[index]) && TryReadNumber(data, ref index, out var number, out _))
-                {
-                    array.Add(PdfNumberFormat.IsWholeNumber(number)
-                        ? new PdfInteger((long)number)
-                        : new PdfReal(number));
-
-                    continue;
-                }
-
-                if (data[index] == (byte)'[' && ReadInlineValue(data, ref index) is { } nested)
-                {
-                    array.Add(nested);
-                    continue;
-                }
-
-                index++;
-            }
-
-            if (index < data.Length)
-            {
-                index++;
-            }
-
-            return array;
+            return ReadInlineArray(data, ref index);
         }
 
         if (data[index] == (byte)'<')
         {
-            var start = index + 1;
-            var end = start;
-
-            while (end < data.Length && data[end] != (byte)'>')
-            {
-                end++;
-            }
-
-            index = Math.Min(data.Length, end + 1);
-
-            return new PdfString(
-                System.Text.Encoding.Latin1.GetBytes(System.Text.Encoding.Latin1.GetString(data, start, end - start)),
-                isHexadecimal: true);
+            return ReadInlineHexString(data, ref index);
         }
 
+        return ReadInlineLiteralString(data, ref index);
+    }
+
+    private static PdfArray ReadInlineArray(byte[] data, ref int index)
+    {
+        index++;
+
+        var array = new PdfArray();
+
+        while (index < data.Length && data[index] != (byte)']')
+        {
+            SkipWhitespaceAndComments(data, ref index);
+
+            if (index >= data.Length || data[index] == (byte)']')
+            {
+                break;
+            }
+
+            if (!TryAddInlineArrayItem(data, ref index, array))
+            {
+                index++;
+            }
+        }
+
+        if (index < data.Length)
+        {
+            index++;
+        }
+
+        return array;
+    }
+
+    private static bool TryAddInlineArrayItem(byte[] data, ref int index, PdfArray array)
+    {
+        if (data[index] == (byte)'/')
+        {
+            array.Add(new PdfName(ReadName(data, ref index)));
+            return true;
+        }
+
+        if (IsNumberStart(data[index]) && TryReadNumber(data, ref index, out var number, out _))
+        {
+            array.Add(PdfNumberFormat.IsWholeNumber(number)
+                ? new PdfInteger((long)number)
+                : new PdfReal(number));
+            return true;
+        }
+
+        if (data[index] == (byte)'[')
+        {
+            array.Add(ReadInlineArray(data, ref index));
+            return true;
+        }
+
+        return false;
+    }
+
+    private static PdfString ReadInlineHexString(byte[] data, ref int index)
+    {
+        var start = index + 1;
+        var end = start;
+
+        while (end < data.Length && data[end] != (byte)'>')
+        {
+            end++;
+        }
+
+        index = Math.Min(data.Length, end + 1);
+
+        return new PdfString(
+            System.Text.Encoding.Latin1.GetBytes(System.Text.Encoding.Latin1.GetString(data, start, end - start)),
+            isHexadecimal: true);
+    }
+
+    private static PdfString ReadInlineLiteralString(byte[] data, ref int index)
+    {
         var textStart = index + 1;
         var textEnd = textStart;
 
