@@ -334,7 +334,7 @@ cannot resolve relative paths, which is why the logo and the links in this file 
 ## Examples
 
 [`examples/SharpCorePDF.Examples`](https://github.com/MPCoreDeveloper/SharpCorePDF/tree/main/examples/SharpCorePDF.Examples)
-is a console app with twenty-two runnable examples. Every snippet on this page is code that compiles and
+is a console app with twenty-three runnable examples. Every snippet on this page is code that compiles and
 executes there:
 
 ```powershell
@@ -345,6 +345,7 @@ dotnet run --project .\examples\SharpCorePDF.Examples -- errors options  # sever
 
 | Example | Shows |
 | --- | --- |
+| `facade-merge` | The task facade: three files merged behind a generated logo cover in one call, then inspected and read back, with a limit refusal shown. |
 | `merge-files` | Three documents from disk into one file, and what each source contributed. |
 | `select-pages` | `3,1`, `2-`, `-2` and `2,2,1`: a selection is an order rather than a set, and it can be built in code too. |
 | `merge-streams` | A source that is an upload stream, and one that is already a `byte[]`. |

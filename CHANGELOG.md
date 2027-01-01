@@ -4,6 +4,18 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+### Added
+
+- **Task-oriented facade (issue #82).** `SharpCorePDF.Facade.PdfTasks` adds a small additive API for
+  common workflows: merge files or content sources with an optional generated `PdfCoverPage` (title,
+  subtitle, body and logo), inspect metadata/page counts, extract selected-page text, and render a
+  report to a stream or file with the bounded-memory streaming renderer. `PdfFacadeOptions` states
+  explicit limits (`MaxFiles = 100`, `MaxTotalPages = 100_000`, `MaxTotalInputBytes = 2 GiB`),
+  deterministic fixed identity and low-memory read defaults; every call delegates to the existing
+  services and engine. The facade lives in `SharpCorePDF.Infrastructure` (the zero-`Microsoft.Extensions`
+  slim path) and is also available through the `SharpCorePDF` meta package, so no package ID, existing
+  public API or runtime dependency changes. See `docs/facade.md` and `docs/adr/0013-task-oriented-facade.md`.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

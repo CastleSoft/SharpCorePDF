@@ -7,6 +7,7 @@ long-form reference for the API.
 ## Where to start
 
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
+- **[Task facade](facade.md)** — the small `PdfTasks` API for merge-with-cover, inspect, selected-page text and streaming reports, and when to use the layered DI API instead.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
 - **[Test inventory](test-inventory.md)** — what the 2,009 tests cover and why the repeated names are not duplicates.

@@ -8,7 +8,7 @@
 
 # SharpCorePDF examples
 
-Twenty-two runnable examples that show how the library is used, and the console app that runs them. Everything
+Twenty-three runnable examples that show how the library is used, and the console app that runs them. Everything
 here is code that compiles and executes against the package, so nothing in the documentation is a
 snippet that was never run.
 
@@ -32,6 +32,7 @@ when every example ran, `1` when one failed, and `2` when a name on the command 
 
 | Name | Shows |
 | --- | --- |
+| `facade-merge` | The task-oriented facade: three files merged behind a generated logo cover in one call, then inspected and read back, with a limit refusal shown. |
 | `merge-files` | Three documents from disk into one file, and what the merge result says about each source. |
 | `select-pages` | The page selection notation (`3,1`, `2-`, `-2`, `2,2,1`), that it is an order and not a set, and how to build a selection in code. |
 | `merge-streams` | A source that is an upload stream and a source that is already a `byte[]`, with the merged document handed back as bytes. |
