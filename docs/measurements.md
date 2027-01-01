@@ -1577,10 +1577,11 @@ veraPDF 1.30.4 passed all archival example outputs and conversions as 1b/2b/2u/3
 rules respectively), both signed archive examples as 3b, and the converted `report-streaming-navigation.pdf`
 as 2b (144 rules, 0 failed). The visual-table, rich-flow and composition samples use standard
 Helvetica/Helvetica-Bold, so PDF/A-2b conversion refuses them with the missing-embedded-font reason rather
-than producing invalid archival output. The rebuilt 1.14.0 manual (148 pages, 278 bookmarks) passed its
-own verifier, qpdf (`1067` decoded streams, 0 failed), pypdf strict (148 pages) and MuPDF (148 pages,
-278 TOC entries); fontTools/OTS reports Chrome's Segoe UI Light subset width table mismatch in the manual,
-a pre-existing browser-print caveat unrelated to the library's embedded report fonts.
+than producing invalid archival output. After integrating the epic #70-#72 documentation and chapter 29,
+the rebuilt 1.14.0 manual (30 chapters, 157 pages, 285 bookmarks) passed its own verifier, qpdf (`1113`
+decoded streams, 0 failed), pypdf strict (157 pages) and MuPDF (157 pages, 285 TOC entries); fontTools/OTS
+reports Chrome's Segoe UI Light subset width table mismatch in the manual, a pre-existing browser-print
+caveat unrelated to the library's embedded report fonts.
 
 ## 22. Streaming memory budget scenarios and scheduled regression gate (issue #81)
 
@@ -1613,22 +1614,22 @@ is not gated; allocations are deterministic on a given runtime and the approved 
 
 | Scenario id | Allocation ceiling | Latest allocated | Live-after-GC ceiling | Latest live | Output | Validation |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `text-streaming-none` | 2 MiB (2,097,152 B) | 241,736 B | 16 MiB | 0.48 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+| `text-streaming-none` | 2 MiB (2,097,152 B) | 241,736 B | 16 MiB | 0.42 MB | 11,029,008 B | 1,000 pages, 4 text checks |
 | `text-streaming-flate` | 2 MiB | 456,664 B | 16 MiB | 0.59 MB | 715,315 B | 1,000 pages, 4 text checks |
-| `report-streaming-text-flate-1000` | 1,536 KiB (1,572,864 B) | 1,223,520 B | 24 MiB | 4.84 MB | 741,626 B | 1,000 pages, 5 text checks |
-| `report-streaming-text-flate-2000` | 2,560 KiB (2,621,440 B) | 2,328,016 B | 32 MiB | 9.18 MB | 1,482,644 B | 2,000 pages, 5 text checks |
-| `navigation-none` | 1,536,000 B total, 512 KiB delta | 499,576 B (delta 276,152 B) | 48 MiB | 22.26 MB | 11,272,407 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
-| `navigation-flate` | 1,536,000 B total, 512 KiB delta | 748,592 B (delta 292,440 B) | 48 MiB | 2.13 MB | 958,714 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
-| `composition-report-1000` | 2 MiB | 1,236,248 B | 24 MiB | 3.82 MB | 753,981 B | 1,001 pages, 5 text checks |
-| `visual-table-100` | 100 KiB/page (10,240,000 B) | 8,452,320 B | 32 MiB | 6.18 MB | 295,360 B | 100 pages, 5 text checks, 1 image |
-| `visual-table-1000` | 100 KiB/page (102,400,000 B) | 69,588,848 B | 64 MiB | 23.09 MB | 2,907,041 B | 1,000 pages, 5 text checks, 1 image |
-| `visual-table-2000` | 100 KiB/page (204,800,000 B) | 138,954,424 B | 96 MiB | 45.34 MB | 5,813,342 B | 2,000 pages, 5 text checks, 1 image |
-| `rich-flow-1000` | 10 MiB (10,485,760 B) | 9,210,976 B | 32 MiB | 5.75 MB | 1,417,702 B | 1,000 pages, 6 text checks, 1,000 outlines |
-| `rich-flow-2000` | 20 MiB (20,971,520 B) | 18,308,080 B | 48 MiB | 10.39 MB | 2,839,166 B | 2,000 pages, 6 text checks, 2,000 outlines |
-| `in-memory-statement-none-1000` | 40 MiB | 35,541,800 B (147.0x streaming) | 64 MiB | 31.43 MB | 11,029,008 B | 1,000 pages, 4 text checks |
-| `in-memory-statement-flate-1000` | 24 MiB | 15,314,128 B (33.5x streaming) | 64 MiB | 11.76 MB | 715,315 B | 1,000 pages, 4 text checks |
-| `in-memory-report-layout-1000` | 48 MiB | 41,078,136 B (33.6x streaming) | 64 MiB | 25.37 MB | 5,665,299 B | 1,000 pages, 5 text checks |
-| `in-memory-saveasync-1000` | 16 MiB | 14,274,944 B (59.1x streaming) | 64 MiB | 14.61 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+| `report-streaming-text-flate-1000` | 1,536 KiB (1,572,864 B) | 1,223,400 B | 24 MiB | 4.84 MB | 741,626 B | 1,000 pages, 5 text checks |
+| `report-streaming-text-flate-2000` | 2,560 KiB (2,621,440 B) | 2,328,096 B | 32 MiB | 9.06 MB | 1,482,644 B | 2,000 pages, 5 text checks |
+| `navigation-none` | 1,536,000 B total, 512 KiB delta | 499,576 B (delta 276,112 B) | 48 MiB | 22.33 MB | 11,272,407 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
+| `navigation-flate` | 1,536,000 B total, 512 KiB delta | 753,440 B (delta 297,288 B) | 48 MiB | 2.13 MB | 958,714 B | 1,000 pages, 11 outlines, 1,001 links, 2 text checks |
+| `composition-report-1000` | 2 MiB | 1,236,248 B | 24 MiB | 3.85 MB | 753,981 B | 1,001 pages, 5 text checks |
+| `visual-table-100` | 100 KiB/page (10,240,000 B) | 8,452,320 B | 32 MiB | 6.20 MB | 295,360 B | 100 pages, 5 text checks, 1 image |
+| `visual-table-1000` | 100 KiB/page (102,400,000 B) | 69,588,848 B | 64 MiB | 23.13 MB | 2,907,041 B | 1,000 pages, 5 text checks, 1 image |
+| `visual-table-2000` | 100 KiB/page (204,800,000 B) | 138,954,424 B | 96 MiB | 45.44 MB | 5,813,342 B | 2,000 pages, 5 text checks, 1 image |
+| `rich-flow-1000` | 10 MiB (10,485,760 B) | 9,210,976 B | 32 MiB | 5.86 MB | 1,417,702 B | 1,000 pages, 6 text checks, 1,000 outlines |
+| `rich-flow-2000` | 20 MiB (20,971,520 B) | 18,308,080 B | 48 MiB | 10.63 MB | 2,839,166 B | 2,000 pages, 6 text checks, 2,000 outlines |
+| `in-memory-statement-none-1000` | 40 MiB | 35,543,432 B (147.0x streaming) | 64 MiB | 31.66 MB | 11,029,008 B | 1,000 pages, 4 text checks |
+| `in-memory-statement-flate-1000` | 24 MiB | 15,314,128 B (33.5x streaming) | 64 MiB | 11.99 MB | 715,315 B | 1,000 pages, 4 text checks |
+| `in-memory-report-layout-1000` | 48 MiB | 41,080,584 B (33.6x streaming) | 64 MiB | 25.60 MB | 5,665,299 B | 1,000 pages, 5 text checks |
+| `in-memory-saveasync-1000` | 16 MiB | 14,274,944 B (59.1x streaming) | 64 MiB | 14.85 MB | 11,029,008 B | 1,000 pages, 4 text checks |
 
 All 16 scenarios reported `deterministic: true` and `validated: true`, and every gate held
 (`python docs/tools/check-memory-budgets.py <json>` exited 0). The text/navigation/rich-flow/visual/

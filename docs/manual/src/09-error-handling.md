@@ -172,7 +172,9 @@ The read limits are `MaxSourceBytes`, `MaxDecodedStreamBytes`, `MaxNestingDepth`
 `MaxTocEntries`, `MaxColumns`, `MaxPlanBytes`, `MaxWork`, `MaxResources` and `Deadline`. The task
 facade adds `MaxFiles`, `MaxTotalPages` and `MaxTotalInputBytes`. Two option names are shared
 (`MaxPages` by the writer and report layout, `MaxNestingDepth` by the engine reader and report flow);
-`Stage` identifies which path refused the work.
+`Stage` identifies which path refused the work. The runtime array cap keeps `LimitName = Array.MaxLength`,
+and `PdfLimitInfo.Attach` also preserves the legacy `Exception.Data["LimitName"]`/`["LimitValue"]` keys
+for callers that already read them.
 
 **Cancellation is not a quota refusal.** A cancelled `CancellationToken` throws
 `OperationCanceledException` with no limit metadata. The streaming report `Deadline` throws

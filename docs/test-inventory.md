@@ -1,11 +1,11 @@
 # What the test suite covers — inventory and duplication record
 
 This is the per-area inventory the maintenance plan asked for before any test was removed (P9). It
-answers two questions: what the 167 files under `tests/SharpCorePDF.Tests` hold, and whether any of it is
+answers two questions: what the 173 files under `tests/SharpCorePDF.Tests` hold, and whether any of it is
 duplication worth pruning. The second answer is no, and this record says how that was checked, so a later
 pass can be held to the same reading rather than to a feeling.
 
-Recorded: 2027-01-01, `Release`, 2,031 tests executed on each of `net10.0` and `net11.0`.
+Recorded: 2027-01-01, `Release`, 2,072 tests executed on each of `net10.0` and `net11.0`.
 
 ## How the numbers were taken
 
@@ -23,14 +23,14 @@ verdict — the run below shows why that distinction matters.
 
 | Measure | Value |
 | --- | --- |
-| Test files | 167 |
-| Test methods | 1,551 (1,420 `[Fact]`, 131 `[Theory]`) |
-| `[InlineData]` cases | 593 |
+| Test files | 173 |
+| Test methods | 1,583 (1,444 `[Fact]`, 139 `[Theory]`) |
+| `[InlineData]` cases | 610 |
 | Cases fed by `[MemberData]`/`[ClassData]` | 18, from three theories |
-| Executable tests per target framework | 2,031 |
+| Executable tests per target framework | 2,072 |
 | Helper and fixture files with no tests | 9 |
 
-The 2,031 is 1,420 facts + 593 inline cases + 18 member-data cases. The same count runs on `net10.0` and
+The 2,072 is 1,444 facts + 610 inline cases + 18 member-data cases. The same count runs on `net10.0` and
 `net11.0`. An `[InlineData]` whose argument contains a `]` is one case; the script's earlier pattern
 dropped those, and it counts every attribute now. The nine helper files — `PdfContentFixtures`,
 `SigningFixtures`, `TestAssets`, `PdfBuilder`, `TestPng`, `TestGif`, `TestBmp`, `TestJpeg` and `TestLzw` —
@@ -44,23 +44,24 @@ with the most tests:
 | Family | Test methods |
 | --- | ---: |
 | `PdfContentReader` | 131 |
-| `PdfDocumentBuilder` | 109 |
+| `PdfDocumentBuilder` | 112 |
 | `PdfAArchivalChecks` | 86 |
 | `PdfDocumentEditor` | 75 |
 | `PdfLayoutReader` | 50 |
 | `PdfImageFilter` | 46 |
 | `PdfReportStreaming` | 45 |
+| `PdfStreamingDocumentWriter` | 42 |
 | `PdfReportLayout` | 40 |
-| `PdfStreamingDocumentWriter` | 38 |
 | `PdfReportComposition` | 37 |
+| `PdfSeekBasedReader` | 34 |
 | `PdfA` | 32 |
-| `PdfReportFlow` | 31 |
+| `PdfReportFlow` | 32 |
 | `PdfJpxFilter` | 28 |
 | `PdfJbig2Filter` | 27 |
 | `PdfMergeEngine` | 26 |
 | `PdfPageCanvas` | 25 |
 
-The remaining 725 methods are spread over the smaller families — the filters, the parser, encryption and
+The remaining 740 methods are spread over the smaller families — the filters, the parser, encryption and
 signing, the form editor, the metadata and diagnostics surfaces, and the JPX and JBIG2 slices beside
 `PdfJpxFilter` and `PdfJbig2Filter`.
 

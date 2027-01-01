@@ -11,12 +11,12 @@ snapshots by [`docs/tools/footprint.py`](tools/footprint.py).
 
 | Package | `.nupkg` bytes | `lib` net10.0 bytes | `lib` net11.0 bytes | NuGet dependencies (net10.0) | NuGet dependencies (net11.0) | Project dependencies | Public types | API snapshot entries |
 | --- | ---: | ---: | ---: | --- | --- | --- | ---: | ---: |
-| `SharpCorePDF` (meta) | 91,099 | 0 | 0 | none | none | Domain, Application, Infrastructure, DependencyInjection | 0 | 0 |
-| `SharpCorePDF.Application` | 168,305 | 92,672 | 50,176 | none | none | Domain | 26 | 149 |
-| `SharpCorePDF.DependencyInjection` | 105,587 | 14,336 | 14,336 | `Microsoft.Extensions.Configuration.Abstractions` 11.0.1, `Microsoft.Extensions.DependencyInjection.Abstractions` 11.0.1, `Microsoft.Extensions.Options` 11.0.1 | none | Domain, Application, Infrastructure | 1 | 5 |
-| `SharpCorePDF.Domain` | 544,278 | 361,472 | 361,472 | none | none | none | 192 | 2,842 |
-| `SharpCorePDF.Infrastructure` | 1,846,343 | 1,840,640 | 1,730,560 | none | none | Domain, Application | 106 | 1,358 |
-| **Total** | **2,755,612** | — | — | **3 direct NuGet ids** | **0** | — | **325** | **4,354** |
+| `SharpCorePDF` (meta) | 91,165 | 0 | 0 | none | none | Domain, Application, Infrastructure, DependencyInjection | 0 | 0 |
+| `SharpCorePDF.Application` | 169,331 | 93,184 | 50,688 | none | none | Domain | 26 | 150 |
+| `SharpCorePDF.DependencyInjection` | 105,662 | 14,336 | 14,336 | `Microsoft.Extensions.Configuration.Abstractions` 11.0.1, `Microsoft.Extensions.DependencyInjection.Abstractions` 11.0.1, `Microsoft.Extensions.Options` 11.0.1 | none | Domain, Application, Infrastructure | 1 | 5 |
+| `SharpCorePDF.Domain` | 544,457 | 361,472 | 361,472 | none | none | none | 192 | 2,842 |
+| `SharpCorePDF.Infrastructure` | 1,883,187 | 1,880,064 | 1,763,328 | none | none | Domain, Application | 106 | 1,363 |
+| **Total** | **2,793,802** | — | — | **3 direct NuGet ids** | **0** | — | **325** | **4,360** |
 
 Notes:
 
@@ -32,7 +32,7 @@ Notes:
   constructor, operator and enum member frozen by the public-API analyzer. "Public types" counts the
   type declaration lines in those snapshots. The facade from issue #82 adds 3 public types
   (`PdfTasks`, `PdfFacadeOptions`, `PdfCoverPage`) and 78 public API entries; the uniform limit metadata
-  from issue #84 adds 3 Domain types (`PdfLimitInfo`, `PdfLimitNames`, `PdfLimitStages`) and 68 entries.
+  from issue #84 adds 3 Domain types (`PdfLimitInfo`, `PdfLimitNames`, `PdfLimitStages`) and 68 entries; the large-file reader additions add 5 Infrastructure entries (automatic seek selection and threshold/preference APIs) and 1 Application interface entry (`IPdfDocumentReader.PrefersSeekBasedReadFor`).
 
 ## Transitive dependency graph of a consumer
 
@@ -60,8 +60,8 @@ SharpCorePDF assemblies. `SharpCorePDF.DependencyInjection` remains the package 
 | Target frameworks | `net10.0` and `net11.0` | `net10.0` |
 | NuGet dependencies of the entry/Core package | meta: 0 direct, 4 transitive `Microsoft.Extensions.*` on net10.0 and 0 on net11.0; slim `SharpCorePDF.Infrastructure`: 0 on both | Core: 0 NuGet dependencies |
 | Assembly packages | 4 (one per layer), separate public API snapshots | 2 |
-| `.nupkg` size | 2,755,612 B across all 5 (largest `SharpCorePDF.Infrastructure` 1,846,343 B) | not measured in this run; see the comparison report for its feature scope |
-| Public API snapshot entries / types | 4,354 / 325 | not measured here (its API is much smaller; see report §6–§7) |
+| `.nupkg` size | 2,793,802 B across all 5 (largest `SharpCorePDF.Infrastructure` 1,883,187 B) | not measured in this run; see the comparison report for its feature scope |
+| Public API snapshot entries / types | 4,360 / 325 | not measured here (its API is much smaller; see report §6–§7) |
 | Trimming / AOT | `IsTrimmable=true`, `IsAotCompatible=true` on all four assemblies; `examples/SharpCorePDF.AotSmoke` published with `PublishAot` and run in CI | not measured here |
 | Test/validator evidence | `dotnet test SharpCorePDF.slnx` on net10.0 and net11.0; qpdf/pikepdf, pypdf, pdfminer.six, MuPDF, PDFium, fontTools/OTS, veraPDF evidence in `docs/validation.md` | comparison report §"Project test evidence" (not re-run here) |
 

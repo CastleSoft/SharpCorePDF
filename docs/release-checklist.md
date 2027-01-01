@@ -66,7 +66,7 @@ is the first time the entry-point id is claimed, and G0 is what decided it. It w
 | G7 | The tag equals `<Version>` | a tag must name the version, prerelease suffix included | **Yes** — `v1.0.0` names `<Version>` `1.0.0`, and `publish.yml` refuses a mismatch | `v` + the exact `<Version>` |
 | G8 | The published packages install and open a document | the feed page is not the product | **Yes, 2026-10-17** — `1.0.0` installed from nuget.org into an empty `net11.0` console app; `AddSharpCorePDF()`, a merge of two sources (3 pages, 1,976 bytes, PDF 1.7, 0 warnings) and an inspection of the output that reported it readable with outlines | G8 below |
 | G9 | The quality gate is green on the commit being released | a release is the one build nobody re-runs; the coverage and the analysis have to be true of the tree, not of a branch it came from | **Yes, enforced twice** — `ci.yml` fails on the gate, and `publish.yml` reads it again for the tagged commit before it packs anything; see G9 below | keep it green; tag the commit whose analysis is the newest on `main` |
-| G10 | The package, dependency and public-API footprint is reviewed and recorded | growth in package count, dependencies or public surface is visible rather than accidental, and small consumers keep a documented slim path | **Yes, 2027-01-01 (epic #72)** — `docs/footprint.md` records five packages, 2,755,612 bytes of `.nupkg`, 3 direct NuGet dependency ids (net10.0 only), 325 public types and 4,354 public API snapshot entries, with the transitive probe and reproducible script | re-run `docs/tools/footprint.py` at each version bump and update `docs/footprint.md` and the scoreboard summary; new package IDs, runtime dependencies or target frameworks need an issue and ADR first (`docs/adr/0014-package-and-dependency-strategy.md`) |
+| G10 | The package, dependency and public-API footprint is reviewed and recorded | growth in package count, dependencies or public surface is visible rather than accidental, and small consumers keep a documented slim path | **Yes, 2027-01-01 (epic #72)** — `docs/footprint.md` records five packages, 2,793,802 bytes of `.nupkg`, 3 direct NuGet dependency ids (net10.0 only), 325 public types and 4,360 public API snapshot entries, with the transitive probe and reproducible script | re-run `docs/tools/footprint.py` at each version bump and update `docs/footprint.md` and the scoreboard summary; new package IDs, runtime dependencies or target frameworks need an issue and ADR first (`docs/adr/0014-package-and-dependency-strategy.md`) |
 
 ## G10 — the footprint is measured, not accidental
 
@@ -776,7 +776,9 @@ as earlier editions were and stays in repository history. Chapter 12 covers cont
 forward-only streaming writer with links/outlines/XMP, and the streaming report boundary; Chapter 28
 covers rich flow, styled visual tables, page templates/sections/composition blocks and streaming;
 `docs/measurements.md` section 21 records the combined visual benchmarks and the directional OpenNetPDF
-0.1.0 comparison.
+0.1.0 comparison. The integrated main tree later rebuilt the same `1.14.0` edition with the epic #70–#72
+documentation and chapter 29 (`docs/quickstarts.md` workflow guides, 30 chapters, 157 pages, 285 bookmarks,
+verifier `check: ok`); the release evidence above records the manual as it stood when `v1.14.0` was cut.
 
 Deliberately outside this release and recorded rather than implied:
 

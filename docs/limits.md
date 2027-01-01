@@ -47,6 +47,9 @@ catch (Exception exception) when (PdfLimitInfo.TryGet(exception, out var limit))
 - `Operation`, `SourceName` and `Remedy` add context and a suggested way to raise or avoid the limit.
 - `PdfLimitInfo.Attach(exception, info)` attaches metadata in place. `PdfLimitInfo.Get(exception)` and
   `PdfLimitInfo.TryGet(exception, out info)` retrieve it for any exception.
+- For compatibility, `Attach` also populates the legacy `Exception.Data["LimitName"]` and
+  `Exception.Data["LimitValue"]` keys (when a configured limit is present). Refusals of the runtime
+  array cap keep the documented `LimitName = "Array.MaxLength"` rather than a `PdfLimitNames` constant.
 
 **Cancellation, deadline and quota are distinct.** A cancelled `CancellationToken` surfaces as
 `OperationCanceledException` with no limit metadata. The streaming report `Deadline` is a timeout: it

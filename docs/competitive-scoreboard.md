@@ -688,13 +688,13 @@ inventory, reproducible commands and per-workflow package guidance are in
 | Package IDs | 5: `SharpCorePDF` meta + 4 layer packages | 2: `OpenNetPdf`, `OpenNetPdf.Layout` |
 | Target frameworks | `net10.0`, `net11.0` | `net10.0` |
 | NuGet dependencies of entry/Core | meta: 4 transitive `Microsoft.Extensions.*` on net10.0, 0 on net11.0; `SharpCorePDF.Infrastructure` slim path: 0 on both | Core: 0 NuGet dependencies |
-| `.nupkg` size | 2,755,612 bytes total (largest 1,846,343 bytes) | not measured here |
-| Public API surface | 325 public types, 4,354 snapshot entries | not measured here (smaller surface; report §6–§7) |
+| `.nupkg` size | 2,793,802 bytes total (largest 1,883,187 bytes) | not measured here |
+| Public API surface | 325 public types, 4,360 snapshot entries | not measured here (smaller surface; report §6–§7) |
 | Trimming/AOT | `IsTrimmable` + `IsAotCompatible` on all four assemblies; AOT smoke published in CI | not measured here |
 | Install for merge + logo cover | `SharpCorePDF` meta or `SharpCorePDF.Infrastructure` (slim, zero `Microsoft.Extensions`), `PdfTasks` facade | `OpenNetPdf` + `OpenNetPdf.Layout` |
 
-Measured package totals: `SharpCorePDF` meta 91,099 B (no assembly), Domain 544,278 B, Application
-168,305 B, Infrastructure 1,846,343 B, DependencyInjection 105,587 B. Only
+Measured package totals: `SharpCorePDF` meta 91,165 B (no assembly), Domain 544,457 B, Application
+169,331 B, Infrastructure 1,883,187 B, DependencyInjection 105,662 B. Only
 `SharpCorePDF.DependencyInjection` has NuGet dependencies (`Microsoft.Extensions.Configuration.Abstractions`,
 `DependencyInjection.Abstractions`, `Options` 11.0.1 on net10.0; none on net11.0 once the shared
 framework prunes them). Decision recorded in
@@ -714,7 +714,7 @@ competitor ratio:
 | 1,000-page text streaming, uncompressed / Flate | 2 MiB (2,097,152 B) each | 236 / 446 KB | `docs/measurements.md` §14, §22 |
 | 1,000-page two-pass text report streaming, Flate | 1,536 KiB (1,572,864 B) | 1,195 KB | `docs/measurements.md` §22 |
 | 2,000-page two-pass text report streaming, Flate | 2,560 KiB (2,621,440 B) | 2,273 KB | `docs/measurements.md` §22 |
-| 1,000-page statement + 1,000 links + 11 bookmarks + XMP (None/Flate) | 1,536,000 B total, 512 KiB navigation delta | 488 / 731 KB total (navigation delta 276,152 / 292,440 B) | `docs/measurements.md` §22 (issue #77 ceilings) |
+| 1,000-page statement + 1,000 links + 11 bookmarks + XMP (None/Flate) | 1,536,000 B total, 512 KiB navigation delta | 488 / 736 KB total (navigation delta 276,112 / 297,288 B) | `docs/measurements.md` §22 (issue #77 ceilings) |
 | 1,000-page mixed rich-flow report (two-pass, Flate) | 10 MiB (10,485,760 B) | 8,995 KB | `docs/measurements.md` §18 update, §22 |
 | 2,000-page mixed rich-flow scaling control | 20 MiB (20,971,520 B) | 17,879 KB | `docs/measurements.md` §18 update, §22 |
 | 100-page styled visual table (two-pass, Flate) | 100 KiB/page (10,240,000 B) | 8,254 KB gate (`7,071 KB` `--report-tables`) | `docs/measurements.md` §19 update, §22 |
