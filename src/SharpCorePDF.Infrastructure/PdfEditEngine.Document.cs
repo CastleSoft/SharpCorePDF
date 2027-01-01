@@ -311,51 +311,59 @@ public sealed partial class PdfEditEngine
         return number;
     }
 
+    /// <summary>The revision entries the trailer of a result states beside its catalog.</summary>
+    /// <param name="InfoNumber">The object number of the document information dictionary, or <see langword="null"/> when the profile forbids it.</param>
+    /// <param name="Identifier">The identifier of this revision: the second element of the <c>ID</c> entry, and the first too unless a permanent one is given.</param>
+    /// <param name="Security">The encryption of the result, or <see langword="null"/> when it is written in the clear.</param>
+    /// <param name="PreviousXref">The cross-reference section this revision chains to, or <see langword="null"/> for a complete document.</param>
+    /// <param name="PermanentId">The first element of the source's <c>ID</c>, kept by an appended revision, or <see langword="null"/>.</param>
+    /// <param name="AsStream">Whether the section is a cross-reference stream, because the document the revision is appended to uses them.</param>
+    private readonly record struct TrailerRevision(
+        int? InfoNumber,
+        PdfString Identifier,
+        PdfSecurityWriter? Security,
+        long? PreviousXref,
+        PdfString? PermanentId,
+        bool AsStream);
+
     /// <summary>Writes the cross-reference table, the trailer and the closing bytes of the document.</summary>
     /// <param name="writer">The writer of the result.</param>
     /// <param name="catalogNumber">The object number of the catalog.</param>
-    /// <param name="infoNumber">The object number of the document information dictionary, or <see langword="null"/> when the profile forbids it.</param>
-    /// <param name="identifier">The identifier of this revision: the second element of the <c>ID</c> entry, and the first too unless a permanent one is given.</param>
-    /// <param name="security">The encryption of the result, or <see langword="null"/> when it is written in the clear.</param>
-    /// <param name="previousXref">The cross-reference section this revision chains to, or <see langword="null"/> for a complete document.</param>
-    /// <param name="permanentIdentifier">The first element of the source's <c>ID</c>, kept by an appended revision, or <see langword="null"/>.</param>
-    /// <param name="asStream">Whether the section is a cross-reference stream, because the document the revision is appended to uses them.</param>
-    private static void WriteTrailer(
-        PdfWriter writer,
-        int catalogNumber,
-        int? infoNumber,
-        PdfString identifier,
-        PdfSecurityWriter? security,
-        long? previousXref,
-        PdfString? permanentIdentifier = null,
-        bool asStream = false)
+    /// <param name="revision">The revision entries the trailer states.</param>
+    private static void WriteTrailer(PdfWriter writer, int catalogNumber, TrailerRevision revision)
     {
         var trailer = new PdfDictionary();
         trailer.Set("Root", new PdfReference(catalogNumber, 0));
-        if (infoNumber is { } info)
+        if (revision.InfoNumber is { } info)
         {
             trailer.Set("Info", new PdfReference(info, 0));
         }
 
         // The first element is permanent: an appended revision keeps the one the document was created with,
         // and only the second, which identifies this revision, is new.
-        trailer.Set("ID", new PdfArray(new PdfObject[] { permanentIdentifier ?? identifier, identifier }));
+        trailer.Set(
+            "ID",
+            new PdfArray(new PdfObject[]
+            {
+                revision.PermanentId ?? revision.Identifier,
+                revision.Identifier,
+            }));
 
-        if (previousXref is { } previous)
+        if (revision.PreviousXref is { } previous)
         {
             // The chain is what makes the earlier revisions part of the document: a reader that follows
             // /Prev reaches every object it did not find in this section.
             trailer.SetInteger("Prev", previous);
         }
 
-        if (security is not null)
+        if (revision.Security is not null)
         {
             // The trailer is written in the clear, so its strings are never encrypted: a reader has to
             // reach the encryption dictionary before it has a key.
-            trailer.Set("Encrypt", new PdfReference(writer.WriteEncryptionDictionary(security), 0));
+            trailer.Set("Encrypt", new PdfReference(writer.WriteEncryptionDictionary(revision.Security), 0));
         }
 
-        writer.Complete(trailer, asStream);
+        writer.Complete(trailer, revision.AsStream);
     }
 
     /// <summary>Builds the identifier written twice in the trailer of the result.</summary>

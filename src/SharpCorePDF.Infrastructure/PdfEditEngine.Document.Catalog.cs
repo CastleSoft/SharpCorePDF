@@ -13,14 +13,36 @@ namespace SharpCorePDF.Infrastructure;
 // The catalog pass: what the result's catalog carries, the archival entries and the associated files it references.
 public sealed partial class PdfEditEngine
 {
+    /// <summary>The catalog entry that names the name trees of a document.</summary>
+    private const string NamesEntry = "Names";
+
+    /// <summary>The catalog entry that names the interactive form of a document.</summary>
+    private const string AcroFormEntry = "AcroForm";
+
+    /// <summary>The catalog entry and stream type that name the XMP packet of a document.</summary>
+    private const string MetadataEntry = "Metadata";
+
+    /// <summary>The name tree that holds the embedded files of a document.</summary>
+    private const string EmbeddedFilesEntry = "EmbeddedFiles";
+
+    /// <summary>Carries the source document, writer and plan one catalog build needs.</summary>
+    /// <param name="Reader">The source document.</param>
+    /// <param name="Copier">The copier that writes the source objects into the result.</param>
+    /// <param name="Writer">The writer of the result, which receives the archival entries.</param>
+    /// <param name="Plan">The plan being applied.</param>
+    /// <param name="Profile">The archival profile the result is written for, or <see langword="null"/>.</param>
+    /// <param name="Metadata">The document information the XMP packet mirrors.</param>
+    private readonly record struct CatalogBuildRequest(
+        PdfFileReader Reader,
+        PdfObjectCopier Copier,
+        PdfWriter Writer,
+        PdfEditPlan Plan,
+        PdfAProfile? Profile,
+        PdfMetadata Metadata);
+
     /// <summary>Builds the catalog of the edited document.</summary>
-    /// <param name="reader">The source document.</param>
-    /// <param name="copier">The copier that writes the source objects into the result.</param>
-    /// <param name="writer">The writer of the result, which receives the archival entries.</param>
+    /// <param name="request">The source document, writer and plan.</param>
     /// <param name="pagesNodeNumber">The object number of the page tree node of the result.</param>
-    /// <param name="plan">The plan being applied.</param>
-    /// <param name="profile">The archival profile the result is written for, or <see langword="null"/>.</param>
-    /// <param name="metadata">The document information the XMP packet mirrors.</param>
     /// <param name="layoutChanged">Whether an operation changed the order or number of pages.</param>
     /// <param name="pageNumbers">The object number of each page of the result, in output order.</param>
     /// <param name="acroFormNumber">The object number of the form the edit wrote, or zero for none.</param>
@@ -37,19 +59,20 @@ public sealed partial class PdfEditEngine
     /// requires.
     /// </remarks>
     private static PdfDictionary BuildCatalog(
-        PdfFileReader reader,
-        PdfObjectCopier copier,
-        PdfWriter writer,
+        CatalogBuildRequest request,
         int pagesNodeNumber,
-        PdfEditPlan plan,
-        PdfAProfile? profile,
-        PdfMetadata metadata,
         bool layoutChanged,
         IReadOnlyList<int> pageNumbers,
         int acroFormNumber,
         bool formTouched,
         List<PdfWarning> warnings)
     {
+        var reader = request.Reader;
+        var copier = request.Copier;
+        var writer = request.Writer;
+        var plan = request.Plan;
+        var profile = request.Profile;
+        var metadata = request.Metadata;
         var source = reader.Catalog;
         var catalog = new PdfDictionary();
         catalog.Set("Type", new PdfName("Catalog"));
@@ -60,45 +83,122 @@ public sealed partial class PdfEditEngine
         var outline = LastOperation<PdfSetOutlineOperation>(plan)?.Outline;
         var xmp = LastOperation<PdfSetXmpOperation>(plan)?.Xmp;
 
+        WriteCatalogViewerSection(request, catalog, viewer);
+        WriteCatalogOutlineSection(request, catalog, outline, pageNumbers);
+
+        var names = CopyNameTrees(reader, copier, source, catalog);
+        WriteCatalogNameTrees(request, catalog, names);
+
+        if (profile is null)
+        {
+            CopyFromSource(copier, source, catalog, "OutputIntents");
+        }
+
+        WriteCatalogForm(request, catalog, acroFormNumber, formTouched);
+        WriteCatalogLabels(request, catalog, labels, layoutChanged, pageNumbers, warnings);
+        WriteCatalogMetadata(request, catalog, xmp, warnings);
+
+        if (profile is { } archival)
+        {
+            WriteArchivalEntries(
+                writer,
+                catalog,
+                archival,
+                metadata,
+                plan.Output.OutputIntent,
+                PdfAProfileRules.ReadsExtensionSchemas(archival) ? SourceExtensionSchemas(reader, source) : null);
+        }
+
+        return catalog;
+    }
+
+    /// <summary>Writes the viewer preferences and the page-independent catalog entries of the result.</summary>
+    /// <param name="request">The source document, writer and plan.</param>
+    /// <param name="catalog">The catalog being built.</param>
+    /// <param name="viewer">The preferences the plan states, or <see langword="null"/>.</param>
+    private static void WriteCatalogViewerSection(
+        CatalogBuildRequest request,
+        PdfDictionary catalog,
+        PdfViewerPreferences? viewer)
+    {
+        var source = request.Reader.Catalog;
+
         if (viewer is { } preferences)
         {
             WriteViewerPreferences(catalog, preferences);
         }
         else
         {
-            CopyFromSource(copier, source, catalog, "ViewerPreferences");
-            CopyFromSource(copier, source, catalog, "PageLayout");
-            CopyFromSource(copier, source, catalog, "PageMode");
+            CopyFromSource(request.Copier, source, catalog, "ViewerPreferences");
+            CopyFromSource(request.Copier, source, catalog, "PageLayout");
+            CopyFromSource(request.Copier, source, catalog, "PageMode");
         }
 
-        CopyFromSource(copier, source, catalog, "Lang");
-        CopyFromSource(copier, source, catalog, "MarkInfo");
+        CopyFromSource(request.Copier, source, catalog, "Lang");
+        CopyFromSource(request.Copier, source, catalog, "MarkInfo");
+    }
 
+    /// <summary>Writes the bookmarks the plan states, or copies the ones of the source.</summary>
+    /// <param name="request">The source document, writer and plan.</param>
+    /// <param name="catalog">The catalog being built.</param>
+    /// <param name="outline">The bookmarks the plan states, or <see langword="null"/>.</param>
+    /// <param name="pageNumbers">The object number of each page of the result, in output order.</param>
+    private static void WriteCatalogOutlineSection(
+        CatalogBuildRequest request,
+        PdfDictionary catalog,
+        PdfOutline? outline,
+        IReadOnlyList<int> pageNumbers)
+    {
         if (outline is { } bookmarks)
         {
-            WriteOutline(writer, catalog, bookmarks, pageNumbers);
+            WriteOutline(request.Writer, catalog, bookmarks, pageNumbers);
         }
         else
         {
-            CopyFromSource(copier, source, catalog, "Outlines");
+            CopyFromSource(request.Copier, request.Reader.Catalog, catalog, "Outlines");
         }
+    }
 
-        var names = CopyNameTrees(reader, copier, source, catalog);
-
-        if (profile is { } archivalEmbedding && PdfAProfileRules.AllowsEmbeddedFiles(archivalEmbedding))
+    /// <summary>Writes the name trees of the result and associates its embedded files for PDF/A-3.</summary>
+    /// <param name="request">The source document, writer and plan.</param>
+    /// <param name="catalog">The catalog being built.</param>
+    /// <param name="names">The name trees of the result, or <see langword="null"/> when there are none.</param>
+    private static void WriteCatalogNameTrees(
+        CatalogBuildRequest request,
+        PdfDictionary catalog,
+        PdfDictionary? names)
+    {
+        if (request.Profile is { } archivalEmbedding && PdfAProfileRules.AllowsEmbeddedFiles(archivalEmbedding))
         {
-            WriteAssociatedFiles(reader, copier, writer, names, catalog, plan.Output.AssociatedFileRelationship);
+            WriteAssociatedFiles(
+                request.Reader,
+                request.Copier,
+                request.Writer,
+                names,
+                catalog,
+                request.Plan.Output.AssociatedFileRelationship);
         }
 
         if (names is not null)
         {
-            catalog.Set("Names", names);
+            catalog.Set(NamesEntry, names);
         }
+    }
 
-        if (profile is null)
-        {
-            CopyFromSource(copier, source, catalog, "OutputIntents");
-        }
+    /// <summary>Writes or copies the interactive form of the result.</summary>
+    /// <param name="request">The source document, writer and plan.</param>
+    /// <param name="catalog">The catalog being built.</param>
+    /// <param name="acroFormNumber">The object number of the form the edit wrote, or zero for none.</param>
+    /// <param name="formTouched">Whether the plan wrote the form itself.</param>
+    private static void WriteCatalogForm(
+        CatalogBuildRequest request,
+        PdfDictionary catalog,
+        int acroFormNumber,
+        bool formTouched)
+    {
+        var reader = request.Reader;
+        var copier = request.Copier;
+        var source = reader.Catalog;
 
         if (formTouched)
         {
@@ -107,14 +207,14 @@ public sealed partial class PdfEditEngine
             // document keeps no form at all.
             if (acroFormNumber != 0)
             {
-                catalog.Set("AcroForm", new PdfReference(acroFormNumber, 0));
+                catalog.Set(AcroFormEntry, new PdfReference(acroFormNumber, 0));
             }
         }
-        else if (profile is null)
+        else if (request.Profile is null)
         {
-            CopyFromSource(copier, source, catalog, "AcroForm");
+            CopyFromSource(copier, source, catalog, AcroFormEntry);
         }
-        else if (source is not null && reader.ResolveDictionary(source.Get("AcroForm")) is { } sourceForm)
+        else if (source is not null && reader.ResolveDictionary(source.Get(AcroFormEntry)) is { } sourceForm)
         {
             // PDF/A requires a reader to be able to paint the form without running anything, so the
             // flag that asks it to build appearances itself is cleared rather than copied.
@@ -124,8 +224,26 @@ public sealed partial class PdfEditEngine
             // An XFA form is a program a reader runs to build the form; the archival copy has to be painted
             // from the appearances the widgets already carry.
             form.Remove("XFA");
-            catalog.Set("AcroForm", form);
+            catalog.Set(AcroFormEntry, form);
         }
+    }
+
+    /// <summary>Writes or copies the page labels of the result.</summary>
+    /// <param name="request">The source document, writer and plan.</param>
+    /// <param name="catalog">The catalog being built.</param>
+    /// <param name="labels">The page labels the plan states, or <see langword="null"/>.</param>
+    /// <param name="layoutChanged">Whether an operation changed the order or number of pages.</param>
+    /// <param name="pageNumbers">The object number of each page of the result, in output order.</param>
+    /// <param name="warnings">The list that receives remarks about features an edit could not keep.</param>
+    private static void WriteCatalogLabels(
+        CatalogBuildRequest request,
+        PdfDictionary catalog,
+        PdfPageLabeling? labels,
+        bool layoutChanged,
+        IReadOnlyList<int> pageNumbers,
+        List<PdfWarning> warnings)
+    {
+        var source = request.Reader.Catalog;
 
         if (labels is { } labeling)
         {
@@ -141,26 +259,41 @@ public sealed partial class PdfEditEngine
             {
                 warnings.Add(new(
                     PdfWarningKind.PageLabelsDropped,
-                    $"'{reader.SourceName}': the page labels were dropped because the edit changed the order or number of pages."));
+                    $"'{request.Reader.SourceName}': the page labels were dropped because the edit changed the order or number of pages."));
             }
             else
             {
-                CopyFromSource(copier, source, catalog, "PageLabels");
+                CopyFromSource(request.Copier, source, catalog, "PageLabels");
             }
         }
+    }
+
+    /// <summary>Writes the XMP packet the plan states, or copies or drops the packet of the source.</summary>
+    /// <param name="request">The source document, writer and plan.</param>
+    /// <param name="catalog">The catalog being built.</param>
+    /// <param name="xmp">The packet the plan states, or <see langword="null"/>.</param>
+    /// <param name="warnings">The list that receives remarks about features an edit could not keep.</param>
+    private static void WriteCatalogMetadata(
+        CatalogBuildRequest request,
+        PdfDictionary catalog,
+        ReadOnlyMemory<byte>? xmp,
+        List<PdfWarning> warnings)
+    {
+        var reader = request.Reader;
+        var source = reader.Catalog;
 
         if (xmp is { } packet)
         {
-            WriteXmp(writer, catalog, packet);
+            WriteXmp(request.Writer, catalog, packet);
         }
-        else if (profile is null && source?.Get("Metadata") is not null)
+        else if (request.Profile is null && source?.Get(MetadataEntry) is not null)
         {
-            var informationOverridden = plan.Output.Metadata is not null
-                || plan.Operations.Any(operation => operation is PdfSetMetadataOperation);
+            var informationOverridden = request.Plan.Output.Metadata is not null
+                || request.Plan.Operations.Any(operation => operation is PdfSetMetadataOperation);
 
             if (!informationOverridden)
             {
-                CopyFromSource(copier, source, catalog, "Metadata");
+                CopyFromSource(request.Copier, source, catalog, MetadataEntry);
             }
             else
             {
@@ -169,19 +302,6 @@ public sealed partial class PdfEditEngine
                     $"'{reader.SourceName}': the XMP packet was dropped because the edit sets document information; the information dictionary holds the new values."));
             }
         }
-
-        if (profile is { } archival)
-        {
-            WriteArchivalEntries(
-                writer,
-                catalog,
-                archival,
-                metadata,
-                plan.Output.OutputIntent,
-                PdfAProfileRules.ReadsExtensionSchemas(archival) ? SourceExtensionSchemas(reader, source) : null);
-        }
-
-        return catalog;
     }
 
     /// <summary>
@@ -248,11 +368,11 @@ public sealed partial class PdfEditEngine
         writer.WriteObject(
             metadataNumber,
             new PdfStream(
-                new PdfDictionary().SetName("Type", "Metadata").SetName("Subtype", "XML"),
+                new PdfDictionary().SetName("Type", MetadataEntry).SetName("Subtype", "XML"),
                 packet));
 
         catalog.Set("OutputIntents", new PdfArray([new PdfReference(intentNumber, 0)]));
-        catalog.Set("Metadata", new PdfReference(metadataNumber, 0));
+        catalog.Set(MetadataEntry, new PdfReference(metadataNumber, 0));
     }
 
     /// <summary>Reads the extension schema declarations the source's packet states for the packets it keeps.</summary>
@@ -269,7 +389,7 @@ public sealed partial class PdfEditEngine
     /// </remarks>
     private static string? SourceExtensionSchemas(PdfFileReader reader, PdfDictionary? source)
     {
-        if (source?.Get("Metadata") is not { } value || reader.Resolve(value) is not PdfStream stream)
+        if (source?.Get(MetadataEntry) is not { } value || reader.Resolve(value) is not PdfStream stream)
         {
             return null;
         }
@@ -306,7 +426,7 @@ public sealed partial class PdfEditEngine
             try
             {
                 if (reader.Resolve(new PdfReference(number, 0)) is not PdfStream candidate
-                    || candidate.Dictionary.GetName("Type") != "Metadata")
+                    || candidate.Dictionary.GetName("Type") != MetadataEntry)
                 {
                     continue;
                 }
@@ -333,7 +453,7 @@ public sealed partial class PdfEditEngine
         PdfDictionary? source,
         PdfDictionary catalog)
     {
-        var sourceNames = reader.ResolveDictionary(source?.Get("Names"));
+        var sourceNames = reader.ResolveDictionary(source?.Get(NamesEntry));
         var names = new PdfDictionary();
 
         if (sourceNames?.Get(DestsEntry) is { } dests)
@@ -341,9 +461,9 @@ public sealed partial class PdfEditEngine
             names.Set(DestsEntry, copier.Clone(dests));
         }
 
-        if (sourceNames?.Get("EmbeddedFiles") is { } embedded)
+        if (sourceNames?.Get(EmbeddedFilesEntry) is { } embedded)
         {
-            names.Set("EmbeddedFiles", copier.Clone(embedded));
+            names.Set(EmbeddedFilesEntry, copier.Clone(embedded));
         }
 
         // The older catalog-level /Dests entry is still written by some producers.
@@ -379,9 +499,9 @@ public sealed partial class PdfEditEngine
         PdfAssociatedFileRelationship relationship)
     {
         var files = new List<(string Name, PdfObject Value)>();
-        var sourceNames = reader.ResolveDictionary(reader.Catalog?.Get("Names"));
+        var sourceNames = reader.ResolveDictionary(reader.Catalog?.Get(NamesEntry));
 
-        if (sourceNames?.Get("EmbeddedFiles") is not { } embedded || names is null)
+        if (sourceNames?.Get(EmbeddedFilesEntry) is not { } embedded || names is null)
         {
             return;
         }
@@ -408,7 +528,7 @@ public sealed partial class PdfEditEngine
         }
 
         catalog.Set("AF", associated);
-        names.Set("EmbeddedFiles", new PdfDictionary().Set("Names", flattened));
+        names.Set(EmbeddedFilesEntry, new PdfDictionary().Set(NamesEntry, flattened));
     }
 
     /// <summary>Walks an embedded-file name tree and collects its pairs, depth first.</summary>
@@ -427,7 +547,7 @@ public sealed partial class PdfEditEngine
             return;
         }
 
-        if (reader.ResolveArray(dictionary.Get("Names")) is { } pairs)
+        if (reader.ResolveArray(dictionary.Get(NamesEntry)) is { } pairs)
         {
             for (var index = 0; index + 1 < pairs.Items.Count; index += 2)
             {

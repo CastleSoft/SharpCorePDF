@@ -202,26 +202,45 @@ internal static class ContentOperationReader
                     return new PdfObjectView { Kind = PdfObjectViewKind.Dictionary, Children = [.. entries] };
                 }
 
-                var token = lexer.ReadToken();
-
-                if (token.Type == PdfTokenType.None)
+                if (!TryReadDictionaryEntry(depth, name.Text, out var value))
                 {
                     return new PdfObjectView { Kind = PdfObjectViewKind.Dictionary, Children = [.. entries] };
                 }
-
-                if (IsOperator(token))
-                {
-                    lexer.Position = token.Start;
-                    return new PdfObjectView { Kind = PdfObjectViewKind.Dictionary, Children = [.. entries] };
-                }
-
-                var value = ReadOperand(token, depth);
 
                 if (value is not null)
                 {
-                    entries.Add(value with { Key = name.Text });
+                    entries.Add(value);
                 }
             }
+        }
+
+        /// <summary>Reads the value of one dictionary entry, which shares the closer that ends the dictionary.</summary>
+        /// <param name="depth">The nesting depth of the dictionary itself.</param>
+        /// <param name="key">The name token that opened the entry.</param>
+        /// <param name="value">The entry, keyed by <paramref name="key"/>, or <see langword="null"/> when the operand is not a value.</param>
+        /// <returns><see langword="false"/> when the dictionary ends at this token; otherwise <see langword="true"/>.</returns>
+        private bool TryReadDictionaryEntry(int depth, string key, out PdfObjectView? value)
+        {
+            value = null;
+            var token = lexer.ReadToken();
+
+            if (token.Type == PdfTokenType.None)
+            {
+                return false;
+            }
+
+            if (IsOperator(token))
+            {
+                lexer.Position = token.Start;
+                return false;
+            }
+
+            if (ReadOperand(token, depth) is { } operand)
+            {
+                value = operand with { Key = key };
+            }
+
+            return true;
         }
 
         /// <summary>Reads the header entries of an inline image as the operands of its <c>BI</c>.</summary>

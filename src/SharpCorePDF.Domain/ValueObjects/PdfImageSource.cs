@@ -12,70 +12,25 @@ namespace SharpCorePDF.Domain.ValueObjects;
 public abstract record PdfImageSource
 {
     /// <summary>Initializes a new instance of the <see cref="PdfImageSource"/> record.</summary>
-    /// <param name="format">The encoded format.</param>
-    /// <param name="widthPixels">The width in pixels.</param>
-    /// <param name="heightPixels">The height in pixels.</param>
-    /// <param name="colorSpace">The colour space of the samples.</param>
-    /// <param name="bitsPerComponent">The bits per sample: 1, 2, 4, 8 or 16.</param>
-    /// <param name="hasAlpha">Whether the image carries an alpha channel or a soft mask.</param>
-    /// <param name="isPassthrough">Whether the encoded bytes are embedded unchanged.</param>
-    /// <param name="encoded">The encoded image bytes.</param>
-    /// <param name="filter">The PDF filter that decodes the bytes.</param>
-    /// <param name="naturalWidthPoints">The width at the image's resolution, or null when it has none.</param>
-    /// <param name="naturalHeightPoints">The height at the image's resolution, or null when it has none.</param>
+    /// <param name="data">The format, geometry, encoding and natural size of the image.</param>
     /// <exception cref="ArgumentOutOfRangeException">A dimension, sample size or natural size is outside its range.</exception>
     /// <exception cref="ArgumentException">The bytes are empty or the filter is blank.</exception>
-    private protected PdfImageSource(
-        PdfImageFormat format,
-        int widthPixels,
-        int heightPixels,
-        PdfImageColorSpace colorSpace,
-        int bitsPerComponent,
-        bool hasAlpha,
-        bool isPassthrough,
-        ReadOnlyMemory<byte> encoded,
-        string filter,
-        double? naturalWidthPoints = null,
-        double? naturalHeightPoints = null)
+    private protected PdfImageSource(PdfImageSourceData data)
     {
-        if (!Enum.IsDefined(format) || format == PdfImageFormat.Unknown)
-        {
-            throw new ArgumentOutOfRangeException(nameof(format), format, "The image format is not one the engine reads.");
-        }
+        var format = data.Format;
+        var widthPixels = data.WidthPixels;
+        var heightPixels = data.HeightPixels;
+        var colorSpace = data.ColorSpace;
+        var bitsPerComponent = data.BitsPerComponent;
+        var hasAlpha = data.HasAlpha;
+        var isPassthrough = data.IsPassthrough;
+        var encoded = data.Encoded;
+        var filter = data.Filter;
+        var naturalWidthPoints = data.NaturalWidthPoints;
+        var naturalHeightPoints = data.NaturalHeightPoints;
 
-        if (widthPixels <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(widthPixels), widthPixels, "An image width must be greater than zero.");
-        }
-
-        if (heightPixels <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(heightPixels), heightPixels, "An image height must be greater than zero.");
-        }
-
-        if (!Enum.IsDefined(colorSpace))
-        {
-            throw new ArgumentOutOfRangeException(nameof(colorSpace), colorSpace, "The colour space is not one the engine writes.");
-        }
-
-        if (bitsPerComponent is not (1 or 2 or 4 or 8 or 16))
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(bitsPerComponent),
-                bitsPerComponent,
-                "An image must have 1, 2, 4, 8 or 16 bits per component.");
-        }
-
-        if (encoded.IsEmpty)
-        {
-            throw new ArgumentException("An image source must carry its encoded bytes.", nameof(encoded));
-        }
-
-        if (string.IsNullOrWhiteSpace(filter))
-        {
-            throw new ArgumentException("An image source must name the filter that decodes it.", nameof(filter));
-        }
-
+        ValidateFormatAndGeometry(format, widthPixels, heightPixels, colorSpace, bitsPerComponent);
+        ValidateEncoding(encoded, filter);
         ValidateNaturalSize(naturalWidthPoints, nameof(naturalWidthPoints));
         ValidateNaturalSize(naturalHeightPoints, nameof(naturalHeightPoints));
 
@@ -125,6 +80,55 @@ public abstract record PdfImageSource
     /// <summary>Gets the height at the image's resolution, or null when the image has no resolution metadata.</summary>
     public double? NaturalHeightPoints { get; }
 
+    private static void ValidateFormatAndGeometry(
+        PdfImageFormat format,
+        int widthPixels,
+        int heightPixels,
+        PdfImageColorSpace colorSpace,
+        int bitsPerComponent)
+    {
+        if (!Enum.IsDefined(format) || format == PdfImageFormat.Unknown)
+        {
+            throw new ArgumentOutOfRangeException(nameof(format), format, "The image format is not one the engine reads.");
+        }
+
+        if (widthPixels <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(widthPixels), widthPixels, "An image width must be greater than zero.");
+        }
+
+        if (heightPixels <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(heightPixels), heightPixels, "An image height must be greater than zero.");
+        }
+
+        if (!Enum.IsDefined(colorSpace))
+        {
+            throw new ArgumentOutOfRangeException(nameof(colorSpace), colorSpace, "The colour space is not one the engine writes.");
+        }
+
+        if (bitsPerComponent is not (1 or 2 or 4 or 8 or 16))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(bitsPerComponent),
+                bitsPerComponent,
+                "An image must have 1, 2, 4, 8 or 16 bits per component.");
+        }
+    }
+
+    private static void ValidateEncoding(ReadOnlyMemory<byte> encoded, string filter)
+    {
+        if (encoded.IsEmpty)
+        {
+            throw new ArgumentException("An image source must carry its encoded bytes.", nameof(encoded));
+        }
+
+        if (string.IsNullOrWhiteSpace(filter))
+        {
+            throw new ArgumentException("An image source must name the filter that decodes it.", nameof(filter));
+        }
+    }
+
     private static void ValidateNaturalSize(double? value, string parameterName)
     {
         if (value is { } size && (!double.IsFinite(size) || size <= 0.0))
@@ -133,3 +137,28 @@ public abstract record PdfImageSource
         }
     }
 }
+
+/// <summary>Carries the parts one image source states to the shared base record.</summary>
+/// <param name="Format">The encoded format.</param>
+/// <param name="WidthPixels">The width in pixels.</param>
+/// <param name="HeightPixels">The height in pixels.</param>
+/// <param name="ColorSpace">The colour space of the samples.</param>
+/// <param name="BitsPerComponent">The bits per sample: 1, 2, 4, 8 or 16.</param>
+/// <param name="HasAlpha">Whether the image carries an alpha channel or a soft mask.</param>
+/// <param name="IsPassthrough">Whether the encoded bytes are embedded unchanged.</param>
+/// <param name="Encoded">The encoded image bytes.</param>
+/// <param name="Filter">The PDF filter that decodes the bytes.</param>
+/// <param name="NaturalWidthPoints">The width at the image's resolution, or null when it has none.</param>
+/// <param name="NaturalHeightPoints">The height at the image's resolution, or null when it has none.</param>
+internal readonly record struct PdfImageSourceData(
+    PdfImageFormat Format,
+    int WidthPixels,
+    int HeightPixels,
+    PdfImageColorSpace ColorSpace,
+    int BitsPerComponent,
+    bool HasAlpha,
+    bool IsPassthrough,
+    ReadOnlyMemory<byte> Encoded,
+    string Filter,
+    double? NaturalWidthPoints,
+    double? NaturalHeightPoints);

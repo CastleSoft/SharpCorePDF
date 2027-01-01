@@ -299,6 +299,31 @@ public sealed record PdfFormField
     /// <returns>Every problem found, or an empty sequence.</returns>
     private IEnumerable<string> ValidateKind()
     {
+        foreach (var problem in ValidateOptions())
+        {
+            yield return problem;
+        }
+
+        foreach (var problem in ValidateButtonState())
+        {
+            yield return problem;
+        }
+
+        foreach (var problem in ValidateFieldShape())
+        {
+            yield return problem;
+        }
+
+        foreach (var problem in ValidateKindSpecific())
+        {
+            yield return problem;
+        }
+    }
+
+    /// <summary>Checks the options only a choice field may carry.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateOptions()
+    {
         if (Options.Count > 0 && Kind is not PdfFormFieldKind.Choice)
         {
             yield return $"a {Kind} field has no options; only a choice field offers them.";
@@ -313,25 +338,37 @@ public sealed record PdfFormField
         {
             yield return "a choice field repeats an option; a reader could not tell the two apart.";
         }
+    }
 
+    /// <summary>Checks the checked state and on-state of a button field.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateButtonState()
+    {
         if (IsChecked && Kind is not (PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton))
         {
             yield return $"a {Kind} field is not a button, so it cannot be checked.";
         }
 
-        if (Kind is PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton)
+        if (Kind is not (PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton))
         {
-            if (string.IsNullOrWhiteSpace(OnState))
-            {
-                yield return "a button needs the name of its on state.";
-            }
-
-            if (Value is not null)
-            {
-                yield return "a button states its value through IsChecked and OnState, so Value must be left unset.";
-            }
+            yield break;
         }
 
+        if (string.IsNullOrWhiteSpace(OnState))
+        {
+            yield return "a button needs the name of its on state.";
+        }
+
+        if (Value is not null)
+        {
+            yield return "a button states its value through IsChecked and OnState, so Value must be left unset.";
+        }
+    }
+
+    /// <summary>Checks the text-only properties against the field's kind.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateFieldShape()
+    {
         if (Kind is not (PdfFormFieldKind.Text or PdfFormFieldKind.Choice) && MaxLength is not null)
         {
             yield return $"a {Kind} field has no maximum length; only a text or choice field holds text.";
@@ -341,53 +378,26 @@ public sealed record PdfFormField
         {
             yield return "a text field is not a choice field, so it cannot be a combo box or accept several selections.";
         }
+    }
 
+    /// <summary>Checks the properties specific to the field's kind.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateKindSpecific()
+    {
         switch (Kind)
         {
             case PdfFormFieldKind.Text:
-                if (MaxLength is < 0)
+                foreach (var problem in ValidateText())
                 {
-                    yield return "a text field's maximum length cannot be negative.";
-                }
-
-                if (IsMultiline && IsPassword)
-                {
-                    yield return "a text field cannot be multiline and a password field at the same time.";
-                }
-
-                if (MaxLength is { } limit && Value is { } text && text.Length > limit)
-                {
-                    yield return string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"the value of the field is {text.Length} characters long, longer than its maximum length of {limit}.");
+                    yield return problem;
                 }
 
                 break;
 
             case PdfFormFieldKind.Choice:
-                if (Options.Count == 0)
+                foreach (var problem in ValidateChoice())
                 {
-                    yield return "a choice field needs at least one option.";
-                }
-
-                if (AllowMultiSelect && IsCombo)
-                {
-                    yield return "a combo box shows one value, so it cannot accept several selections.";
-                }
-
-                if (IsEditable && !IsCombo)
-                {
-                    yield return "only a combo box can be edited; a list box states one of its options.";
-                }
-
-                if (Value is { } selected && !Options.Contains(selected, StringComparer.Ordinal) && !IsEditable)
-                {
-                    yield return $"the value '{selected}' is not one of the options of the choice field.";
-                }
-
-                if (MaxLength is not null)
-                {
-                    yield return "a choice field takes its length from its options, so it states no maximum length.";
+                    yield return problem;
                 }
 
                 break;
@@ -395,6 +405,58 @@ public sealed record PdfFormField
             case PdfFormFieldKind.PushButton when Value is not null:
                 yield return "a push button holds no value; it states a caption instead.";
                 break;
+        }
+    }
+
+    /// <summary>Checks the properties specific to a text field.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateText()
+    {
+        if (MaxLength is < 0)
+        {
+            yield return "a text field's maximum length cannot be negative.";
+        }
+
+        if (IsMultiline && IsPassword)
+        {
+            yield return "a text field cannot be multiline and a password field at the same time.";
+        }
+
+        if (MaxLength is { } limit && Value is { } text && text.Length > limit)
+        {
+            yield return string.Create(
+                CultureInfo.InvariantCulture,
+                $"the value of the field is {text.Length} characters long, longer than its maximum length of {limit}.");
+        }
+    }
+
+    /// <summary>Checks the properties specific to a choice field.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateChoice()
+    {
+        if (Options.Count == 0)
+        {
+            yield return "a choice field needs at least one option.";
+        }
+
+        if (AllowMultiSelect && IsCombo)
+        {
+            yield return "a combo box shows one value, so it cannot accept several selections.";
+        }
+
+        if (IsEditable && !IsCombo)
+        {
+            yield return "only a combo box can be edited; a list box states one of its options.";
+        }
+
+        if (Value is { } selected && !Options.Contains(selected, StringComparer.Ordinal) && !IsEditable)
+        {
+            yield return $"the value '{selected}' is not one of the options of the choice field.";
+        }
+
+        if (MaxLength is not null)
+        {
+            yield return "a choice field takes its length from its options, so it states no maximum length.";
         }
     }
 

@@ -421,7 +421,15 @@ public sealed record PdfEditPlan
     {
         var errors = new List<string>();
         errors.AddRange(Output.Validate());
+        ValidateOperations(errors);
+        ValidatePdfAProfile(errors);
+        ValidateUniqueAnnotationNames(errors);
+        ValidateUniqueFormFieldNames(errors);
+        return errors;
+    }
 
+    private void ValidateOperations(List<string> errors)
+    {
         for (var index = 0; index < operations.Length; index++)
         {
             var operation = operations[index];
@@ -434,7 +442,10 @@ public sealed record PdfEditPlan
 
             errors.AddRange(ValidateOperation(operation, index));
         }
+    }
 
+    private void ValidatePdfAProfile(List<string> errors)
+    {
         // A PDF/A document carries exactly one XMP packet, and the one the profile writes is the one
         // that declares conformance. A caller's packet would either replace that declaration or be
         // replaced by it, so the combination is refused instead of resolved silently.
@@ -449,31 +460,39 @@ public sealed record PdfEditPlan
         // opaque, because a caller who asked for a translucent stamp would not get one.
         if (Output.PdfAProfile == PdfAProfile.PdfA1B)
         {
-            for (var index = 0; index < operations.Length; index++)
+            ValidatePdfA1BTransparency(errors);
+        }
+    }
+
+    private void ValidatePdfA1BTransparency(List<string> errors)
+    {
+        for (var index = 0; index < operations.Length; index++)
+        {
+            if (operations[index] is PdfOverlayOperation overlay
+                && (overlay.Options.Opacity < 1d || overlay.Options.BlendMode != PdfOverlayBlendMode.Normal))
             {
-                if (operations[index] is PdfOverlayOperation overlay
-                    && (overlay.Options.Opacity < 1d || overlay.Options.BlendMode != PdfOverlayBlendMode.Normal))
-                {
-                    errors.Add(
-                        $"operation {index}: a layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
-                }
+                errors.Add(
+                    $"operation {index}: a layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
+            }
 
-                if (operations[index] is PdfStationeryOperation { Stationery: { } stationery }
-                    && UsesTransparency(stationery))
-                {
-                    errors.Add(
-                        $"operation {index}: a stationery layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
-                }
+            if (operations[index] is PdfStationeryOperation { Stationery: { } stationery }
+                && UsesTransparency(stationery))
+            {
+                errors.Add(
+                    $"operation {index}: a stationery layer with an opacity below 1 or a blend mode other than Normal cannot be written for PDF/A-1b, which has no transparency.");
+            }
 
-                if (operations[index] is PdfAddAnnotationOperation { Annotation.Opacity: < 1d }
-                    || operations[index] is PdfUpdateAnnotationOperation { Annotation.Opacity: < 1d })
-                {
-                    errors.Add(
-                        $"operation {index}: an annotation with an opacity below 1 cannot be written for PDF/A-1b, which has no transparency.");
-                }
+            if (operations[index] is PdfAddAnnotationOperation { Annotation.Opacity: < 1d }
+                || operations[index] is PdfUpdateAnnotationOperation { Annotation.Opacity: < 1d })
+            {
+                errors.Add(
+                    $"operation {index}: an annotation with an opacity below 1 cannot be written for PDF/A-1b, which has no transparency.");
             }
         }
+    }
 
+    private void ValidateUniqueAnnotationNames(List<string> errors)
+    {
         // An identifier names one annotation of the result, so two annotations cannot share one: a
         // later update or removal would have to choose between them, and the document would report two
         // annotations under the same name.
@@ -496,38 +515,46 @@ public sealed record PdfEditPlan
                 names[name] = index;
             }
         }
+    }
 
+    private void ValidateUniqueFormFieldNames(List<string> errors)
+    {
         // A field is addressed by its name, so two operations cannot write the same name: the second
         // would replace what the first wrote, and a caller who asked for two values would get one.
         var fields = new Dictionary<string, int>(StringComparer.Ordinal);
 
         for (var index = 0; index < operations.Length; index++)
         {
-            if (operations[index] is not PdfSetFormOperation { Form.Fields: { } formFields })
+            if (operations[index] is PdfSetFormOperation { Form.Fields: { } formFields })
+            {
+                ValidateFormFieldNames(formFields, index, fields, errors);
+            }
+        }
+    }
+
+    private static void ValidateFormFieldNames(
+        IReadOnlyList<PdfFormField> formFields,
+        int index,
+        Dictionary<string, int> fields,
+        List<string> errors)
+    {
+        foreach (var field in formFields)
+        {
+            if (field is null || string.IsNullOrWhiteSpace(field.Name))
             {
                 continue;
             }
 
-            foreach (var field in formFields)
+            if (fields.TryGetValue(field.Name, out var first))
             {
-                if (field is null || string.IsNullOrWhiteSpace(field.Name))
-                {
-                    continue;
-                }
-
-                if (fields.TryGetValue(field.Name, out var first))
-                {
-                    errors.Add(
-                        $"operation {index}: the form field '{field.Name}' is already set by operation {first}.");
-                }
-                else
-                {
-                    fields[field.Name] = index;
-                }
+                errors.Add(
+                    $"operation {index}: the form field '{field.Name}' is already set by operation {first}.");
+            }
+            else
+            {
+                fields[field.Name] = index;
             }
         }
-
-        return errors;
     }
 
     /// <summary>Throws when the plan violates an invariant.</summary>
@@ -563,340 +590,384 @@ public sealed record PdfEditPlan
         return Add(new PdfOverlayOperation(source, pageNumber, options ?? PdfOverlayOptions.Default, layer, password));
     }
 
-    private static IEnumerable<string> ValidateOperation(PdfEditOperation operation, int index)
-    {
-        switch (operation)
+    private static IEnumerable<string> ValidateOperation(PdfEditOperation operation, int index) =>
+        operation switch
         {
-            case PdfRotatePageOperation rotate:
-                if (rotate.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {rotate.PageNumber} is not one-based.";
-                }
-
-                if (!Enum.IsDefined(rotate.Rotation))
-                {
-                    yield return $"operation {index}: rotation '{(int)rotate.Rotation}' is not a quarter turn.";
-                }
-
-                break;
-
-            case PdfDeletePageOperation delete when delete.PageNumber < 1:
-                yield return $"operation {index}: page number {delete.PageNumber} is not one-based.";
-                break;
-
-            case PdfSetFormOperation setForm:
-                if (setForm.Form is null)
-                {
-                    yield return $"operation {index}: the form to write is null.";
-                    break;
-                }
-
-                foreach (var problem in setForm.Form.Validate())
-                {
-                    yield return $"operation {index}: {problem}";
-                }
-
-                break;
-
-            case PdfFlattenFormOperation flatten when flatten.PageNumber is < 1:
-                yield return $"operation {index}: page number {flatten.PageNumber} is not one-based.";
-                break;
-
-            case PdfMovePageOperation move:
-                if (move.From < 1)
-                {
-                    yield return $"operation {index}: page number {move.From} is not one-based.";
-                }
-
-                if (move.To < 1)
-                {
-                    yield return $"operation {index}: move position {move.To} is not one-based.";
-                }
-
-                break;
-
-            case PdfDuplicatePageOperation duplicate:
-                if (duplicate.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {duplicate.PageNumber} is not one-based.";
-                }
-
-                if (duplicate.InsertAt < 1)
-                {
-                    yield return $"operation {index}: insert position {duplicate.InsertAt} is not one-based.";
-                }
-
-                break;
-
-            case PdfCropPageOperation crop:
-                if (crop.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {crop.PageNumber} is not one-based.";
-                }
-
-                if (crop.CropBox is null)
-                {
-                    yield return $"operation {index}: the crop box is null.";
-                }
-                else if (crop.CropBox.IsEmpty)
-                {
-                    yield return $"operation {index}: the crop box encloses no area.";
-                }
-
-                break;
-
-            case PdfResizePageOperation resize:
-                if (resize.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {resize.PageNumber} is not one-based.";
-                }
-
-                if (!Enum.IsDefined(resize.Mode))
-                {
-                    yield return $"operation {index}: resize mode '{(int)resize.Mode}' is not defined.";
-                }
-
-                break;
-
-            case PdfImportPageOperation import:
-                if (import.Source is null)
-                {
-                    yield return $"operation {index}: the document to import from is null.";
-                }
-
-                if (import.SourcePageNumber < 1)
-                {
-                    yield return $"operation {index}: source page number {import.SourcePageNumber} is not one-based.";
-                }
-
-                if (import.InsertAt < 1)
-                {
-                    yield return $"operation {index}: insert position {import.InsertAt} is not one-based.";
-                }
-
-                break;
-
-            case PdfInsertPageOperation insert:
-                if (insert.Page is null)
-                {
-                    yield return $"operation {index}: the page to insert is null.";
-                }
-
-                if (insert.InsertAt < 1)
-                {
-                    yield return $"operation {index}: insert position {insert.InsertAt} is not one-based.";
-                }
-
-                break;
-
-            case PdfAppendOperation append:
-                if (append.Source is null)
-                {
-                    yield return $"operation {index}: the document to append is null.";
-                }
-
-                foreach (var problem in ValidateRange(append.Pages, index))
-                {
-                    yield return problem;
-                }
-
-                break;
-
-            case PdfReorderPagesOperation reorder:
-                if (reorder.Order is not { Count: > 0 })
-                {
-                    yield return $"operation {index}: the new page order is empty.";
-                    break;
-                }
-
-                var seen = new HashSet<int>();
-
-                for (var position = 0; position < reorder.Order.Count; position++)
-                {
-                    var pageNumber = reorder.Order[position];
-
-                    if (pageNumber < 1)
-                    {
-                        yield return $"operation {index}: page number {pageNumber} is not one-based.";
-                    }
-                    else if (!seen.Add(pageNumber))
-                    {
-                        yield return $"operation {index}: page {pageNumber} appears twice in the new order.";
-                    }
-                }
-
-                break;
-
-            case PdfExtractPagesOperation extract:
-                foreach (var problem in ValidateRange(extract.Pages, index))
-                {
-                    yield return problem;
-                }
-
-                break;
-
-            case PdfSplitDocumentOperation split when split.PagesPerDocument < 1:
-                yield return $"operation {index}: a split must give each part at least one page, not {split.PagesPerDocument}.";
-                break;
-
-            case PdfSetMetadataOperation metadata when metadata.Metadata is null:
-                yield return $"operation {index}: the metadata to set is null.";
-                break;
-
-            case PdfOverlayOperation overlay:
-                if (overlay.Overlay is null)
-                {
-                    yield return $"operation {index}: the document to overlay is null.";
-                }
-
-                if (overlay.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {overlay.PageNumber} is not one-based.";
-                }
-
-                if (!Enum.IsDefined(overlay.Layer))
-                {
-                    yield return $"operation {index}: overlay layer '{(int)overlay.Layer}' is not one the engine writes.";
-                }
-
-                if (overlay.Options is not { } overlayOptions)
-                {
-                    yield return $"operation {index}: the overlay options are null.";
-                }
-                else
-                {
-                    foreach (var problem in overlayOptions.Validate())
-                    {
-                        yield return $"operation {index}: {problem}";
-                    }
-                }
-
-                break;
-
-            case PdfStationeryOperation stationery when stationery.Stationery is null:
-                yield return $"operation {index}: the stationery to apply is null.";
-                break;
-
-            case PdfStationeryOperation stationery:
-                foreach (var problem in stationery.Stationery.Validate())
-                {
-                    yield return $"operation {index}: {problem}";
-                }
-
-                break;
-
-            case PdfSetXmpOperation xmp:
-                if (xmp.Xmp.IsEmpty)
-                {
-                    yield return $"operation {index}: the XMP packet is empty.";
-                }
-                else if (!IsWellFormedXml(xmp.Xmp))
-                {
-                    yield return $"operation {index}: the XMP packet is not well-formed XML.";
-                }
-
-                break;
-
-            case PdfSetOutlineOperation outline:
-                if (outline.Outline is not { } tree)
-                {
-                    yield return $"operation {index}: the outline to set is null.";
-                }
-                else
-                {
-                    foreach (var problem in tree.Validate())
-                    {
-                        yield return $"operation {index}: {problem}";
-                    }
-                }
-
-                break;
-
-            case PdfSetPageLabelsOperation labels:
-                if (labels.Labels is not { } labeling)
-                {
-                    yield return $"operation {index}: the page labels to set are null.";
-                }
-                else
-                {
-                    foreach (var problem in labeling.Validate())
-                    {
-                        yield return $"operation {index}: {problem}";
-                    }
-                }
-
-                break;
-
-            case PdfSetViewerPreferencesOperation preferences:
-                if (preferences.Preferences is not { } viewer)
-                {
-                    yield return $"operation {index}: the viewer preferences to set are null.";
-                }
-                else
-                {
-                    foreach (var problem in viewer.Validate())
-                    {
-                        yield return $"operation {index}: {problem}";
-                    }
-                }
-
-                break;
-
-            case PdfAddAnnotationOperation add:
-                if (add.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {add.PageNumber} is not one-based.";
-                }
-
-                if (add.Annotation is not { } added)
-                {
-                    yield return $"operation {index}: the annotation to add is null.";
-                    break;
-                }
-
-                foreach (var problem in added.Validate())
-                {
-                    yield return $"operation {index}: {problem}";
-                }
-
-                break;
-
-            case PdfUpdateAnnotationOperation update:
-                if (update.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {update.PageNumber} is not one-based.";
-                }
-
-                if (string.IsNullOrWhiteSpace(update.AnnotationId))
-                {
-                    yield return $"operation {index}: the identifier of the annotation to update is blank.";
-                }
-
-                if (update.Annotation is not { } replacement)
-                {
-                    yield return $"operation {index}: the annotation to write is null.";
-                    break;
-                }
-
-                foreach (var problem in replacement.Validate())
-                {
-                    yield return $"operation {index}: {problem}";
-                }
-
-                break;
-
-            case PdfRemoveAnnotationOperation remove:
-                if (remove.PageNumber < 1)
-                {
-                    yield return $"operation {index}: page number {remove.PageNumber} is not one-based.";
-                }
-
-                if (string.IsNullOrWhiteSpace(remove.AnnotationId))
-                {
-                    yield return $"operation {index}: the identifier of the annotation to remove is blank.";
-                }
-
-                break;
+            PdfRotatePageOperation rotate => ValidateRotatePage(rotate, index),
+            PdfDeletePageOperation delete => ValidateDeletePage(delete, index),
+            PdfSetFormOperation setForm => ValidateSetForm(setForm, index),
+            PdfFlattenFormOperation flatten => ValidateFlattenForm(flatten, index),
+            PdfMovePageOperation move => ValidateMovePage(move, index),
+            PdfDuplicatePageOperation duplicate => ValidateDuplicatePage(duplicate, index),
+            PdfCropPageOperation crop => ValidateCropPage(crop, index),
+            PdfResizePageOperation resize => ValidateResizePage(resize, index),
+            PdfImportPageOperation import => ValidateImportPage(import, index),
+            PdfInsertPageOperation insert => ValidateInsertPage(insert, index),
+            PdfAppendOperation append => ValidateAppend(append, index),
+            PdfReorderPagesOperation reorder => ValidateReorderPages(reorder, index),
+            PdfExtractPagesOperation extract => ValidateExtractPages(extract, index),
+            PdfSplitDocumentOperation split => ValidateSplitDocument(split, index),
+            PdfSetMetadataOperation metadata => ValidateSetMetadata(metadata, index),
+            PdfOverlayOperation overlay => ValidateOverlay(overlay, index),
+            PdfStationeryOperation stationery => ValidateStationery(stationery, index),
+            PdfSetXmpOperation xmp => ValidateSetXmp(xmp, index),
+            PdfSetOutlineOperation outline => ValidateSetOutline(outline, index),
+            PdfSetPageLabelsOperation labels => ValidateSetPageLabels(labels, index),
+            PdfSetViewerPreferencesOperation preferences => ValidateSetViewerPreferences(preferences, index),
+            PdfAddAnnotationOperation add => ValidateAddAnnotation(add, index),
+            PdfUpdateAnnotationOperation update => ValidateUpdateAnnotation(update, index),
+            PdfRemoveAnnotationOperation remove => ValidateRemoveAnnotation(remove, index),
+            _ => Array.Empty<string>(),
+        };
+
+    private static IEnumerable<string> ValidateRotatePage(PdfRotatePageOperation rotate, int index)
+    {
+        if (rotate.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {rotate.PageNumber} is not one-based.";
+        }
+
+        if (!Enum.IsDefined(rotate.Rotation))
+        {
+            yield return $"operation {index}: rotation '{(int)rotate.Rotation}' is not a quarter turn.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateDeletePage(PdfDeletePageOperation delete, int index)
+    {
+        if (delete.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {delete.PageNumber} is not one-based.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateSetForm(PdfSetFormOperation setForm, int index)
+    {
+        if (setForm.Form is null)
+        {
+            yield return $"operation {index}: the form to write is null.";
+            yield break;
+        }
+
+        foreach (var problem in setForm.Form.Validate())
+        {
+            yield return $"operation {index}: {problem}";
+        }
+    }
+
+    private static IEnumerable<string> ValidateFlattenForm(PdfFlattenFormOperation flatten, int index)
+    {
+        if (flatten.PageNumber is < 1)
+        {
+            yield return $"operation {index}: page number {flatten.PageNumber} is not one-based.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateMovePage(PdfMovePageOperation move, int index)
+    {
+        if (move.From < 1)
+        {
+            yield return $"operation {index}: page number {move.From} is not one-based.";
+        }
+
+        if (move.To < 1)
+        {
+            yield return $"operation {index}: move position {move.To} is not one-based.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateDuplicatePage(PdfDuplicatePageOperation duplicate, int index)
+    {
+        if (duplicate.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {duplicate.PageNumber} is not one-based.";
+        }
+
+        if (duplicate.InsertAt < 1)
+        {
+            yield return $"operation {index}: insert position {duplicate.InsertAt} is not one-based.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateCropPage(PdfCropPageOperation crop, int index)
+    {
+        if (crop.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {crop.PageNumber} is not one-based.";
+        }
+
+        if (crop.CropBox is null)
+        {
+            yield return $"operation {index}: the crop box is null.";
+        }
+        else if (crop.CropBox.IsEmpty)
+        {
+            yield return $"operation {index}: the crop box encloses no area.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateResizePage(PdfResizePageOperation resize, int index)
+    {
+        if (resize.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {resize.PageNumber} is not one-based.";
+        }
+
+        if (!Enum.IsDefined(resize.Mode))
+        {
+            yield return $"operation {index}: resize mode '{(int)resize.Mode}' is not defined.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateImportPage(PdfImportPageOperation import, int index)
+    {
+        if (import.Source is null)
+        {
+            yield return $"operation {index}: the document to import from is null.";
+        }
+
+        if (import.SourcePageNumber < 1)
+        {
+            yield return $"operation {index}: source page number {import.SourcePageNumber} is not one-based.";
+        }
+
+        if (import.InsertAt < 1)
+        {
+            yield return $"operation {index}: insert position {import.InsertAt} is not one-based.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateInsertPage(PdfInsertPageOperation insert, int index)
+    {
+        if (insert.Page is null)
+        {
+            yield return $"operation {index}: the page to insert is null.";
+        }
+
+        if (insert.InsertAt < 1)
+        {
+            yield return $"operation {index}: insert position {insert.InsertAt} is not one-based.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateAppend(PdfAppendOperation append, int index)
+    {
+        if (append.Source is null)
+        {
+            yield return $"operation {index}: the document to append is null.";
+        }
+
+        foreach (var problem in ValidateRange(append.Pages, index))
+        {
+            yield return problem;
+        }
+    }
+
+    private static IEnumerable<string> ValidateReorderPages(PdfReorderPagesOperation reorder, int index)
+    {
+        if (reorder.Order is not { Count: > 0 })
+        {
+            yield return $"operation {index}: the new page order is empty.";
+            yield break;
+        }
+
+        var seen = new HashSet<int>();
+
+        for (var position = 0; position < reorder.Order.Count; position++)
+        {
+            var pageNumber = reorder.Order[position];
+
+            if (pageNumber < 1)
+            {
+                yield return $"operation {index}: page number {pageNumber} is not one-based.";
+            }
+            else if (!seen.Add(pageNumber))
+            {
+                yield return $"operation {index}: page {pageNumber} appears twice in the new order.";
+            }
+        }
+    }
+
+    private static IEnumerable<string> ValidateExtractPages(PdfExtractPagesOperation extract, int index)
+    {
+        foreach (var problem in ValidateRange(extract.Pages, index))
+        {
+            yield return problem;
+        }
+    }
+
+    private static IEnumerable<string> ValidateSplitDocument(PdfSplitDocumentOperation split, int index)
+    {
+        if (split.PagesPerDocument < 1)
+        {
+            yield return $"operation {index}: a split must give each part at least one page, not {split.PagesPerDocument}.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateSetMetadata(PdfSetMetadataOperation metadata, int index)
+    {
+        if (metadata.Metadata is null)
+        {
+            yield return $"operation {index}: the metadata to set is null.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateOverlay(PdfOverlayOperation overlay, int index)
+    {
+        if (overlay.Overlay is null)
+        {
+            yield return $"operation {index}: the document to overlay is null.";
+        }
+
+        if (overlay.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {overlay.PageNumber} is not one-based.";
+        }
+
+        if (!Enum.IsDefined(overlay.Layer))
+        {
+            yield return $"operation {index}: overlay layer '{(int)overlay.Layer}' is not one the engine writes.";
+        }
+
+        if (overlay.Options is not { } overlayOptions)
+        {
+            yield return $"operation {index}: the overlay options are null.";
+        }
+        else
+        {
+            foreach (var problem in overlayOptions.Validate())
+            {
+                yield return $"operation {index}: {problem}";
+            }
+        }
+    }
+
+    private static IEnumerable<string> ValidateStationery(PdfStationeryOperation stationery, int index)
+    {
+        if (stationery.Stationery is null)
+        {
+            yield return $"operation {index}: the stationery to apply is null.";
+            yield break;
+        }
+
+        foreach (var problem in stationery.Stationery.Validate())
+        {
+            yield return $"operation {index}: {problem}";
+        }
+    }
+
+    private static IEnumerable<string> ValidateSetXmp(PdfSetXmpOperation xmp, int index)
+    {
+        if (xmp.Xmp.IsEmpty)
+        {
+            yield return $"operation {index}: the XMP packet is empty.";
+        }
+        else if (!IsWellFormedXml(xmp.Xmp))
+        {
+            yield return $"operation {index}: the XMP packet is not well-formed XML.";
+        }
+    }
+
+    private static IEnumerable<string> ValidateSetOutline(PdfSetOutlineOperation outline, int index)
+    {
+        if (outline.Outline is not { } tree)
+        {
+            yield return $"operation {index}: the outline to set is null.";
+        }
+        else
+        {
+            foreach (var problem in tree.Validate())
+            {
+                yield return $"operation {index}: {problem}";
+            }
+        }
+    }
+
+    private static IEnumerable<string> ValidateSetPageLabels(PdfSetPageLabelsOperation labels, int index)
+    {
+        if (labels.Labels is not { } labeling)
+        {
+            yield return $"operation {index}: the page labels to set are null.";
+        }
+        else
+        {
+            foreach (var problem in labeling.Validate())
+            {
+                yield return $"operation {index}: {problem}";
+            }
+        }
+    }
+
+    private static IEnumerable<string> ValidateSetViewerPreferences(
+        PdfSetViewerPreferencesOperation preferences,
+        int index)
+    {
+        if (preferences.Preferences is not { } viewer)
+        {
+            yield return $"operation {index}: the viewer preferences to set are null.";
+        }
+        else
+        {
+            foreach (var problem in viewer.Validate())
+            {
+                yield return $"operation {index}: {problem}";
+            }
+        }
+    }
+
+    private static IEnumerable<string> ValidateAddAnnotation(PdfAddAnnotationOperation add, int index)
+    {
+        if (add.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {add.PageNumber} is not one-based.";
+        }
+
+        if (add.Annotation is not { } added)
+        {
+            yield return $"operation {index}: the annotation to add is null.";
+            yield break;
+        }
+
+        foreach (var problem in added.Validate())
+        {
+            yield return $"operation {index}: {problem}";
+        }
+    }
+
+    private static IEnumerable<string> ValidateUpdateAnnotation(PdfUpdateAnnotationOperation update, int index)
+    {
+        if (update.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {update.PageNumber} is not one-based.";
+        }
+
+        if (string.IsNullOrWhiteSpace(update.AnnotationId))
+        {
+            yield return $"operation {index}: the identifier of the annotation to update is blank.";
+        }
+
+        if (update.Annotation is not { } replacement)
+        {
+            yield return $"operation {index}: the annotation to write is null.";
+            yield break;
+        }
+
+        foreach (var problem in replacement.Validate())
+        {
+            yield return $"operation {index}: {problem}";
+        }
+    }
+
+    private static IEnumerable<string> ValidateRemoveAnnotation(PdfRemoveAnnotationOperation remove, int index)
+    {
+        if (remove.PageNumber < 1)
+        {
+            yield return $"operation {index}: page number {remove.PageNumber} is not one-based.";
+        }
+
+        if (string.IsNullOrWhiteSpace(remove.AnnotationId))
+        {
+            yield return $"operation {index}: the identifier of the annotation to remove is blank.";
         }
     }
 

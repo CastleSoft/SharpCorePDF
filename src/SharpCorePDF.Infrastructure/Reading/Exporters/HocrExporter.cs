@@ -30,6 +30,12 @@ internal static class HocrExporter
     /// <summary>The namespace of XHTML, which an hOCR document is written in.</summary>
     private const string Namespace = "http://www.w3.org/1999/xhtml";
 
+    /// <summary>The attribute hOCR states a box or a semantic role in.</summary>
+    private const string TitleAttribute = "title";
+
+    /// <summary>The attribute hOCR names an element's role class in.</summary>
+    private const string ClassAttribute = "class";
+
     /// <summary>Writes the document.</summary>
     /// <param name="pages">The pages of the range, in ascending page order.</param>
     /// <param name="destination">The stream the document is written to; it is left open.</param>
@@ -75,11 +81,11 @@ internal static class HocrExporter
     private static void WritePage(XmlWriter writer, LayoutExportPage page)
     {
         Start(writer, "div");
-        Attribute(writer, "class", "ocr_page");
+        Attribute(writer, ClassAttribute, "ocr_page");
         Attribute(writer, "id", string.Create(CultureInfo.InvariantCulture, $"page_{page.PageNumber}"));
         Attribute(
             writer,
-            "title",
+            TitleAttribute,
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"bbox 0 0 {LayoutExportXml.Unit(page.Width)} {LayoutExportXml.Unit(page.Height)}; "
@@ -108,14 +114,14 @@ internal static class HocrExporter
         var id = string.Create(CultureInfo.InvariantCulture, $"{page.PageNumber}_{block.ReadingOrder}");
 
         Start(writer, "div");
-        Attribute(writer, "class", "ocr_carea");
+        Attribute(writer, ClassAttribute, "ocr_carea");
         Attribute(writer, "id", $"block_{id}");
-        Attribute(writer, "title", $"bbox {bbox}");
+        Attribute(writer, TitleAttribute, $"bbox {bbox}");
 
         Start(writer, "p");
-        Attribute(writer, "class", "ocr_par");
+        Attribute(writer, ClassAttribute, "ocr_par");
         Attribute(writer, "id", $"par_{id}");
-        Attribute(writer, "title", $"bbox {bbox}");
+        Attribute(writer, TitleAttribute, $"bbox {bbox}");
 
         for (var index = 0; index < block.Lines.Count; index++)
         {
@@ -140,14 +146,14 @@ internal static class HocrExporter
         int lineNumber)
     {
         Start(writer, "span");
-        Attribute(writer, "class", "ocr_line");
+        Attribute(writer, ClassAttribute, "ocr_line");
         Attribute(
             writer,
             "id",
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"line_{page.PageNumber}_{block.ReadingOrder}_{lineNumber}"));
-        Attribute(writer, "title", $"bbox {Bbox(line.Bounds, page.Height)}");
+        Attribute(writer, TitleAttribute, $"bbox {Bbox(line.Bounds, page.Height)}");
 
         for (var index = 0; index < line.Words.Count; index++)
         {
@@ -178,14 +184,14 @@ internal static class HocrExporter
         int wordNumber)
     {
         Start(writer, "span");
-        Attribute(writer, "class", "ocrx_word");
+        Attribute(writer, ClassAttribute, "ocrx_word");
         Attribute(
             writer,
             "id",
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"word_{page.PageNumber}_{block.ReadingOrder}_{lineNumber}_{wordNumber}"));
-        Attribute(writer, "title", $"bbox {Bbox(word.BoundingBox, page.Height)}");
+        Attribute(writer, TitleAttribute, $"bbox {Bbox(word.BoundingBox, page.Height)}");
         writer.WriteString(LayoutExportXml.Clean(word.Text));
         End(writer);
     }

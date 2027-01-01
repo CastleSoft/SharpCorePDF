@@ -139,13 +139,7 @@ internal sealed partial class AcroFormWriter
             parentOf[number] = parentNumber;
         }
 
-        var partial = dictionary.GetText("T");
-        var name = parentName;
-
-        if (!string.IsNullOrEmpty(partial))
-        {
-            name = parentName is null ? partial : string.Concat(parentName, ".", partial);
-        }
+        var name = QualifiedName(parentName, dictionary.GetText("T"));
         var fieldType = dictionary.GetName("FT") ?? inheritedType;
         var flags = (int)(dictionary.GetInteger("Ff") ?? inheritedFlags);
 
@@ -154,32 +148,7 @@ internal sealed partial class AcroFormWriter
             names.Add(name);
         }
 
-        var widgets = new List<long>();
-        var fieldKids = 0;
-
-        if (reader.ResolveArray(dictionary.Get("Kids")) is { } kids)
-        {
-            foreach (var kid in kids.Items)
-            {
-                var kidDictionary = reader.ResolveDictionary(kid);
-                var isWidget = kidDictionary?.GetName("Subtype") == "Widget"
-                    && string.IsNullOrEmpty(kidDictionary.GetText("T"));
-
-                if (isWidget)
-                {
-                    if (kid is PdfReference widget)
-                    {
-                        widgets.Add(widget.ObjectNumber);
-                        parentOf[widget.ObjectNumber] = number;
-                    }
-
-                    continue;
-                }
-
-                fieldKids++;
-                Walk(kid, name, fieldType, flags, number != 0 ? number : parentNumber, depth + 1);
-            }
-        }
+        var (widgets, fieldKids) = ReadKids(dictionary, name, fieldType, flags, number, parentNumber, depth);
 
         // A field that is its own widget — the usual shape for a single text box — carries the
         // rectangle itself and has no widget kids.
@@ -194,6 +163,88 @@ internal sealed partial class AcroFormWriter
             return;
         }
 
+        AddField(dictionary, name, fieldType, flags, number, widgets);
+    }
+
+    /// <summary>Joins the part of a name a node states to the name of its parent.</summary>
+    /// <param name="parentName">The fully-qualified name of the parent, or <see langword="null"/>.</param>
+    /// <param name="partial">The part of the name the node states.</param>
+    /// <returns>The node's fully-qualified name.</returns>
+    private static string? QualifiedName(string? parentName, string? partial)
+    {
+        if (string.IsNullOrEmpty(partial))
+        {
+            return parentName;
+        }
+
+        return parentName is null ? partial : string.Concat(parentName, ".", partial);
+    }
+
+    /// <summary>Reads the kids of a field node, recording widgets and descending into child fields.</summary>
+    /// <param name="dictionary">The field dictionary.</param>
+    /// <param name="name">The fully-qualified name of the field.</param>
+    /// <param name="fieldType">The field type inherited by its children.</param>
+    /// <param name="flags">The field flags inherited by its children.</param>
+    /// <param name="number">The object number of the field, or zero when it is a direct object.</param>
+    /// <param name="parentNumber">The object number of the parent field, or zero for a root.</param>
+    /// <param name="depth">The depth of the node.</param>
+    /// <returns>The widget object numbers and the number of child fields visited.</returns>
+    private (List<long> Widgets, int FieldKids) ReadKids(
+        PdfDictionary dictionary,
+        string? name,
+        string? fieldType,
+        int flags,
+        long number,
+        long parentNumber,
+        int depth)
+    {
+        var widgets = new List<long>();
+        var fieldKids = 0;
+
+        if (reader.ResolveArray(dictionary.Get("Kids")) is not { } kids)
+        {
+            return (widgets, fieldKids);
+        }
+
+        foreach (var kid in kids.Items)
+        {
+            var kidDictionary = reader.ResolveDictionary(kid);
+            var isWidget = kidDictionary?.GetName("Subtype") == "Widget"
+                && string.IsNullOrEmpty(kidDictionary.GetText("T"));
+
+            if (isWidget)
+            {
+                if (kid is PdfReference widget)
+                {
+                    widgets.Add(widget.ObjectNumber);
+                    parentOf[widget.ObjectNumber] = number;
+                }
+
+                continue;
+            }
+
+            fieldKids++;
+            Walk(kid, name, fieldType, flags, number != 0 ? number : parentNumber, depth + 1);
+        }
+
+        return (widgets, fieldKids);
+    }
+
+    /// <summary>Adds one field to the fields a fill, reset or flatten can address.</summary>
+    /// <param name="dictionary">The field dictionary.</param>
+    /// <param name="name">The fully-qualified name of the field.</param>
+    /// <param name="fieldType">The field type.</param>
+    /// <param name="flags">The field flags.</param>
+    /// <param name="number">The object number of the field.</param>
+    /// <param name="widgets">The object numbers of the widgets of the field.</param>
+    private void AddField(
+        PdfDictionary dictionary,
+        string? name,
+        string fieldType,
+        int flags,
+        long number,
+        List<long> widgets)
+    {
         fields.Add(new FormFieldEntry
         {
             Name = name ?? string.Empty,

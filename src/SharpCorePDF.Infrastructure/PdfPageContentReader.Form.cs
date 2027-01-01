@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
@@ -41,80 +42,145 @@ public sealed partial class PdfPageContentReader
         }
 
         var widgetPages = BuildWidgetPageMap(reader);
-        var visited = new HashSet<long>();
+        var context = new FormFieldReadContext(
+            reader,
+            widgetPages,
+            fields,
+            warnings,
+            new HashSet<long>(),
+            maxDepth);
 
         foreach (var root in roots.Items)
         {
-            ReadField(reader, root, parentName: null, inheritedType: null, widgetPages, fields, warnings, visited, 0, maxDepth);
+            context.ReadField(root, parentName: null, inheritedType: null, depth: 0);
         }
 
         return fields;
     }
 
-    /// <summary>Reads one node of the field tree, which may be a field, a widget, or both.</summary>
-    /// <param name="reader">The document.</param>
-    /// <param name="value">The value of the node.</param>
-    /// <param name="parentName">The fully-qualified name of the parent, or <see langword="null"/>.</param>
-    /// <param name="inheritedType">The field type the parent states, or <see langword="null"/>.</param>
-    /// <param name="widgetPages">The map from widget object numbers to page numbers.</param>
-    /// <param name="fields">The list that receives the fields.</param>
-    /// <param name="warnings">The list that receives the remarks made while reading.</param>
-    /// <param name="visited">The object numbers already read, so a damaged tree cannot loop.</param>
-    /// <param name="depth">The depth of the node.</param>
-    /// <param name="maxDepth">The depth to which the tree is followed before it is reported as cut off.</param>
-    private static void ReadField(
-        PdfFileReader reader,
-        PdfObject? value,
-        string? parentName,
-        string? inheritedType,
-        Dictionary<long, int> widgetPages,
-        List<PdfFormFieldInfo> fields,
-        List<PdfWarning> warnings,
-        HashSet<long> visited,
-        int depth,
-        int maxDepth)
+    /// <summary>Carries the state one form field tree walk shares between its nodes.</summary>
+    private sealed class FormFieldReadContext
     {
-        if (depth > maxDepth)
-        {
-            warnings.Add(new(
-                PdfWarningKind.FormFieldDepthExceeded,
-                $"'{reader.SourceName}': the form field tree is deeper than {maxDepth} levels and was cut off."));
+        private readonly PdfFileReader reader;
+        private readonly Dictionary<long, int> widgetPages;
+        private readonly List<PdfFormFieldInfo> fields;
+        private readonly List<PdfWarning> warnings;
+        private readonly HashSet<long> visited;
+        private readonly int maxDepth;
 
-            return;
+        /// <summary>Initializes a new instance of the <see cref="FormFieldReadContext"/> class.</summary>
+        /// <param name="reader">The document.</param>
+        /// <param name="widgetPages">The map from widget object numbers to page numbers.</param>
+        /// <param name="fields">The list that receives the fields.</param>
+        /// <param name="warnings">The list that receives the remarks made while reading.</param>
+        /// <param name="visited">The object numbers already read, so a damaged tree cannot loop.</param>
+        /// <param name="maxDepth">The depth to which the tree is followed before it is reported as cut off.</param>
+        public FormFieldReadContext(
+            PdfFileReader reader,
+            Dictionary<long, int> widgetPages,
+            List<PdfFormFieldInfo> fields,
+            List<PdfWarning> warnings,
+            HashSet<long> visited,
+            int maxDepth)
+        {
+            this.reader = reader;
+            this.widgetPages = widgetPages;
+            this.fields = fields;
+            this.warnings = warnings;
+            this.visited = visited;
+            this.maxDepth = maxDepth;
         }
 
-        if (value is PdfReference reference && !visited.Add(reference.ObjectNumber))
+        /// <summary>Reads one node of the field tree, which may be a field, a widget, or both.</summary>
+        /// <param name="value">The value of the node.</param>
+        /// <param name="parentName">The fully-qualified name of the parent, or <see langword="null"/>.</param>
+        /// <param name="inheritedType">The field type the parent states, or <see langword="null"/>.</param>
+        /// <param name="depth">The depth of the node.</param>
+        public void ReadField(PdfObject? value, string? parentName, string? inheritedType, int depth)
         {
-            warnings.Add(new(
-                PdfWarningKind.FormFieldUnreadable,
-                $"'{reader.SourceName}': the form field tree repeats object {reference.ObjectNumber}; the branch was skipped."));
+            if (!TryResolveField(value, depth, out var dictionary))
+            {
+                return;
+            }
 
-            return;
+            var name = QualifiedFieldName(parentName, ReadText(reader, dictionary.Get("T")));
+            var fieldType = ReadName(reader, dictionary.Get("FT")) ?? inheritedType;
+            var widgets = new List<PdfWidgetInfo>();
+            var kids = reader.ResolveArray(dictionary.Get("Kids"));
+
+            if (kids is not null)
+            {
+                ReadKids(kids, name, fieldType, widgets, depth);
+            }
+
+            // A field that is its own widget — the usual shape for a single text box — has no widget kids.
+            if (widgets.Count == 0 && dictionary.ContainsKey("Rect"))
+            {
+                widgets.Add(BuildWidget(reader, value, widgetPages));
+            }
+
+            if (string.IsNullOrEmpty(name) && fieldType is null)
+            {
+                return;
+            }
+
+            // A node that only groups children contributes its part of the name and nothing else: the
+            // fields below it carry the fully-qualified names a caller addresses.
+            if (fieldType is null && kids is not null)
+            {
+                return;
+            }
+
+            fields.Add(new PdfFormFieldInfo
+            {
+                Name = name ?? string.Empty,
+                FieldType = fieldType,
+                Value = ReadFieldValue(reader, dictionary.Get("V")),
+                DefaultValue = ReadFieldValue(reader, dictionary.Get("DV")),
+                Flags = (int)(dictionary.GetInteger("Ff") ?? 0),
+                Widgets = widgets,
+            });
         }
 
-        var dictionary = reader.ResolveDictionary(value);
-
-        if (dictionary is null)
+        private bool TryResolveField(PdfObject? value, int depth, [NotNullWhen(true)] out PdfDictionary? dictionary)
         {
-            warnings.Add(new(
-                PdfWarningKind.FormFieldUnreadable,
-                $"'{reader.SourceName}': a form field could not be resolved and was skipped."));
-            return;
+            dictionary = null;
+
+            if (depth > maxDepth)
+            {
+                warnings.Add(new(
+                    PdfWarningKind.FormFieldDepthExceeded,
+                    $"'{reader.SourceName}': the form field tree is deeper than {maxDepth} levels and was cut off."));
+                return false;
+            }
+
+            if (value is PdfReference reference && !visited.Add(reference.ObjectNumber))
+            {
+                warnings.Add(new(
+                    PdfWarningKind.FormFieldUnreadable,
+                    $"'{reader.SourceName}': the form field tree repeats object {reference.ObjectNumber}; the branch was skipped."));
+                return false;
+            }
+
+            dictionary = reader.ResolveDictionary(value);
+
+            if (dictionary is null)
+            {
+                warnings.Add(new(
+                    PdfWarningKind.FormFieldUnreadable,
+                    $"'{reader.SourceName}': a form field could not be resolved and was skipped."));
+                return false;
+            }
+
+            return true;
         }
 
-        var partial = ReadText(reader, dictionary.Get("T"));
-        var name = parentName;
-
-        if (!string.IsNullOrEmpty(partial))
-        {
-            name = parentName is null ? partial : $"{parentName}.{partial}";
-        }
-
-        var fieldType = ReadName(reader, dictionary.Get("FT")) ?? inheritedType;
-        var widgets = new List<PdfWidgetInfo>();
-        var kids = reader.ResolveArray(dictionary.Get("Kids"));
-
-        if (kids is not null)
+        private void ReadKids(
+            PdfArray kids,
+            string? name,
+            string? fieldType,
+            List<PdfWidgetInfo> widgets,
+            int depth)
         {
             foreach (var kid in kids.Items)
             {
@@ -139,37 +205,19 @@ public sealed partial class PdfPageContentReader
                     continue;
                 }
 
-                ReadField(reader, kid, name, fieldType, widgetPages, fields, warnings, visited, depth + 1, maxDepth);
+                ReadField(kid, name, fieldType, depth + 1);
             }
         }
 
-        // A field that is its own widget — the usual shape for a single text box — has no widget kids.
-        if (widgets.Count == 0 && dictionary.ContainsKey("Rect"))
+        private static string? QualifiedFieldName(string? parentName, string? partial)
         {
-            widgets.Add(BuildWidget(reader, value, widgetPages));
-        }
+            if (string.IsNullOrEmpty(partial))
+            {
+                return parentName;
+            }
 
-        if (string.IsNullOrEmpty(name) && fieldType is null)
-        {
-            return;
+            return parentName is null ? partial : $"{parentName}.{partial}";
         }
-
-        // A node that only groups children contributes its part of the name and nothing else: the
-        // fields below it carry the fully-qualified names a caller addresses.
-        if (fieldType is null && kids is not null)
-        {
-            return;
-        }
-
-        fields.Add(new PdfFormFieldInfo
-        {
-            Name = name ?? string.Empty,
-            FieldType = fieldType,
-            Value = ReadFieldValue(reader, dictionary.Get("V")),
-            DefaultValue = ReadFieldValue(reader, dictionary.Get("DV")),
-            Flags = (int)(dictionary.GetInteger("Ff") ?? 0),
-            Widgets = widgets,
-        });
     }
 
     /// <summary>Builds the description of one widget.</summary>

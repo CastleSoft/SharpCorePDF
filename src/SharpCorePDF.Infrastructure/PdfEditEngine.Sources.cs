@@ -43,28 +43,12 @@ public sealed partial class PdfEditEngine
 
                 if (operation is PdfStationeryOperation { Stationery: { } templates })
                 {
-                    foreach (var assignment in templates.Assignments)
-                    {
-                        await OpenStationeryAsync(
-                            assignment.Source,
-                            assignment.Password,
-                            stationery,
-                            readers,
-                            warnings,
-                            cancellationToken).ConfigureAwait(false);
-                    }
-
-                    if (templates.Default is { } fallback)
-                    {
-                        await OpenStationeryAsync(
-                            fallback.Source,
-                            fallback.Password,
-                            stationery,
-                            readers,
-                            warnings,
-                            cancellationToken).ConfigureAwait(false);
-                    }
-
+                    await OpenStationeryTemplatesAsync(
+                        templates,
+                        stationery,
+                        readers,
+                        warnings,
+                        cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -97,6 +81,42 @@ public sealed partial class PdfEditEngine
             }
 
             throw;
+        }
+    }
+
+    /// <summary>Opens every stationery document a stationery operation names, in assignment order.</summary>
+    /// <param name="templates">The stationery templates of the operation.</param>
+    /// <param name="stationery">The documents opened for stationery so far, by source.</param>
+    /// <param name="readers">The documents of the edit, which each new reader is appended to.</param>
+    /// <param name="warnings">The list that receives the remarks of the documents that were read.</param>
+    /// <param name="cancellationToken">A token to cancel the edit.</param>
+    private async Task OpenStationeryTemplatesAsync(
+        PdfStationery templates,
+        Dictionary<IPdfContentSource, PdfFileReader> stationery,
+        List<PdfFileReader> readers,
+        List<PdfWarning> warnings,
+        CancellationToken cancellationToken)
+    {
+        foreach (var assignment in templates.Assignments)
+        {
+            await OpenStationeryAsync(
+                assignment.Source,
+                assignment.Password,
+                stationery,
+                readers,
+                warnings,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (templates.Default is { } fallback)
+        {
+            await OpenStationeryAsync(
+                fallback.Source,
+                fallback.Password,
+                stationery,
+                readers,
+                warnings,
+                cancellationToken).ConfigureAwait(false);
         }
     }
 

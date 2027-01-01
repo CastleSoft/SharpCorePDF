@@ -76,6 +76,7 @@ public sealed partial class PdfEditEngine
         var slots = page.AnnotationSlots ??= ResolveSlots(page, pageNumber);
         var kept = new List<AnnotationSlot>(slots.Count);
         var regenerated = false;
+        var session = new AnnotationWriteSession(writer, context, layout, warnings);
 
         foreach (var slot in slots)
         {
@@ -87,8 +88,7 @@ public sealed partial class PdfEditEngine
 
             if (change.WrittenNumber == 0)
             {
-                change.WrittenNumber = WriteAnnotation(
-                    writer, page, change, context, layout, pageNumber, warnings, ref regenerated);
+                change.WrittenNumber = WriteAnnotation(page, change, pageNumber, ref regenerated, session);
             }
 
             if (change.WrittenNumber != 0)
