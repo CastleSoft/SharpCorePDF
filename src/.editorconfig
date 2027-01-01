@@ -86,3 +86,9 @@ dotnet_diagnostic.S2365.severity = none
 # them; an interface would let an arbitrary type claim to be cell content the engine cannot paint.
 [**/Authoring/Reports/PdfReportTableVisual.cs]
 dotnet_diagnostic.S2094.severity = none
+
+# S107: ImagePixels.Of takes eight independent descriptors of one decoded image payload. Its callers
+# live outside the Pdf folder (PdfPageContentReader.Images and the LZW filter tests), so bundling them
+# into a parameter object would change the internal call surface beyond this refactor's scope.
+[**/Pdf/ImagePixels.cs]
+dotnet_diagnostic.S107.severity = none
