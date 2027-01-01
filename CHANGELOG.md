@@ -6,6 +6,15 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ### Added
 
+- **Workflow quickstarts and footprint tracking (issue #85).** `docs/quickstarts.md` and manual
+  chapter 29 give task-focused guides for merging PDFs with a logo cover page, reading a large PDF with
+  low memory, generating a large report (in-memory versus bounded-memory streaming, `{pages}` two-pass
+  behavior, memory caveats and report budgets) and choosing the right package/API; the runnable examples
+  `facade-merge`, `large-pdf` and `streaming-report` back the snippets. The measured
+  package/dependency/API footprint is recorded in `docs/footprint.md`, summarized on the competitive
+  scoreboard, reproducible with `docs/tools/footprint.py`, and tied into the release checklist as gate
+  G10 and the contribution guidance. The manual is rebuilt with the new chapter and resource-limit
+  section.
 - **Uniform resource-limit metadata and errors (issue #84).** Every quota refusal now carries
   machine-readable `PdfLimitInfo` metadata (`LimitName` from `PdfLimitNames`, `Stage` from
   `PdfLimitStages`, `Operation`, `SourceName`, actual and configured values with unit, and `Remedy`)

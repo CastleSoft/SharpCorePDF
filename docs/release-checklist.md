@@ -66,6 +66,26 @@ is the first time the entry-point id is claimed, and G0 is what decided it. It w
 | G7 | The tag equals `<Version>` | a tag must name the version, prerelease suffix included | **Yes** — `v1.0.0` names `<Version>` `1.0.0`, and `publish.yml` refuses a mismatch | `v` + the exact `<Version>` |
 | G8 | The published packages install and open a document | the feed page is not the product | **Yes, 2026-10-17** — `1.0.0` installed from nuget.org into an empty `net11.0` console app; `AddSharpCorePDF()`, a merge of two sources (3 pages, 1,976 bytes, PDF 1.7, 0 warnings) and an inspection of the output that reported it readable with outlines | G8 below |
 | G9 | The quality gate is green on the commit being released | a release is the one build nobody re-runs; the coverage and the analysis have to be true of the tree, not of a branch it came from | **Yes, enforced twice** — `ci.yml` fails on the gate, and `publish.yml` reads it again for the tagged commit before it packs anything; see G9 below | keep it green; tag the commit whose analysis is the newest on `main` |
+| G10 | The package, dependency and public-API footprint is reviewed and recorded | growth in package count, dependencies or public surface is visible rather than accidental, and small consumers keep a documented slim path | **Yes, 2027-01-01 (epic #72)** — `docs/footprint.md` records five packages, 2,755,544 bytes of `.nupkg`, 3 direct NuGet dependency ids (net10.0 only), 325 public types and 4,354 public API snapshot entries, with the transitive probe and reproducible script | re-run `docs/tools/footprint.py` at each version bump and update `docs/footprint.md` and the scoreboard summary; new package IDs, runtime dependencies or target frameworks need an issue and ADR first (`docs/adr/0014-package-and-dependency-strategy.md`) |
+
+## G10 — the footprint is measured, not accidental
+
+Every release re-runs the footprint commands and records the result in
+[`docs/footprint.md`](footprint.md) with its version and date:
+
+```powershell
+dotnet pack .\SharpCorePDF.slnx -c Release -o .\artifacts\packages
+python .\docs\tools\footprint.py --packages .\artifacts\packages --markdown
+```
+
+The review question is not "did it grow?" but "was the growth deliberate?". A new package ID, a new
+runtime dependency (including a new `Microsoft.Extensions.*` reference), a new target framework, a
+change to `IsTrimmable`/`IsAotCompatible` or a large public-API addition needs an issue and an ADR before
+the version bump, per `CONTRIBUTING.md` ("Changes that need an issue first") and ADR-0014. The
+task-focused quickstarts in [`docs/quickstarts.md`](quickstarts.md) are the package/API selection guide
+that must stay in step with the footprint table. The 2027-01-01 measurement for epic #72 is in
+[`docs/footprint.md`](footprint.md) and the summary in
+[`docs/competitive-scoreboard.md`](competitive-scoreboard.md).
 
 ## The 1.1 boundary amendment (CA-001)
 

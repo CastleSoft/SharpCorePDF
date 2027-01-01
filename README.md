@@ -331,10 +331,37 @@ Every package carries the logo as its package icon and embeds this README, so th
 it is the introduction you are reading. nuget.org renders images only from a list of trusted hosts and
 cannot resolve relative paths, which is why the logo and the links in this file are absolute URLs.
 
+## Quickstarts
+
+The task-focused quickstarts live in
+[docs/quickstarts.md](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/quickstarts.md):
+merge PDFs with a logo cover page (up to 100 files per session by default), read a large PDF with low
+memory, generate a large report (in-memory versus bounded-memory streaming), and choose the right
+package and API. Each is backed by a runnable example (`facade-merge`, `large-pdf`,
+`streaming-report`). Resource limits and their machine-readable metadata are in
+[docs/limits.md](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/limits.md), and the
+measured package/dependency/API footprint is in
+[docs/footprint.md](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/footprint.md).
+
+```csharp
+using SharpCorePDF.Facade;
+
+var options = PdfFacadeOptions.Default.WithFixedIdentity(
+    new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+    "00112233445566778899AABBCCDDEEFF");
+
+var result = await PdfTasks.MergeFilesAsync(
+    ["summary.pdf", "appendix.pdf"],
+    "combined.pdf",
+    new PdfCoverPage { Title = "Monthly report", LogoPath = "logo.png", Author = "Contoso" },
+    options,
+    cancellationToken);
+```
+
 ## Examples
 
 [`examples/SharpCorePDF.Examples`](https://github.com/MPCoreDeveloper/SharpCorePDF/tree/main/examples/SharpCorePDF.Examples)
-is a console app with twenty-three runnable examples. Every snippet on this page is code that compiles and
+is a console app with twenty-five runnable examples. Every snippet on this page is code that compiles and
 executes there:
 
 ```powershell
@@ -346,6 +373,8 @@ dotnet run --project .\examples\SharpCorePDF.Examples -- errors options  # sever
 | Example | Shows |
 | --- | --- |
 | `facade-merge` | The task facade: three files merged behind a generated logo cover in one call, then inspected and read back, with a limit refusal shown. |
+| `large-pdf` | Reading with the seek-based low-memory path enabled and explicit `MaxSourceBytes`, `MaxSeekReadBytes` and `SeekReadTimeout` budgets. |
+| `streaming-report` | A multi-page statement (120 page groups) streamed to a file with `PdfTasks.RenderReportToFileAsync`, Flate compression, explicit report quotas and a two-pass `{page} of {pages}` footer. |
 | `merge-files` | Three documents from disk into one file, and what each source contributed. |
 | `select-pages` | `3,1`, `2-`, `-2` and `2,2,1`: a selection is an order rather than a set, and it can be built in code too. |
 | `merge-streams` | A source that is an upload stream, and one that is already a `byte[]`. |
@@ -377,7 +406,7 @@ walks through each one.
 ## Documentation
 
 The [manual](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/README.md) is the long-form
-guide to the API: twenty-nine chapters, from the first merge to encryption, inspection, dependency
+guide to the API: thirty chapters, from the first merge to encryption, inspection, dependency
 injection, the architecture, authoring a page with content-stream compression and the forward-only streaming
 writer, a cookbook of complete recipes, editing an existing document (including over/under layers and the
 stationery plan), extraction, layout analysis, the object graph, digital signatures, archival output, the

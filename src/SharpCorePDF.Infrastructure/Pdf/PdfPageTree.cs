@@ -144,7 +144,7 @@ internal static class PdfPageTree
             {
                 var maxPages = reader.Options.MaxPagesPerSource;
 
-                if (result.Pages.Count >= maxPages)
+                if (maxPages > 0 && result.Pages.Count >= maxPages)
                 {
                     throw PdfLimitInfo.Attach(
                         new PdfSourceFormatException(
