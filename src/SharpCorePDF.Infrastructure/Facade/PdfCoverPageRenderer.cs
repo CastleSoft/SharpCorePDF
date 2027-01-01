@@ -27,7 +27,30 @@ internal static class PdfCoverPageRenderer
         ArgumentNullException.ThrowIfNull(options);
 
         var hasLogo = cover.LogoBytes is not null || !string.IsNullOrWhiteSpace(cover.LogoPath);
+        ValidateCover(cover, hasLogo);
 
+        var logo = cover.LogoBytes
+            ?? (hasLogo ? await File.ReadAllBytesAsync(cover.LogoPath!, cancellationToken).ConfigureAwait(false) : (ReadOnlyMemory<byte>?)null);
+
+        var title = PdfTypeface.Standard(StandardFont.HelveticaBold);
+        var text = PdfTypeface.Standard(StandardFont.Helvetica);
+        var contentWidth = Math.Max(1d, cover.PageSize.WidthPoints - (2d * Margin));
+        var builder = PdfDocumentBuilder
+            .Create(options.Authoring)
+            .WithMetadata(new PdfMetadata
+            {
+                Title = cover.Title,
+                Author = cover.Author,
+                Subject = cover.Subject,
+                Creator = string.IsNullOrWhiteSpace(cover.Creator) ? "SharpCorePDF" : cover.Creator,
+            })
+            .AddPage(cover.PageSize, canvas => DrawCover(canvas, cover, logo, title, text, contentWidth));
+
+        return builder.ToArray();
+    }
+
+    private static void ValidateCover(PdfCoverPage cover, bool hasLogo)
+    {
         if (cover.LogoBytes is not null && !string.IsNullOrWhiteSpace(cover.LogoPath))
         {
             throw new ArgumentException("A cover states either LogoPath or LogoBytes, not both.", nameof(cover));
@@ -59,77 +82,58 @@ internal static class PdfCoverPageRenderer
                 cover.LogoHeight,
                 "The logo width and height must be finite and greater than zero.");
         }
+    }
 
-        var logo = cover.LogoBytes
-            ?? (hasLogo ? await File.ReadAllBytesAsync(cover.LogoPath!, cancellationToken).ConfigureAwait(false) : (ReadOnlyMemory<byte>?)null);
+    private static void DrawCover(
+        PdfPageCanvas canvas,
+        PdfCoverPage cover,
+        ReadOnlyMemory<byte>? logo,
+        PdfTypeface title,
+        PdfTypeface text,
+        double contentWidth)
+    {
+        var y = 180d;
 
-        var title = PdfTypeface.Standard(StandardFont.HelveticaBold);
-        var text = PdfTypeface.Standard(StandardFont.Helvetica);
-        var contentWidth = Math.Max(1d, cover.PageSize.WidthPoints - (2d * Margin));
-        var builder = PdfDocumentBuilder
-            .Create(options.Authoring)
-            .WithMetadata(new PdfMetadata
+        if (logo is { } image)
+        {
+            canvas.DrawImage(image, cover.LogoX, cover.LogoY, cover.LogoWidth, cover.LogoHeight);
+            y = Math.Max(y, cover.LogoY + cover.LogoHeight + 36d);
+        }
+
+        DrawSection(canvas, cover.Title, contentWidth, new SectionStyle(title, TitleSize, 34d, 12d), ref y);
+        DrawSection(canvas, cover.Subtitle, contentWidth, new SectionStyle(text, SubtitleSize, 20d, 16d), ref y);
+        DrawSection(canvas, cover.Body, contentWidth, new SectionStyle(text, BodySize, 16d, 0d), ref y);
+    }
+
+    private readonly record struct SectionStyle(
+        PdfTypeface Typeface,
+        double FontSize,
+        double LineHeight,
+        double GapAfter);
+
+    private static void DrawSection(
+        PdfPageCanvas canvas,
+        string? text,
+        double contentWidth,
+        SectionStyle style,
+        ref double y)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        foreach (var line in Wrap(text, style.Typeface, style.FontSize, contentWidth))
+        {
+            if (line.Length > 0)
             {
-                Title = cover.Title,
-                Author = cover.Author,
-                Subject = cover.Subject,
-                Creator = string.IsNullOrWhiteSpace(cover.Creator) ? "SharpCorePDF" : cover.Creator,
-            })
-            .AddPage(cover.PageSize, canvas =>
-            {
-                var y = 180d;
+                canvas.DrawText(line, Margin, y, style.Typeface, style.FontSize);
+            }
 
-                if (logo is { } image)
-                {
-                    canvas.DrawImage(image, cover.LogoX, cover.LogoY, cover.LogoWidth, cover.LogoHeight);
-                    y = Math.Max(y, cover.LogoY + cover.LogoHeight + 36d);
-                }
+            y += style.LineHeight;
+        }
 
-                if (!string.IsNullOrWhiteSpace(cover.Title))
-                {
-                    foreach (var line in Wrap(cover.Title, title, TitleSize, contentWidth))
-                    {
-                        if (line.Length > 0)
-                        {
-                            canvas.DrawText(line, Margin, y, title, TitleSize);
-                        }
-
-                        y += 34d;
-                    }
-
-                    y += 12d;
-                }
-
-                if (!string.IsNullOrWhiteSpace(cover.Subtitle))
-                {
-                    foreach (var line in Wrap(cover.Subtitle, text, SubtitleSize, contentWidth))
-                    {
-                        if (line.Length > 0)
-                        {
-                            canvas.DrawText(line, Margin, y, text, SubtitleSize);
-                        }
-
-                        y += 20d;
-                    }
-
-                    y += 16d;
-                }
-
-                if (!string.IsNullOrWhiteSpace(cover.Body))
-                {
-                    foreach (var line in Wrap(cover.Body, text, BodySize, contentWidth))
-                    {
-                        if (line.Length > 0)
-                        {
-                            canvas.DrawText(line, Margin, y, text, BodySize);
-                        }
-
-                        y += 16d;
-                    }
-                }
-            });
-
-        return builder.ToArray();
+        y += style.GapAfter;
     }
 
     private static List<string> Wrap(string text, PdfTypeface typeface, double fontSize, double maxWidth)
