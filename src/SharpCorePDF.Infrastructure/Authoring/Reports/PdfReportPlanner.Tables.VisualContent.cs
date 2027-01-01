@@ -51,17 +51,7 @@ internal sealed partial class PdfReportPlanner
         (double Left, double Top, double Width, double Height) content,
         PdfReportVisualTable grid)
     {
-        var textBackground = entry.Cell.TextStyle.Background;
-
-        if (!textBackground.IsNone && content.Width > GeometryTolerance && content.Height > GeometryTolerance)
-        {
-            EmitVisualRectangle(
-                content.Left,
-                content.Top,
-                content.Left + content.Width,
-                content.Top + content.Height,
-                VisualFillPaint(textBackground));
-        }
+        EmitVisualTextBackground(entry, content);
 
         if (content.Width <= GeometryTolerance)
         {
@@ -79,57 +69,77 @@ internal sealed partial class PdfReportPlanner
             && target is IPdfReportVisualFastTarget fastText
             && entry.Cell.Cell.Content is PdfReportTextContent singleContent)
         {
-            var startLine = entry.IsSplitChunk ? entry.StartLine : 0;
-            var lineLimit = entry.IsSplitChunk ? entry.LineCount : 1;
-            var linesToDraw = Math.Max(0, Math.Min(lineLimit, 1 - startLine));
-
-            if (linesToDraw == 0)
-            {
-                return;
-            }
-
-            var ascent = PdfReportVisualGeometry.Ascent(style);
-            var blockHeight = entry.IsSplitChunk
-                ? linesToDraw * entry.Metrics.LineHeight
-                : entry.Metrics.LineHeight;
-            var verticalOffset = 0d;
-
-            if (!entry.IsSplitChunk && content.Height > GeometryTolerance && blockHeight < content.Height)
-            {
-                verticalOffset = entry.Cell.VerticalAlignment switch
-                {
-                    PdfReportVerticalAlignment.Center => (content.Height - blockHeight) / 2d,
-                    PdfReportVerticalAlignment.Bottom => content.Height - blockHeight,
-                    _ => 0d,
-                };
-            }
-
-            var baseline = content.Top + verticalOffset + ascent;
-            var startX = content.Left + entry.Metrics.SingleLineStartX;
-            fastText.AddVisualTextSpan(style, singleContent.Text, startX, baseline);
-
-            if (decorationStroke is null || entry.Metrics.SingleLineWidth <= 0d)
-            {
-                return;
-            }
-
-            var endX = startX + entry.Metrics.SingleLineWidth;
-
-            if (entry.Cell.TextStyle.Underline)
-            {
-                var underlineY = baseline + (style.FontSize * 0.1d);
-                EmitVisualLine(startX, underlineY, endX, underlineY, decorationStroke);
-            }
-
-            if (entry.Cell.TextStyle.StrikeThrough)
-            {
-                var strikeY = baseline - (style.FontSize * 0.3d);
-                EmitVisualLine(startX, strikeY, endX, strikeY, decorationStroke);
-            }
-
+            EmitSingleLineVisualText(entry, content, style, decorationStroke, fastText, singleContent);
             return;
         }
 
+        EmitWrappedVisualText(entry, content, style, decorationStroke);
+        _ = grid;
+    }
+
+    private void EmitVisualTextBackground(
+        PdfReportVisualPageCell entry,
+        (double Left, double Top, double Width, double Height) content)
+    {
+        var textBackground = entry.Cell.TextStyle.Background;
+
+        if (!textBackground.IsNone && content.Width > GeometryTolerance && content.Height > GeometryTolerance)
+        {
+            EmitVisualRectangle(
+                content.Left,
+                content.Top,
+                content.Left + content.Width,
+                content.Top + content.Height,
+                VisualFillPaint(textBackground));
+        }
+    }
+
+    private void EmitSingleLineVisualText(
+        PdfReportVisualPageCell entry,
+        (double Left, double Top, double Width, double Height) content,
+        PdfTextStyle style,
+        PdfStroke? decorationStroke,
+        IPdfReportVisualFastTarget fastText,
+        PdfReportTextContent singleContent)
+    {
+        var startLine = entry.IsSplitChunk ? entry.StartLine : 0;
+        var lineLimit = entry.IsSplitChunk ? entry.LineCount : 1;
+        var linesToDraw = Math.Max(0, Math.Min(lineLimit, 1 - startLine));
+
+        if (linesToDraw == 0)
+        {
+            return;
+        }
+
+        var ascent = PdfReportVisualGeometry.Ascent(style);
+        var blockHeight = entry.IsSplitChunk
+            ? linesToDraw * entry.Metrics.LineHeight
+            : entry.Metrics.LineHeight;
+        var verticalOffset = ResolveVerticalOffset(entry, content.Height, blockHeight);
+        var baseline = content.Top + verticalOffset + ascent;
+        var startX = content.Left + entry.Metrics.SingleLineStartX;
+        fastText.AddVisualTextSpan(style, singleContent.Text, startX, baseline);
+
+        if (decorationStroke is null || entry.Metrics.SingleLineWidth <= 0d)
+        {
+            return;
+        }
+
+        EmitTextDecorations(
+            entry,
+            style,
+            decorationStroke,
+            startX,
+            startX + entry.Metrics.SingleLineWidth,
+            baseline);
+    }
+
+    private void EmitWrappedVisualText(
+        PdfReportVisualPageCell entry,
+        (double Left, double Top, double Width, double Height) content,
+        PdfTextStyle style,
+        PdfStroke? decorationStroke)
+    {
         var layout = entry.Metrics.Layout;
 
         if (layout is null)
@@ -150,17 +160,7 @@ internal sealed partial class PdfReportPlanner
         var layoutBlockHeight = entry.IsSplitChunk
             ? layoutLinesToDraw * layout.LineHeight
             : layout.LineCount * layout.LineHeight;
-        var layoutVerticalOffset = 0d;
-
-        if (!entry.IsSplitChunk && content.Height > GeometryTolerance && layoutBlockHeight < content.Height)
-        {
-            layoutVerticalOffset = entry.Cell.VerticalAlignment switch
-            {
-                PdfReportVerticalAlignment.Center => (content.Height - layoutBlockHeight) / 2d,
-                PdfReportVerticalAlignment.Bottom => content.Height - layoutBlockHeight,
-                _ => 0d,
-            };
-        }
+        var layoutVerticalOffset = ResolveVerticalOffset(entry, content.Height, layoutBlockHeight);
 
         for (var offset = 0; offset < layoutLinesToDraw; offset++)
         {
@@ -174,22 +174,47 @@ internal sealed partial class PdfReportPlanner
             }
 
             var startX = content.Left + line.Start.X;
-            var endX = startX + line.Width;
+            EmitTextDecorations(entry, style, decorationStroke, startX, startX + line.Width, baseline);
+        }
+    }
 
-            if (entry.Cell.TextStyle.Underline)
+    private static double ResolveVerticalOffset(
+        PdfReportVisualPageCell entry,
+        double contentHeight,
+        double blockHeight)
+    {
+        if (!entry.IsSplitChunk && contentHeight > GeometryTolerance && blockHeight < contentHeight)
+        {
+            return entry.Cell.VerticalAlignment switch
             {
-                var underlineY = baseline + (style.FontSize * 0.1d);
-                EmitVisualLine(startX, underlineY, endX, underlineY, decorationStroke);
-            }
-
-            if (entry.Cell.TextStyle.StrikeThrough)
-            {
-                var strikeY = baseline - (style.FontSize * 0.3d);
-                EmitVisualLine(startX, strikeY, endX, strikeY, decorationStroke);
-            }
+                PdfReportVerticalAlignment.Center => (contentHeight - blockHeight) / 2d,
+                PdfReportVerticalAlignment.Bottom => contentHeight - blockHeight,
+                _ => 0d,
+            };
         }
 
-        _ = grid;
+        return 0d;
+    }
+
+    private void EmitTextDecorations(
+        PdfReportVisualPageCell entry,
+        PdfTextStyle style,
+        PdfStroke decorationStroke,
+        double startX,
+        double endX,
+        double baseline)
+    {
+        if (entry.Cell.TextStyle.Underline)
+        {
+            var underlineY = baseline + (style.FontSize * 0.1d);
+            EmitVisualLine(startX, underlineY, endX, underlineY, decorationStroke);
+        }
+
+        if (entry.Cell.TextStyle.StrikeThrough)
+        {
+            var strikeY = baseline - (style.FontSize * 0.3d);
+            EmitVisualLine(startX, strikeY, endX, strikeY, decorationStroke);
+        }
     }
 
     private void EmitVisualImage(
