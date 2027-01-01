@@ -298,7 +298,9 @@ runs need; it does not hide them:
 
 ## Four-engine measurement (2027-01-01)
 
-This is the current four-engine run. The older sections below are historical baselines from earlier
+This is the four-engine run recorded for the 1.14.0 release on 2027-01-01; the current 1.15.0
+large-file head-to-head is above, and the previous-release-vs-current comparison is below. The older
+sections after this chapter are historical baselines from earlier
 SharpCorePDF versions and are kept as history; they used different package versions, GC modes and
 machines, so do not compare an absolute millisecond across chapters. The public
 [SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0 comparison report](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)
@@ -403,46 +405,48 @@ The legacy DejaVu and ten-page merge rows remain three-engine comparisons: `crea
 22,056 KiB / 80,715 B; PDFsharp 5.72 ms / 2,662 KiB / 79,594 B). OpenNetPDF is n/a there for the
 `PDF-012` Cmap refusal and the Type1 `PDF-030` refusal plus its fixed `ImportPages` AggregateWork cap.
 
-### Previous release vs current code (1.13.0 → 1.14.0)
+### Previous release vs current code (1.14.0 → 1.15.0)
 
-The current tree (`087a774`) has no product-source diff against the published 1.14.0 tag (`bb2281e`):
-only documentation and this harness changed after the release. To see whether 1.14.0 regressed
-against the previous release, tag `v1.13.0` was extracted to a temporary tree outside this repository,
-the current harness was copied into it, built Release (0 warnings, 0 errors), and run back-to-back on
-the same machine and server-GC recipe (`--engine SharpCorePDF --warmups 2 --iterations 5 --skip-correctness`),
-alternating 1.14.0 / 1.13.0 / 1.13.0 / 1.14.0, plus a labelled-correctness run per version. The
-1.13.0 process reported itself as `SharpCorePDF 1.13.0`.
+The previous published release is 1.14.0 (`v1.14.0` tag, `bb2281e`); the current `main` tree in this
+review is the 1.15.0 release preparation (`Version` 1.15.0, commit `76266a0` at measurement). To see
+whether the current code is actually better than the previous release, tag `v1.14.0` was extracted to
+a temporary tree outside this repository with the same standard-scenario harness snapshot, built
+Release (0 warnings, 0 errors), and run back-to-back against the current worktree on the same machine
+and server-GC recipe (`--engine SharpCorePDF --warmups 2 --iterations 5 --skip-correctness`),
+alternating 1.15.0 / 1.14.0 / 1.14.0 / 1.15.0, plus a labelled-correctness run per version. The two
+runs reported themselves as `SharpCorePDF 1.15.0+76266a0…` and `SharpCorePDF 1.14.0`.
 
-All 14 scenarios produced identical work summaries and identical output bytes. Median allocations were
-identical on 22 of 28 paired rows and differed by at most 192 bytes (≤0.03%) on the other 6. Labelled
-correctness was identical: 5/5 documents, 100% character recall, 90.20% word F1, 100% box agreement,
-IoU and reading order. Wall times below are the two paired medians per version and the average of the
-two paired deltas; the deltas run from −9.4% to +10.7% with no consistent direction, so wall clock is
-noise on this machine rather than a regression or a win:
+All 14 scenarios produced identical work summaries and identical output bytes, and correctness was
+identical: 5/5 documents, 100% character recall, 90.20% word F1, 100% box agreement, IoU and reading
+order. The measured change is in allocation: creation is **~41–47% lower** in 1.15.0, while extraction
+is unchanged to within 48 bytes and merge moves by 640 bytes (0.04–0.05%, negligible). Wall times below
+are the two paired medians per version and the average of the two paired deltas; they run from −16.8%
+to +15.4% with no consistent direction, so wall clock is machine noise rather than a win or a
+regression:
 
-| Scenario | 1.13.0 median range (ms) | 1.14.0 median range (ms) | Average paired delta |
-| --- | ---: | ---: | ---: |
-| `text-200-all` | 50.66–58.50 | 49.59–60.67 | +0.8% |
-| `text-200-all-warm` | 38.79–41.09 | 37.99–38.12 | −4.6% |
-| `text-200-pages-1-10` | 4.37–4.42 | 4.13–4.25 | −4.6% |
-| `create-10x20-truetype` | 3.79–3.83 | 3.51–4.15 | +0.5% |
-| `text-200-all-blocks-docstrum` | 83.48–84.50 | 81.10–82.04 | −2.9% |
-| `merge-10x10` | 4.00–4.19 | 4.26–4.26 | +4.0% |
-| `extract-1-inline-image-1mb` | 2.98–3.08 | 3.30–3.40 | +10.7% |
-| `text-200-two-questions` | 48.46–54.93 | 48.39–48.49 | −5.9% |
-| `truetype-text-200-all` | 50.60–51.95 | 49.75–53.07 | +0.2% |
-| `truetype-text-200-all-warm` | 50.50–51.26 | 49.98–50.97 | −0.8% |
-| `truetype-text-200-pages-1-10` | 4.79–4.93 | 4.96–5.35 | +6.1% |
-| `truetype-text-200-two-questions` | 76.58–77.76 | 67.55–72.23 | −9.4% |
-| `create-10x20-truetype-lato` | 4.92–5.27 | 5.14–5.44 | +3.7% |
-| `merge-10x5-truetype` | 3.62–3.84 | 3.46–3.78 | −3.1% |
+| Scenario | 1.14.0 median range (ms) | 1.15.0 median range (ms) | Average paired delta | Median allocated (1.14.0 → 1.15.0) |
+| --- | ---: | ---: | ---: | ---: |
+| `text-200-all` | 54.90–61.77 | 53.53–56.44 | −5.6% | 29,932,744 → 29,932,792 B |
+| `text-200-all-warm` | 40.55–52.87 | 42.01–43.59 | −6.5% | 29,932,768 → 29,932,792 B |
+| `text-200-pages-1-10` | 4.31–5.46 | 4.22–4.42 | −10.5% | 2,197,096 → 2,197,120 B |
+| `create-10x20-truetype` | 3.98–5.32 | 4.03–4.88 | −3.5% | **745,264 → 396,824 B (−46.8%)** |
+| `text-200-all-blocks-docstrum` | 82.62–84.22 | 79.64–94.61 | +4.4% | 33,572,416 → 33,572,440 B |
+| `merge-10x10` | 3.92–4.38 | 3.77–5.18 | +9.1% | 1,577,192 → 1,577,832 B (+0.04%) |
+| `extract-1-inline-image-1mb` | 2.81–3.40 | 2.81–3.06 | −4.2% | 2,121,256 → 2,121,280 B |
+| `text-200-two-questions` | 45.98–51.44 | 44.37–64.73 | +13.5% | 43,521,584 → 43,521,552 B |
+| `truetype-text-200-all` | 47.86–48.27 | 48.67–53.47 | +6.3% | 36,166,744 → 36,166,712 B |
+| `truetype-text-200-all-warm` | 47.68–49.52 | 48.23–64.20 | +15.4% | 36,166,768 → 36,166,736 B |
+| `truetype-text-200-pages-1-10` | 4.82–4.84 | 4.90–5.34 | +5.9% | 2,524,224 → 2,524,248 B |
+| `truetype-text-200-two-questions` | 76.47–121.15 | 76.75–97.84 | −9.4% | 49,755,528 → 49,755,552 B |
+| `create-10x20-truetype-lato` | 5.49–5.70 | 5.97–6.07 | +7.5% | **871,432 → 517,416 B (−40.6%)** |
+| `merge-10x5-truetype` | 4.72–5.74 | 3.93–4.62 | −16.8% | 1,189,664 → 1,190,304 B (+0.05%) |
 
-What this does and does not show: the shared extraction, creation and merge hot paths are
-allocation-for-allocation unchanged between 1.13.0 and 1.14.0, with no correctness regression. The
-1.14.0 report additions (visual tables, rich flow, page templates/composition, streaming report
-rendering with links/outlines/XMP) are new code paths not exercised by these legacy scenarios; their
-measured cost and limits are recorded in `docs/measurements.md` §16–§21 and the public comparison
-report above.
+What this does and does not show: current 1.15.0 is measurably better than 1.14.0 on creation
+allocation (roughly 41–47% less transient managed memory for the same pages, text and output bytes),
+neutral on extraction and merge allocations, and unchanged on correctness and output bytes. The
+1.15.0-specific report, streaming-navigation and large-file improvements are measured separately in
+`docs/measurements.md` §22–§24 and in [Large-file low-memory reading](#large-file-low-memory-reading-epic-70-2027-01-01)
+above; they are additional code paths rather than changes to these older scenarios.
 
 ### Captured output validation
 
