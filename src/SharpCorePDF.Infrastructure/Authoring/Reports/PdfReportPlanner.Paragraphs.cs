@@ -45,7 +45,7 @@ internal sealed partial class PdfReportPlanner
 
                 if (remaining <= capacity)
                 {
-                    PlaceLines(remaining);
+                    PlaceWalkerLines(style, remaining, lineHeight, ascent);
                     break;
                 }
 
@@ -56,7 +56,7 @@ internal sealed partial class PdfReportPlanner
                     continue;
                 }
 
-                PlaceLines(take);
+                PlaceWalkerLines(style, take, lineHeight, ascent);
                 index += take;
 
                 if (index < lineCount)
@@ -66,30 +66,30 @@ internal sealed partial class PdfReportPlanner
             }
 
             CursorY += options.SpaceAfter;
-
-            void PlaceLines(int count)
-            {
-                var top = CursorY;
-
-                for (var offset = 0; offset < count; offset++)
-                {
-                    if (!walker.NextLine())
-                    {
-                        throw new InvalidOperationException(
-                            "The paragraph line walker ended before the line count it reported.");
-                    }
-
-                    ChargeWalkerBudget(walker);
-                    PlaceWalkerLine(style, ContentLeft, top + (offset * lineHeight) + ascent);
-                }
-
-                CursorY = top + (count * lineHeight);
-            }
         }
         finally
         {
             ReleaseWalkerBudget();
         }
+    }
+
+    private void PlaceWalkerLines(PdfTextStyle style, int count, double lineHeight, double ascent)
+    {
+        var top = CursorY;
+
+        for (var offset = 0; offset < count; offset++)
+        {
+            if (!walker.NextLine())
+            {
+                throw new InvalidOperationException(
+                    "The paragraph line walker ended before the line count it reported.");
+            }
+
+            ChargeWalkerBudget(walker);
+            PlaceWalkerLine(style, ContentLeft, top + (offset * lineHeight) + ascent);
+        }
+
+        CursorY = top + (count * lineHeight);
     }
 
     /// <summary>Places the walker's current line directly or as a full line object.</summary>
