@@ -32,25 +32,24 @@ internal static class LargeFileScenarios
     {
         var root = FindRoot();
         var scratch = Path.Combine(Path.GetTempPath(), "scpdf-assets");
+        var sourcePath = Path.Combine(scratch, "large-sentinel-source.pdf");
+        var sourceBytes = LargeFileFixture.SentinelDocument(root);
         Directory.CreateDirectory(scratch);
-        var source = Path.Combine(scratch, "large-sentinel-source.pdf");
-        var sourceBytes = BuildSentinelDocument(root);
-        File.WriteAllBytes(source, sourceBytes);
+        File.WriteAllBytes(sourcePath, sourceBytes);
         Console.WriteLine(
             $"environment: {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSArchitecture}, "
             + $"{Environment.ProcessorCount} logical cores, server GC {GCSettings.IsServerGC}");
         Console.WriteLine(
-            $"fixture source: {sourceBytes.Length:N0} B, SHA-256 {Sha256(sourceBytes)}");
+            $"fixture source: {sourceBytes.Length:N0} B, SHA-256 {LargeFileFixture.Sha256(sourceBytes)}");
         Console.WriteLine();
 
         foreach (var megabytes in new[] { 500, 560 })
         {
-            var path = Pad(source, Path.Combine(scratch, $"large-sentinel-{megabytes}mb.pdf"), megabytes * 1024 * 1024);
-            var size = new FileInfo(path).Length;
+            var info = LargeFileFixture.Ensure(root, scratch, megabytes);
             Console.WriteLine(
-                $"fixture {megabytes} MiB: {size:N0} B, SHA-256 {Sha256(path)}");
+                $"fixture {megabytes} MiB: {info.SizeBytes:N0} B, SHA-256 {info.Sha256}");
 
-            await ProfileFixtureAsync(path);
+            await ProfileFixtureAsync(info.Path);
             Console.WriteLine();
         }
     }
@@ -200,12 +199,9 @@ internal static class LargeFileScenarios
         const int Megabytes = 100;
         var root = FindRoot();
         var scratch = Path.Combine(Path.GetTempPath(), "scpdf-assets");
-        Directory.CreateDirectory(scratch);
-        var source = Path.Combine(scratch, "large-sentinel-source.pdf");
-        var sourceBytes = BuildSentinelDocument(root);
-        File.WriteAllBytes(source, sourceBytes);
-        var path = Pad(source, Path.Combine(scratch, $"large-sentinel-{Megabytes}mb.pdf"), Megabytes * 1024 * 1024);
-        var size = new FileInfo(path).Length;
+        var info = LargeFileFixture.Ensure(root, scratch, Megabytes);
+        var path = info.Path;
+        var size = info.SizeBytes;
         var token = CancellationToken.None;
         var lazyOptions = PdfEngineOptions.Default with { UseSeekBasedRead = true };
 
@@ -213,7 +209,7 @@ internal static class LargeFileScenarios
             $"environment: {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSArchitecture}, "
             + $"{Environment.ProcessorCount} logical cores, server GC {GCSettings.IsServerGC}");
         Console.WriteLine(
-            $"fixture {Megabytes} MiB: {size:N0} B, SHA-256 {Sha256(path)}; fixture source SHA-256 {Sha256(sourceBytes)}");
+            $"fixture {Megabytes} MiB: {size:N0} B, SHA-256 {info.Sha256}; fixture source SHA-256 {info.SourceSha256}");
         Console.WriteLine();
 
         // Warm code paths and the shared pools.
@@ -360,90 +356,6 @@ internal static class LargeFileScenarios
                 CultureInfo.InvariantCulture,
                 $"  {label,-38} {allocated[Rounds / 2],10:N0} B allocated  {elapsed[Rounds / 2],8:N3} ms  units {completed:N0}"));
     }
-
-    private static byte[] BuildSentinelDocument(string root)
-    {
-        var fontBytes = File.ReadAllBytes(
-            Path.Combine(root, "examples", "SharpCorePDF.XlsxFontAdapter", "Assets", "Lato-Regular.ttf"));
-        var typeface = PdfTypeface.FromTrueType(fontBytes);
-        var builder = PdfDocumentBuilder.Create(PdfAuthoringOptions.Default with
-        {
-            CreationDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
-            DocumentId = "00112233445566778899AABBCCDDEEFF",
-        });
-
-        foreach (var pageNumber in Enumerable.Range(1, SentinelPages))
-        {
-            var sentinel = pageNumber == 1 ? "FIRST-PAGE-SENTINEL" : "LAST-PAGE-SENTINEL";
-            builder.AddPage(PdfPageSize.A4, page =>
-            {
-                page.DrawText("SharpCorePDF large-file sentinel fixture", 40, 800, typeface, 12);
-                page.DrawText(sentinel, 40, 780, typeface, 12);
-                page.DrawText($"Page {pageNumber} of {SentinelPages}", 40, 40, typeface, 10);
-            });
-        }
-
-        return builder.ToArray();
-    }
-
-    public static string Pad(string source, string destination, int size)
-    {
-        var bytes = File.ReadAllBytes(source);
-
-        if (bytes.Length >= size)
-        {
-            File.WriteAllBytes(destination, bytes);
-            return destination;
-        }
-
-        var at = bytes.AsSpan().LastIndexOf("startxref"u8);
-
-        if (at < 0)
-        {
-            at = bytes.Length;
-        }
-
-        var extra = size - bytes.Length;
-        var line = new byte[81];
-        line[0] = (byte)'%';
-        line.AsSpan(1, 79).Fill((byte)'p');
-        line[80] = (byte)'\n';
-        var spaces = new byte[128];
-        spaces.AsSpan().Fill((byte)' ');
-        var directory = Path.GetDirectoryName(destination);
-
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        using var output = File.Create(destination);
-        output.Write(bytes.AsSpan(0, at));
-
-        var remaining = extra;
-
-        while (remaining >= line.Length)
-        {
-            output.Write(line);
-            remaining -= line.Length;
-        }
-
-        while (remaining > 0)
-        {
-            var take = Math.Min(remaining, spaces.Length);
-            output.Write(spaces.AsSpan(0, take));
-            remaining -= take;
-        }
-
-        output.Write(bytes.AsSpan(at));
-        return destination;
-    }
-
-    private static string Sha256(byte[] bytes) =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-
-    private static string Sha256(string path) =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
 
     private static string FindRoot()
     {

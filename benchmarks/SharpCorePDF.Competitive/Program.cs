@@ -6,6 +6,11 @@ var root = FindRoot();
 var output = Path.GetFullPath(options.Output ?? Path.Combine(root, "artifacts", "competitive"));
 Directory.CreateDirectory(output);
 
+if (options.LargeFiles)
+{
+    return await LargeFileBenchmarks.RunAsync(root, output, options, args, CancellationToken.None);
+}
+
 var font = await File.ReadAllBytesAsync(Path.Combine(
     root,
     "tests",

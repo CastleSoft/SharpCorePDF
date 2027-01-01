@@ -37,5 +37,7 @@
   <ItemGroup>
     <!-- Reuse the exact deterministic 200-page fixture, not a second generator that could drift. -->
     <Compile Include="..\..\tools\SharpCorePDF.Measure\ContentFixtures.cs" Link="ContentFixtures.cs" />
+    <!-- Reuse the deterministic large-file sentinel fixture from the Measure harness. -->
+    <Compile Include="..\..\tools\SharpCorePDF.Measure\LargeFileFixture.cs" Link="LargeFileFixture.cs" />
   </ItemGroup>
 </Project>

@@ -15,7 +15,9 @@ internal sealed record CliOptions(
     int RobustnessLimit,
     long RobustnessMaxBytes,
     double RobustnessTimeoutSeconds,
-    string? Engine)
+    string? Engine,
+    bool LargeFiles,
+    string LargeFileSizes)
 {
     public static CliOptions Parse(string[] args)
     {
@@ -32,6 +34,8 @@ internal sealed record CliOptions(
         var maxBytes = 5L * 1024 * 1024;
         var timeoutSeconds = 5d;
         string? engine = null;
+        var largeFiles = false;
+        var largeFileSizes = "100,500,560";
 
         for (var index = 0; index < args.Length; index++)
         {
@@ -67,6 +71,12 @@ internal sealed record CliOptions(
                     break;
                 case "--engine":
                     engine = Require(args, ref index, argument);
+                    break;
+                case "--large-files":
+                    largeFiles = true;
+                    break;
+                case "--large-file-sizes":
+                    largeFileSizes = Require(args, ref index, argument);
                     break;
                 case "--robustness-limit":
                     limit = int.Parse(Require(args, ref index, argument), CultureInfo.InvariantCulture);
@@ -105,7 +115,9 @@ internal sealed record CliOptions(
             limit,
             maxBytes,
             timeoutSeconds,
-            engine);
+            engine,
+            largeFiles,
+            largeFileSizes);
     }
 
     private static string Require(string[] args, ref int index, string name)
@@ -141,6 +153,8 @@ internal sealed record CliOptions(
               --robustness-max-bytes <n>         Skip larger files (default: 5242880)
               --robustness-timeout-seconds <n>   Per-file timeout; a timeout stops the robustness leg
               --engine <name>                    Measure one engine only (one engine per process, the release-cite recipe)
+              --large-files                      Run the large-file head-to-head suite (inspect and first/last-page text)
+              --large-file-sizes <list>          Comma-separated fixture sizes in MiB (default: 100,500,560)
               --help                             Show this text
 
             Read benchmarks/SharpCorePDF.Competitive/THIRD-PARTY.md before redistributing this harness.
