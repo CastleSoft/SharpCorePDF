@@ -532,10 +532,16 @@ internal static class JpxSamples
             if (resolution == 0)
             {
                 AddBand(bands, BuildBand(
-                    layout, component,
-                    CeilDivPow2(x0, levelNo), CeilDivPow2(y0, levelNo),
-                    CeilDivPow2(x1, levelNo), CeilDivPow2(y1, levelNo),
-                    0, 0, 0, 0, blockWidth, blockHeight));
+                    layout,
+                    component,
+                    new BandBounds(
+                        CeilDivPow2(x0, levelNo),
+                        CeilDivPow2(y0, levelNo),
+                        CeilDivPow2(x1, levelNo),
+                        CeilDivPow2(y1, levelNo),
+                        0,
+                        0),
+                    new BandGrid(0, 0, blockWidth, blockHeight)));
             }
             else
             {
@@ -548,24 +554,42 @@ internal static class JpxSamples
 
                 // HL: horizontal high, vertical low — to the right of the previous resolution.
                 AddBand(bands, BuildBand(
-                    layout, component,
-                    CeilDivPow2(x0 - shift, levelNo + 1), previousY0,
-                    CeilDivPow2(x1 - shift, levelNo + 1), CeilDivPow2(y1, levelNo + 1),
-                    previousWidth, 0, exponentBase, 1, blockWidth, blockHeight));
+                    layout,
+                    component,
+                    new BandBounds(
+                        CeilDivPow2(x0 - shift, levelNo + 1),
+                        previousY0,
+                        CeilDivPow2(x1 - shift, levelNo + 1),
+                        CeilDivPow2(y1, levelNo + 1),
+                        previousWidth,
+                        0),
+                    new BandGrid(exponentBase, 1, blockWidth, blockHeight)));
 
                 // LH: horizontal low, vertical high — below the previous resolution.
                 AddBand(bands, BuildBand(
-                    layout, component,
-                    previousX0, CeilDivPow2(y0 - shift, levelNo + 1),
-                    CeilDivPow2(x1, levelNo + 1), CeilDivPow2(y1 - shift, levelNo + 1),
-                    0, previousHeight, exponentBase + 1, 2, blockWidth, blockHeight));
+                    layout,
+                    component,
+                    new BandBounds(
+                        previousX0,
+                        CeilDivPow2(y0 - shift, levelNo + 1),
+                        CeilDivPow2(x1, levelNo + 1),
+                        CeilDivPow2(y1 - shift, levelNo + 1),
+                        0,
+                        previousHeight),
+                    new BandGrid(exponentBase + 1, 2, blockWidth, blockHeight)));
 
                 // HH: high in both directions — the bottom-right corner.
                 AddBand(bands, BuildBand(
-                    layout, component,
-                    CeilDivPow2(x0 - shift, levelNo + 1), CeilDivPow2(y0 - shift, levelNo + 1),
-                    CeilDivPow2(x1 - shift, levelNo + 1), CeilDivPow2(y1 - shift, levelNo + 1),
-                    previousWidth, previousHeight, exponentBase + 2, 3, blockWidth, blockHeight));
+                    layout,
+                    component,
+                    new BandBounds(
+                        CeilDivPow2(x0 - shift, levelNo + 1),
+                        CeilDivPow2(y0 - shift, levelNo + 1),
+                        CeilDivPow2(x1 - shift, levelNo + 1),
+                        CeilDivPow2(y1 - shift, levelNo + 1),
+                        previousWidth,
+                        previousHeight),
+                    new BandGrid(exponentBase + 2, 3, blockWidth, blockHeight)));
             }
 
             resolutions[resolution] = new ResolutionState([.. bands]);
@@ -588,55 +612,39 @@ internal static class JpxSamples
     /// <summary>Builds one band's code-block grid and its tag trees.</summary>
     /// <param name="layout">The main header's layout.</param>
     /// <param name="component">The component's precision and sign.</param>
-    /// <param name="x0">The band's horizontal origin.</param>
-    /// <param name="y0">The band's vertical origin.</param>
-    /// <param name="x1">The band's horizontal end.</param>
-    /// <param name="y1">The band's vertical end.</param>
-    /// <param name="bufferX">Where the band starts horizontally in the tile component's buffer.</param>
-    /// <param name="bufferY">Where the band starts vertically in the tile component's buffer.</param>
-    /// <param name="exponentIndex">The band's index in the <c>QCD</c> exponent list.</param>
-    /// <param name="orientation">The sub-band orientation: <c>0</c> LL, <c>1</c> HL, <c>2</c> LH, <c>3</c> HH.</param>
-    /// <param name="blockWidth">The code-block width.</param>
-    /// <param name="blockHeight">The code-block height.</param>
+    /// <param name="bounds">The band's extent in the component and in the tile buffer.</param>
+    /// <param name="grid">The band's exponent entry, orientation and code-block size.</param>
     /// <returns>The band, or <see langword="null"/> when it is empty.</returns>
     private static BandState? BuildBand(
         JpxLayout layout,
         in JpxComponent component,
-        int x0,
-        int y0,
-        int x1,
-        int y1,
-        int bufferX,
-        int bufferY,
-        int exponentIndex,
-        int orientation,
-        int blockWidth,
-        int blockHeight)
+        BandBounds bounds,
+        BandGrid grid)
     {
-        var width = x1 - x0;
-        var height = y1 - y0;
+        var width = bounds.X1 - bounds.X0;
+        var height = bounds.Y1 - bounds.Y0;
 
         if (width <= 0 || height <= 0)
         {
             return null;
         }
 
-        var gridX0 = (x0 / blockWidth) * blockWidth;
-        var gridY0 = (y0 / blockHeight) * blockHeight;
-        var gridX1 = ((x1 + blockWidth - 1) / blockWidth) * blockWidth;
-        var gridY1 = ((y1 + blockHeight - 1) / blockHeight) * blockHeight;
-        var across = (gridX1 - gridX0) / blockWidth;
-        var down = (gridY1 - gridY0) / blockHeight;
-        var exponent = layout.SubBandExponents[exponentIndex];
-        var mantissa = layout.SubBandMantissas[exponentIndex];
+        var gridX0 = (bounds.X0 / grid.BlockWidth) * grid.BlockWidth;
+        var gridY0 = (bounds.Y0 / grid.BlockHeight) * grid.BlockHeight;
+        var gridX1 = ((bounds.X1 + grid.BlockWidth - 1) / grid.BlockWidth) * grid.BlockWidth;
+        var gridY1 = ((bounds.Y1 + grid.BlockHeight - 1) / grid.BlockHeight) * grid.BlockHeight;
+        var across = (gridX1 - gridX0) / grid.BlockWidth;
+        var down = (gridY1 - gridY0) / grid.BlockHeight;
+        var exponent = layout.SubBandExponents[grid.ExponentIndex];
+        var mantissa = layout.SubBandMantissas[grid.ExponentIndex];
         var bitPlanes = exponent + layout.GuardBits - 1;
         var bandStep = (float)((1.0 + (mantissa / 2048.0)) * Math.Pow(2.0, component.Precision - exponent));
         var quantizationStep = 0.5f * bandStep;
 
         return new BandState(
-            x0, y0, width, height,
-            gridX0, gridY0, blockWidth, blockHeight, across, down,
-            bufferX, bufferY, bitPlanes, orientation, quantizationStep);
+            bounds.X0, bounds.Y0, width, height,
+            gridX0, gridY0, grid.BlockWidth, grid.BlockHeight, across, down,
+            bounds.BufferX, bounds.BufferY, bitPlanes, grid.Orientation, quantizationStep);
     }
 
     /// <summary>Decodes every band of a tile component and applies its inverse wavelet.</summary>
@@ -992,6 +1000,10 @@ internal static class JpxSamples
     /// <param name="Width">The plane's width in samples.</param>
     /// <param name="Height">The plane's height in samples.</param>
     private readonly record struct PlaneBounds(int X0, int Y0, int Width, int Height);
+
+    private readonly record struct BandBounds(int X0, int Y0, int X1, int Y1, int BufferX, int BufferY);
+
+    private readonly record struct BandGrid(int ExponentIndex, int Orientation, int BlockWidth, int BlockHeight);
 
     /// <summary>What one packet contributes to one code-block: how many passes and how many bytes.</summary>
     /// <param name="Passes">The number of coding passes the packet adds.</param>
