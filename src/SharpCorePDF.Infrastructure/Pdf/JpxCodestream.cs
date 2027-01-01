@@ -244,58 +244,22 @@ internal static class JpxCodestream
         {
             var length32 = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(position, 4));
             var type = data.Slice(position + 4, 4);
-            long boxLength;
-            var headerLength = 8;
 
-            if (length32 == 1)
-            {
-                if (position + 16 > data.Length)
-                {
-                    return false;
-                }
-
-                var extended = BinaryPrimitives.ReadUInt64BigEndian(data.Slice(position + 8, 8));
-
-                if (extended < 16 || extended > (ulong)(data.Length - position))
-                {
-                    return false;
-                }
-
-                boxLength = (long)extended;
-                headerLength = 16;
-            }
-            else if (length32 == 0)
-            {
-                boxLength = data.Length - position;
-            }
-            else
-            {
-                boxLength = length32;
-            }
-
-            if (boxLength < headerLength || boxLength > data.Length - position)
+            if (!TryReadBoxLength(data, position, length32, out var boxLength, out var headerLength))
             {
                 return false;
             }
 
             var payload = data.Slice(position + headerLength, (int)boxLength - headerLength);
+            var scan = ScanBox(type, payload, ref sawSignature);
 
-            if (IsBox(type, "jP  "))
+            if (scan == BoxScanResult.Failed)
             {
-                if (payload.Length != 4 || BinaryPrimitives.ReadUInt32BigEndian(payload) != 0x0D0A870A)
-                {
-                    return false;
-                }
-
-                sawSignature = true;
+                return false;
             }
-            else if (IsBox(type, "jp2c"))
-            {
-                if (!sawSignature)
-                {
-                    return false;
-                }
 
+            if (scan == BoxScanResult.Codestream)
+            {
                 offset = position + headerLength;
                 length = payload.Length;
                 isJp2 = true;
@@ -306,6 +270,67 @@ internal static class JpxCodestream
         }
 
         return false;
+    }
+
+    private static bool TryReadBoxLength(
+        ReadOnlySpan<byte> data,
+        int position,
+        uint length32,
+        out long boxLength,
+        out int headerLength)
+    {
+        headerLength = 8;
+
+        if (length32 == 1)
+        {
+            if (position + 16 > data.Length)
+            {
+                boxLength = 0;
+                return false;
+            }
+
+            var extended = BinaryPrimitives.ReadUInt64BigEndian(data.Slice(position + 8, 8));
+
+            if (extended < 16 || extended > (ulong)(data.Length - position))
+            {
+                boxLength = 0;
+                return false;
+            }
+
+            boxLength = (long)extended;
+            headerLength = 16;
+        }
+        else if (length32 == 0)
+        {
+            boxLength = data.Length - position;
+        }
+        else
+        {
+            boxLength = length32;
+        }
+
+        return boxLength >= headerLength && boxLength <= data.Length - position;
+    }
+
+    private static BoxScanResult ScanBox(ReadOnlySpan<byte> type, ReadOnlySpan<byte> payload, ref bool sawSignature)
+    {
+        if (IsBox(type, "jP  "))
+        {
+            if (payload.Length != 4 || BinaryPrimitives.ReadUInt32BigEndian(payload) != 0x0D0A870A)
+            {
+                return BoxScanResult.Failed;
+            }
+
+            sawSignature = true;
+            return BoxScanResult.Continue;
+        }
+
+        if (!IsBox(type, "jp2c"))
+        {
+            return BoxScanResult.Continue;
+        }
+
+        return sawSignature ? BoxScanResult.Codestream : BoxScanResult.Failed;
     }
 
     /// <summary>Walks a codestream's main header until <c>SOT</c>, reading <c>SIZ</c>, <c>COD</c> and <c>QCD</c>.</summary>
@@ -751,4 +776,11 @@ internal static class JpxCodestream
     /// <param name="Exponents">The exponent of each sub-band, in the marker's order.</param>
     /// <param name="Mantissas">The mantissa of each sub-band, in the marker's order.</param>
     private readonly record struct QcdFields(int Style, int GuardBits, int[] Exponents, int[] Mantissas);
+
+    private enum BoxScanResult
+    {
+        Continue,
+        Failed,
+        Codestream,
+    }
 }
