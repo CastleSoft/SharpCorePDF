@@ -309,14 +309,16 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
 
         WritePages(sources, writer, pagesNodeNumber, layout, new AnnotationContext(writer, modificationDate), warnings);
 
-        var catalog = BuildCatalog(
+        var catalogRequest = new CatalogBuildRequest(
             reader,
             sources.CopierOf(reader),
             writer,
-            pagesNodeNumber,
             plan,
             profile,
-            metadata,
+            metadata);
+        var catalog = BuildCatalog(
+            catalogRequest,
+            pagesNodeNumber,
             layoutChanged,
             [.. layout.Select(page => page.TargetNumber)],
             acroForm,
