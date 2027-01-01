@@ -76,10 +76,11 @@ internal static class SignatureFieldWriter
         var page = SelectPage(reader, options.Appearance);
         var certificates = CollectCertificates(options);
         var capacity = ReserveCapacity(certificates);
+        var request = new SignatureBuildRequest(reader, options, catalog, page, certificates, signingTime);
 
         try
         {
-            var revision = await BuildAsync(reader, options, catalog, page, certificates, signingTime, capacity, cancellationToken).ConfigureAwait(false);
+            var revision = await BuildAsync(request, capacity, cancellationToken).ConfigureAwait(false);
 
             if (revision.SignatureLength <= capacity)
             {
@@ -89,7 +90,7 @@ internal static class SignatureFieldWriter
             // The certificate chain and the timestamp token came out larger than the reservation. The gap is part
             // of the revision, so a larger one means rebuilding it — and signing it again.
             capacity = revision.SignatureLength + 256;
-            revision = await BuildAsync(reader, options, catalog, page, certificates, signingTime, capacity, cancellationToken).ConfigureAwait(false);
+            revision = await BuildAsync(request, capacity, cancellationToken).ConfigureAwait(false);
 
             return revision.SignatureLength <= capacity
                 ? revision.Document
@@ -107,33 +108,40 @@ internal static class SignatureFieldWriter
         }
     }
 
+    /// <summary>The source document, signature options and placement one revision is built from.</summary>
+    /// <param name="Reader">The opened source document.</param>
+    /// <param name="Options">The signature to produce.</param>
+    /// <param name="Catalog">The catalog of the source document.</param>
+    /// <param name="Page">The page that carries the widget.</param>
+    /// <param name="Certificates">The signer certificate followed by the rest of its chain.</param>
+    /// <param name="SigningTime">The time the signature claims to have been made.</param>
+    private readonly record struct SignatureBuildRequest(
+        PdfFileReader Reader,
+        PdfSignatureOptions Options,
+        PdfDictionary Catalog,
+        SourcePage Page,
+        IReadOnlyList<X509Certificate2> Certificates,
+        DateTimeOffset SigningTime);
+
     /// <summary>Builds one revision and computes the signature value that belongs in it.</summary>
-    /// <param name="reader">The opened source document.</param>
-    /// <param name="options">The signature to produce.</param>
-    /// <param name="catalog">The catalog of the source document.</param>
-    /// <param name="page">The page that carries the widget.</param>
-    /// <param name="certificates">The signer certificate followed by the rest of its chain.</param>
-    /// <param name="signingTime">The time the signature claims to have been made.</param>
+    /// <param name="request">The source document, signature options and placement to build from.</param>
     /// <param name="capacity">The number of bytes to reserve for the signature value.</param>
     /// <param name="cancellationToken">A token that cancels the operation.</param>
     /// <returns>The finished document and the number of bytes the signature value occupies.</returns>
     private static async Task<(byte[] Document, int SignatureLength)> BuildAsync(
-        PdfFileReader reader,
-        PdfSignatureOptions options,
-        PdfDictionary catalog,
-        SourcePage page,
-        IReadOnlyList<X509Certificate2> certificates,
-        DateTimeOffset signingTime,
+        SignatureBuildRequest request,
         int capacity,
         CancellationToken cancellationToken)
     {
+        var reader = request.Reader;
+        var options = request.Options;
         var bytes = reader.Data;
         var next = NextObjectNumber(reader);
         var signatureNumber = next++;
         var widgetNumber = next++;
         var appearanceNumber = options.Appearance is null ? 0 : next;
         var catalogNumber = reader.RootObjectNumber > 0 ? checked((int)reader.RootObjectNumber) : next;
-        var pageNumber = checked((int)page.ObjectNumber);
+        var pageNumber = checked((int)request.Page.ObjectNumber);
         var hexLength = checked(capacity * 2);
         var signatureReference = new PdfReference(signatureNumber, 0);
         var widgetReference = new PdfReference(widgetNumber, 0);
@@ -145,20 +153,25 @@ internal static class SignatureFieldWriter
 
         if (options.Appearance is { } appearance)
         {
-            writer.WriteObject(appearanceNumber, 0, AppearanceStream(appearance, options, signingTime));
+            writer.WriteObject(appearanceNumber, 0, AppearanceStream(appearance, options, request.SigningTime));
         }
 
         writer.BeginObject(signatureNumber, 0);
-        WriteSignatureDictionary(writer, options, certificates, signingTime, capacity, out var byteRangeOffset, out var contentsStart);
+        WriteSignatureDictionary(writer, options, request.Certificates, request.SigningTime, capacity, out var byteRangeOffset, out var contentsStart);
         writer.EndObject();
 
         writer.WriteObject(widgetNumber, 0, Widget(options, pageNumber, signatureReference, appearanceNumber));
-        writer.WriteObject(pageNumber, 0, PageWithWidget(reader, page, widgetReference));
-        writer.WriteObject(catalogNumber, 0, new PdfDictionary(catalog.Entries).Set("AcroForm", AcroForm(reader, catalog, widgetReference)));
+        writer.WriteObject(pageNumber, 0, PageWithWidget(reader, request.Page, widgetReference));
+        writer.WriteObject(
+            catalogNumber,
+            0,
+            new PdfDictionary(request.Catalog.Entries).Set("AcroForm", AcroForm(reader, request.Catalog, widgetReference)));
         writer.Complete(Trailer(reader, catalogNumber), asStream: reader.CrossReferenceTable.NewestSectionIsStream);
 
         var digest = SealRevision(buffer, byteRangeOffset, contentsStart, hexLength, options.HashAlgorithm);
-        var value = await CmsBuilder.BuildAsync(digest, options, certificates, signingTime, cancellationToken).ConfigureAwait(false);
+        var value = await CmsBuilder
+            .BuildAsync(digest, options, request.Certificates, request.SigningTime, cancellationToken)
+            .ConfigureAwait(false);
 
         var document = buffer.GetBuffer().AsSpan(0, checked((int)buffer.Length));
 
