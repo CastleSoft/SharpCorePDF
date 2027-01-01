@@ -302,7 +302,13 @@ annotations across all pages), `MaxOutlines` (10,000 bookmarks), `MaxOutlineDept
 `PdfOutline.MaximumDepth`) and `MaxXmpBytes` (16 MiB). A limit is checked when the link, bookmark or packet
 is added, so a report fails at the offending page rather than after writing the document. The
 `MaxPageContentBytes` and `MaxPages` limits and all cancellation, backpressure and partial-output rules
-above apply unchanged while completion writes the XMP, outline and annotation objects.
+above apply unchanged while completion writes the XMP, outline and annotation objects. Links, page link
+ranges and bookmarks are held in compact chunked structs (no per-entry destination/dictionary graph) and
+completion serializes annotations, outline entries and the XMP stream directly into reusable buffers, so a
+1,000-page report with 1,000 links, 11 bookmarks and XMP allocates about 541–769 KiB in total and adds
+about 261–270 KiB of navigation state over the plain statement (`docs/measurements.md` section 17, issue
+#77). Retained state still scales with the number of links/bookmarks and their string lengths; the quotas
+above are the hard caps. Byte output is unchanged from 1.14.0 for the same fixed metadata.
 
 The shared report page surface is wired to these writer-level methods. A report link annotation paint
 on the surface becomes `PdfStreamingPage.AddLink` for the active page (a URI action or a `GoTo` action

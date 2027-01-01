@@ -1,4 +1,3 @@
-using System.Text;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Infrastructure.Pdf;
 
@@ -48,10 +47,7 @@ public sealed partial class PdfStreamingDocumentWriter
                 $"The XMP packet is {packet.Length} bytes, which exceeds the limit of {options.MaxXmpBytes} bytes set by PdfStreamingWriterOptions.MaxXmpBytes.");
         }
 
-        var text = Encoding.UTF8.GetString(packet.Span);
-
-        if (!text.Contains("<x:xmpmeta", StringComparison.Ordinal)
-            && !text.Contains("<rdf:RDF", StringComparison.Ordinal))
+        if (packet.Span.IndexOf("<x:xmpmeta"u8) < 0 && packet.Span.IndexOf("<rdf:RDF"u8) < 0)
         {
             throw new ArgumentException(
                 "The bytes are not an XMP packet: they contain neither an x:xmpmeta nor an rdf:RDF element.",

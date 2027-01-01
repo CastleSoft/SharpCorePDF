@@ -70,6 +70,15 @@ if (args.Contains("--report-streaming"))
     return;
 }
 
+// The navigation rows measure the compact link/outline/XMP state on the 1,000-page statement:
+//
+//   dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-navigation
+if (args.Contains("--report-navigation"))
+{
+    await NavigationScenarios.RunAsync();
+    return;
+}
+
 // The rich flow report rows measure the bounded-memory streaming renderer with mixed flow content per page
 // (inline runs, nested lists, callouts, images, headings/outlines and footnotes) on 1,000 pages and a
 // 2,000-page control:

@@ -109,6 +109,64 @@ internal static class AuthoringScenarios
         string xmpPacket) =>
         StatementStreamingCoreAsync(options, body, xmpPacket);
 
+    /// <summary>
+    /// Streams the statement with the compact navigation workload: one URL link per page, one internal
+    /// link on page 1, 11 bookmarks (page 1 and every 100th page) and one XMP packet.
+    /// </summary>
+    /// <param name="options">The streaming writer options.</param>
+    /// <param name="body">The embedded face.</param>
+    /// <param name="xmpPacket">The XMP packet.</param>
+    /// <returns>The number of bytes written.</returns>
+    public static async Task<long> StatementStreamingNavigationBudgetAsync(
+        PdfStreamingWriterOptions options,
+        PdfTypeface body,
+        string xmpPacket)
+    {
+        using var destination = new CountingStream();
+        await using var writer = PdfStreamingDocumentWriter.Create(destination, options);
+        writer.WithMetadata(new PdfMetadata { Title = "Statement with report navigation" })
+            .WithXmp(System.Text.Encoding.UTF8.GetBytes(xmpPacket));
+
+        var header = new char[64];
+        var line = new char[64];
+
+        for (var index = 0; index < StatementPages; index++)
+        {
+            var number = index + 1;
+            var page = writer.BeginPage(PdfPageSize.Letter);
+            var headerLength = FormatHeader(header, number);
+            page.DrawText(header.AsSpan(0, headerLength), 40, 36, body, 10, PdfColor.Black);
+
+            for (var lineNumber = 1; lineNumber <= LinesPerPage; lineNumber++)
+            {
+                var lineLength = FormatLine(line, lineNumber, number);
+                page.DrawText(line.AsSpan(0, lineLength), 40, 60 + (lineNumber * 14), body, 9, PdfColor.Black);
+            }
+
+            page.DrawText("End of statement", 40, 660, body, 9, PdfColor.Black);
+            page.AddLink(
+                new PdfRectangle(360, 28, 572, 44),
+                string.Create(CultureInfo.InvariantCulture, $"https://example.com/statement/{number}"));
+
+            if (number == 1)
+            {
+                page.AddLink(new PdfRectangle(360, 40, 572, 52), new PdfDestination { PageNumber = 500 });
+            }
+
+            if (number == 1 || number % 100 == 0)
+            {
+                writer.AddBookmark(
+                    string.Create(CultureInfo.InvariantCulture, $"Statement page {number}"),
+                    new PdfDestination { PageNumber = number, Area = new PdfRectangle(40, 40, 40, 40) });
+            }
+
+            await writer.CompletePageAsync().ConfigureAwait(false);
+        }
+
+        await writer.CompleteAsync().ConfigureAwait(false);
+        return destination.Written;
+    }
+
     private static async Task<long> StatementStreamingCoreAsync(
         PdfStreamingWriterOptions options,
         PdfTypeface body,

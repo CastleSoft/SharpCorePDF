@@ -1035,6 +1035,45 @@ that does not call the new methods takes the baseline path unchanged.
   during completion objects, bounded backpressure writes, `LeaveOpen`, and PDF/A-2b conversion. Existing
   streaming tests continue to prove byte-identical output without the new features.
 
+### Update — compact navigation state (issue #77, 2027-01-01)
+
+The 2026-12-31 rows above remain the 1.14.0 baseline. Issue #77 replaces the per-entry navigation
+object graph with chunked struct storage (80 B per link, 48 B per bookmark plus the caller strings, 16 B
+per page link range) and direct byte-buffer serialization at completion; raw object writes are batched
+and object offsets are stored in chunked arrays, so no dictionary/array/reference object is allocated per
+link or bookmark. Fixed-metadata bytes are unchanged: the fixture byte-hash regression test pins the
+1.14.0 output (`EC134CA9…8E23A2`, 5,811 B uncompressed; `6A7877C0…B6635`, 5,720 B Flate).
+
+Recorded on 2027-01-01 on the same machine class (.NET 11.0.1, Arm64, 18 logical cores, workstation GC,
+Release):
+
+```powershell
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author
+dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --report-navigation
+```
+
+| Workload (1,000-page statement) | Compression | 1.14.0 allocation (median) | Compact allocation (median) | Wall (median) | Output | Navigation delta | Live after GC |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Streaming writer baseline | `None` | 303 KiB | **272 KiB** | 84.38 ms | 11,029,008 B | — | 4.79 MB |
+| Streaming writer baseline | `Flate` | 521 KiB | **499 KiB** | 168.48 ms | 715,315 B | — | 4.79 MB |
+| 1 link + 1 bookmark per page + XMP | `None` | 5,153 KiB | **785 KiB** | 68.09 ms | 11,422,113 B | ~513 KiB | 5.11 MB |
+| 1 link + 1 bookmark per page + XMP | `Flate` | 5,381 KiB | **1,012 KiB** | 124.85 ms | 1,108,421 B | ~513 KiB | 5.12 MB |
+| 1,000 links + 1 internal link + 11 bookmarks + 341 B XMP | `None` | 3,192,456 B | **541 KiB** | 67.52 ms | 11,272,407 B | **266,736 B** (~261 KiB) | 0.57 MB |
+| 1,000 links + 1 internal link + 11 bookmarks + 341 B XMP | `Flate` | 3,428,328 B | **769 KiB** | 162.54 ms | 958,714 B | **276,480 B** (~270 KiB) | 0.57 MB |
+
+The comparison workload's navigation state fell from 2.83 MB to about 261–270 KiB (roughly 90% less)
+while total handler allocation fell from 3.19–3.43 MB to 541–769 KiB. The deterministic fixed-identity
+SHA-256 for the new workload is `2F054B2108987C28597C68378720016C1619DCA0CBA18A9F00F2D05DD5EFD07D`
+(`None`) and `7E4C577BAE46AE1483DB3A64E2A2A93225597CC69888B98A924C9852772C2435` (`Flate`). Wall time is
+within run noise of the baseline. The budget is enforced by
+`PdfStreamingDocumentWriterTests.Thousand_page_navigation_streams_within_compact_state_budget`
+(1,536,000 B total handler allocation and 512 KiB navigation delta); high-count/duplicate/nested read-back
+and the fixed-metadata byte-hash fixture are covered in the same partial test file. Independent checks
+on the regenerated validation corpus passed: qpdf/pikepdf reported no problems on
+`report-streaming-navigation.pdf` (2 pages, 23 objects, 6 streams decoded, 0 failed), and
+`validate-report-navigation.py` (pikepdf 10.19.0, pypdf 7.4.2 strict and MuPDF 1.28.2) agreed on every
+link, destination, outline entry and XMP field.
+
 ## 18. Rich flow report streaming (2026-12-31)
 
 Issue #66 adds rich flowable content to `PdfReportLayout` (inline styled runs, nested lists, multi-column

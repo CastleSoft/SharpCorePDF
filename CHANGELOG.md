@@ -4,6 +4,17 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ## [Unreleased]
 
+### Changed
+
+- **Compact streaming navigation state (epic #71, issue #77).** `PdfStreamingDocumentWriter` now stores
+  links, page link ranges and bookmarks in chunked struct storage and serializes annotation arrays,
+  outline entries, the outline root and XMP directly into reusable byte buffers, with batched raw object
+  writes and chunked offset tables. The 1,000-page workload with 1,000 links, 11 bookmarks and XMP drops
+  from 3.19–3.43 MB total allocation (2.83 MB navigation state) to 541–769 KiB total and about
+  261–270 KiB of navigation state, enforced by an allocation regression test (1,536,000 B total, 512 KiB
+  navigation delta). Fixed-metadata bytes, quotas, validation and public APIs are unchanged. See
+  `docs/measurements.md` section 17 update and ADR-0013.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added
