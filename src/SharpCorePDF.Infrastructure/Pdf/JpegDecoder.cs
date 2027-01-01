@@ -558,16 +558,32 @@ internal sealed class JpegDecoder
         var mcuColumns = (this.width + mcuWidth - 1) / mcuWidth;
         var mcuRows = (this.height + mcuHeight - 1) / mcuHeight;
 
+        InitializePlanes(mcuColumns, mcuRows);
+
+        var bits = new JpegBits(data.Span, scanStart);
+        var coefficients = new int[64];
+        var samples = new byte[64];
+
+        if (!DecodeMcuGrid(ref bits, mcuColumns, mcuRows, coefficients, samples))
+        {
+            return false;
+        }
+
+        return BuildOutput(maxBytes, out pixels, out format);
+    }
+
+    private void InitializePlanes(int mcuColumns, int mcuRows)
+    {
         foreach (var component in components)
         {
             component.Stride = mcuColumns * 8 * component.H;
             component.Plane = new byte[component.Stride * mcuRows * 8 * component.V];
             component.Predictor = 0;
         }
+    }
 
-        var bits = new JpegBits(data.Span, scanStart);
-        var coefficients = new int[64];
-        var samples = new byte[64];
+    private bool DecodeMcuGrid(ref JpegBits bits, int mcuColumns, int mcuRows, int[] coefficients, byte[] samples)
+    {
         var mcu = 0;
         var total = mcuColumns * mcuRows;
 
@@ -575,48 +591,65 @@ internal sealed class JpegDecoder
         {
             for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
             {
-                foreach (var component in components)
+                if (!DecodeMcuBlocks(ref bits, mcuX, mcuY, coefficients, samples))
                 {
-                    for (var vertical = 0; vertical < component.V; vertical++)
-                    {
-                        for (var horizontal = 0; horizontal < component.H; horizontal++)
-                        {
-                            if (!DecodeBlock(ref bits, component, coefficients, samples))
-                            {
-                                return false;
-                            }
-
-                            var x = (mcuX * 8 * component.H) + (horizontal * 8);
-                            var y = (mcuY * 8 * component.V) + (vertical * 8);
-
-                            for (var row = 0; row < 8; row++)
-                            {
-                                samples
-                                    .AsSpan(row * 8, 8)
-                                    .CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
-                            }
-                        }
-                    }
+                    return false;
                 }
 
                 mcu++;
 
-                if (restartInterval > 0 && mcu % restartInterval == 0 && mcu < total)
+                if (restartInterval <= 0 || mcu % restartInterval != 0 || mcu >= total)
                 {
-                    if (!bits.TryReadRestart())
+                    continue;
+                }
+
+                if (!bits.TryReadRestart())
+                {
+                    return false;
+                }
+
+                ResetPredictors(components);
+            }
+        }
+
+        return true;
+    }
+
+    private bool DecodeMcuBlocks(ref JpegBits bits, int mcuX, int mcuY, int[] coefficients, byte[] samples)
+    {
+        foreach (var component in components)
+        {
+            for (var vertical = 0; vertical < component.V; vertical++)
+            {
+                for (var horizontal = 0; horizontal < component.H; horizontal++)
+                {
+                    if (!DecodeBlock(ref bits, component, coefficients, samples))
                     {
                         return false;
                     }
 
-                    foreach (var component in components)
+                    var x = (mcuX * 8 * component.H) + (horizontal * 8);
+                    var y = (mcuY * 8 * component.V) + (vertical * 8);
+
+                    for (var row = 0; row < 8; row++)
                     {
-                        component.Predictor = 0;
+                        samples
+                            .AsSpan(row * 8, 8)
+                            .CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
                     }
                 }
             }
         }
 
-        return BuildOutput(maxBytes, out pixels, out format);
+        return true;
+    }
+
+    private static void ResetPredictors(JpegComponent[] targets)
+    {
+        foreach (var component in targets)
+        {
+            component.Predictor = 0;
+        }
     }
 
     private bool ReconstructProgressive()
@@ -1155,65 +1188,85 @@ internal sealed class JpegDecoder
         {
             for (var x = 0; x < width; x++)
             {
-                for (var component = 0; component < count; component++)
-                {
-                    var source = components[component];
-                    samples[component] = Sample(
-                        source.Plane,
-                        source.Stride,
-                        source.Stride == 0 ? 0 : source.Plane.Length / source.Stride,
-                        x,
-                        y,
-                        source.H,
-                        source.V,
-                        maxH,
-                        maxV);
-                }
-
-                if (count == 1)
-                {
-                    output[target++] = (byte)samples[0];
-                    continue;
-                }
-
-                if (count == 3)
-                {
-                    if (adobeTransform == 0)
-                    {
-                        output[target++] = (byte)samples[0];
-                        output[target++] = (byte)samples[1];
-                        output[target++] = (byte)samples[2];
-                        continue;
-                    }
-
-                    var cb = samples[1] - 128;
-                    var cr = samples[2] - 128;
-                    output[target++] = Clamp(samples[0] + (1.402 * cr));
-                    output[target++] = Clamp(samples[0] - (0.344136 * cb) - (0.714136 * cr));
-                    output[target++] = Clamp(samples[0] + (1.772 * cb));
-                    continue;
-                }
-
-                if (adobeTransform == 2)
-                {
-                    var cb = samples[1] - 128;
-                    var cr = samples[2] - 128;
-                    output[target++] = Clamp(255.0 - (samples[0] + (1.402 * cr)));
-                    output[target++] = Clamp(255.0 - (samples[0] - (0.344136 * cb) - (0.714136 * cr)));
-                    output[target++] = Clamp(255.0 - (samples[0] + (1.772 * cb)));
-                    output[target++] = (byte)samples[3];
-                    continue;
-                }
-
-                output[target++] = (byte)samples[0];
-                output[target++] = (byte)samples[1];
-                output[target++] = (byte)samples[2];
-                output[target++] = (byte)samples[3];
+                FillSamples(samples, x, y);
+                target = WritePixel(output, target, samples);
             }
         }
 
         pixels = output;
         return true;
+    }
+
+    private void FillSamples(int[] samples, int x, int y)
+    {
+        for (var component = 0; component < samples.Length; component++)
+        {
+            var source = components[component];
+            samples[component] = Sample(
+                source.Plane,
+                source.Stride,
+                source.Stride == 0 ? 0 : source.Plane.Length / source.Stride,
+                x,
+                y,
+                source.H,
+                source.V,
+                maxH,
+                maxV);
+        }
+    }
+
+    private int WritePixel(byte[] output, int target, int[] samples)
+    {
+        if (samples.Length == 1)
+        {
+            output[target] = (byte)samples[0];
+            return target + 1;
+        }
+
+        if (samples.Length == 3)
+        {
+            return WriteThreeComponentPixel(output, target, samples);
+        }
+
+        return WriteFourComponentPixel(output, target, samples);
+    }
+
+    private int WriteThreeComponentPixel(byte[] output, int target, int[] samples)
+    {
+        if (adobeTransform == 0)
+        {
+            output[target] = (byte)samples[0];
+            output[target + 1] = (byte)samples[1];
+            output[target + 2] = (byte)samples[2];
+            return target + 3;
+        }
+
+        var cb = samples[1] - 128;
+        var cr = samples[2] - 128;
+        output[target] = Clamp(samples[0] + (1.402 * cr));
+        output[target + 1] = Clamp(samples[0] - (0.344136 * cb) - (0.714136 * cr));
+        output[target + 2] = Clamp(samples[0] + (1.772 * cb));
+        return target + 3;
+    }
+
+    private int WriteFourComponentPixel(byte[] output, int target, int[] samples)
+    {
+        if (adobeTransform == 2)
+        {
+            var cb = samples[1] - 128;
+            var cr = samples[2] - 128;
+            output[target] = Clamp(255.0 - (samples[0] + (1.402 * cr)));
+            output[target + 1] = Clamp(255.0 - (samples[0] - (0.344136 * cb) - (0.714136 * cr)));
+            output[target + 2] = Clamp(255.0 - (samples[0] + (1.772 * cb)));
+            output[target + 3] = (byte)samples[3];
+            return target + 4;
+        }
+
+        output[target] = (byte)samples[0];
+        output[target + 1] = (byte)samples[1];
+        output[target + 2] = (byte)samples[2];
+        output[target + 3] = (byte)samples[3];
+        return target + 4;
     }
 
     /// <summary>
