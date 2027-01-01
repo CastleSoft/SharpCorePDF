@@ -2,29 +2,43 @@ using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
+/// <summary>The values a <see cref="PdfReportPageInfo"/> is created from.</summary>
+/// <param name="PageSize">The page size.</param>
+/// <param name="Template">The resolved template of the page.</param>
+/// <param name="PageNumber">The one-based physical report page number.</param>
+/// <param name="DisplayPageNumber">The section-local page number.</param>
+/// <param name="PageNumberStyle">The page-number style.</param>
+/// <param name="SuppressPageNumbers">Whether page numbering is suppressed.</param>
+/// <param name="SectionNumber">The one-based section number.</param>
+/// <param name="SectionTitle">The section title.</param>
+/// <param name="DocumentTitle">The report title.</param>
+internal sealed record PdfReportPageInfoParameters(
+    PdfPageSize PageSize,
+    PdfReportResolvedTemplate Template,
+    int PageNumber,
+    int DisplayPageNumber,
+    PdfReportPageNumberStyle PageNumberStyle,
+    bool SuppressPageNumbers,
+    int SectionNumber,
+    string SectionTitle,
+    string DocumentTitle);
+
 /// <summary>Everything needed to paint one planned report page.</summary>
 internal sealed class PdfReportPageInfo
 {
-    public PdfReportPageInfo(
-        PdfPageSize pageSize,
-        PdfReportResolvedTemplate template,
-        int pageNumber,
-        int displayPageNumber,
-        PdfReportPageNumberStyle pageNumberStyle,
-        bool suppressPageNumbers,
-        int sectionNumber,
-        string sectionTitle,
-        string documentTitle)
+    public PdfReportPageInfo(PdfReportPageInfoParameters parameters)
     {
-        PageSize = pageSize;
-        Template = template;
-        PageNumber = pageNumber;
-        DisplayPageNumber = displayPageNumber;
-        PageNumberStyle = pageNumberStyle;
-        SuppressPageNumbers = suppressPageNumbers;
-        SectionNumber = sectionNumber;
-        SectionTitle = sectionTitle;
-        DocumentTitle = documentTitle;
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        PageSize = parameters.PageSize;
+        Template = parameters.Template;
+        PageNumber = parameters.PageNumber;
+        DisplayPageNumber = parameters.DisplayPageNumber;
+        PageNumberStyle = parameters.PageNumberStyle;
+        SuppressPageNumbers = parameters.SuppressPageNumbers;
+        SectionNumber = parameters.SectionNumber;
+        SectionTitle = parameters.SectionTitle;
+        DocumentTitle = parameters.DocumentTitle;
     }
 
     /// <summary>Gets the page size.</summary>
@@ -76,7 +90,7 @@ internal sealed class PdfReportPageInfo
     {
         var pageLabel = SuppressPageNumbers ? string.Empty : PdfReportPageNumberFormatter.Format(DisplayPageNumber, PageNumberStyle);
         var pageCountLabel = SuppressPageNumbers ? string.Empty : PdfReportPageNumberFormatter.Format(pageCount, PageNumberStyle);
-        return new PdfReportPageContext(
+        return new PdfReportPageContext(new PdfReportPageContextParameters(
             PageSize,
             Template.Margins,
             ContentLeft,
@@ -93,6 +107,6 @@ internal sealed class PdfReportPageInfo
             Template.Kind,
             SectionNumber,
             SectionTitle,
-            DocumentTitle);
+            DocumentTitle));
     }
 }

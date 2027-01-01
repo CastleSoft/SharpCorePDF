@@ -31,37 +31,39 @@ internal readonly struct PdfReportPageOperation : IPdfReportPageItem
     private readonly PdfRectangle? clip;
     private readonly PdfReportPageOperationKind kind;
 
-    private PdfReportPageOperation(
-        PdfReportPageOperationKind kind,
-        PdfReportTextOperation text = default,
-        PdfPoint from = default,
-        PdfPoint to = default,
-        PdfStroke? stroke = null,
-        PdfRectangle? rectangle = null,
-        PdfPaint? fill = null,
-        PdfPath? path = null,
-        PdfImage? image = null,
-        double x = 0d,
-        double y = 0d,
-        double width = 0d,
-        double height = 0d,
-        PdfRectangle? clip = null)
+    private PdfReportPageOperation(OperationValues values)
     {
-        this.kind = kind;
-        this.text = text;
-        this.from = from;
-        this.to = to;
-        this.stroke = stroke;
-        this.rectangle = rectangle;
-        this.fill = fill;
-        this.path = path;
-        this.image = image;
-        this.x = x;
-        this.y = y;
-        this.width = width;
-        this.height = height;
-        this.clip = clip;
+        kind = values.Kind;
+        text = values.Text;
+        from = values.From;
+        to = values.To;
+        stroke = values.Stroke;
+        rectangle = values.Rectangle;
+        fill = values.Fill;
+        path = values.Path;
+        image = values.Image;
+        x = values.X;
+        y = values.Y;
+        width = values.Width;
+        height = values.Height;
+        clip = values.Clip;
     }
+
+    private readonly record struct OperationValues(
+        PdfReportPageOperationKind Kind,
+        PdfReportTextOperation Text = default,
+        PdfPoint From = default,
+        PdfPoint To = default,
+        PdfStroke? Stroke = null,
+        PdfRectangle? Rectangle = null,
+        PdfPaint? Fill = null,
+        PdfPath? Path = null,
+        PdfImage? Image = null,
+        double X = 0d,
+        double Y = 0d,
+        double Width = 0d,
+        double Height = 0d,
+        PdfRectangle? Clip = null);
 
     /// <summary>Gets the operation kind.</summary>
     public PdfReportPageOperationKind Kind => kind;
@@ -96,7 +98,7 @@ internal readonly struct PdfReportPageOperation : IPdfReportPageItem
     /// <param name="operation">The placed text line.</param>
     /// <returns>The operation.</returns>
     public static PdfReportPageOperation FromText(PdfReportTextOperation operation) =>
-        new(PdfReportPageOperationKind.Text, text: operation);
+        new(new OperationValues(PdfReportPageOperationKind.Text, Text: operation));
 
     /// <summary>Creates a straight line operation.</summary>
     /// <param name="from">The start point in top-left page coordinates.</param>
@@ -104,7 +106,7 @@ internal readonly struct PdfReportPageOperation : IPdfReportPageItem
     /// <param name="stroke">The stroke.</param>
     /// <returns>The operation.</returns>
     public static PdfReportPageOperation FromLine(PdfPoint from, PdfPoint to, PdfStroke stroke) =>
-        new(PdfReportPageOperationKind.Line, from: from, to: to, stroke: stroke);
+        new(new OperationValues(PdfReportPageOperationKind.Line, From: from, To: to, Stroke: stroke));
 
     /// <summary>Creates a rectangle operation.</summary>
     /// <param name="rectangle">The rectangle in top-left page coordinates.</param>
@@ -112,7 +114,7 @@ internal readonly struct PdfReportPageOperation : IPdfReportPageItem
     /// <param name="stroke">The stroke, or <see langword="null"/> for none.</param>
     /// <returns>The operation.</returns>
     public static PdfReportPageOperation FromRectangle(PdfRectangle rectangle, PdfPaint? fill, PdfStroke? stroke) =>
-        new(PdfReportPageOperationKind.Rectangle, rectangle: rectangle, fill: fill, stroke: stroke);
+        new(new OperationValues(PdfReportPageOperationKind.Rectangle, Rectangle: rectangle, Fill: fill, Stroke: stroke));
 
     /// <summary>Creates a path operation.</summary>
     /// <param name="path">The path in top-left page coordinates.</param>
@@ -120,7 +122,7 @@ internal readonly struct PdfReportPageOperation : IPdfReportPageItem
     /// <param name="stroke">The stroke, or <see langword="null"/> for none.</param>
     /// <returns>The operation.</returns>
     public static PdfReportPageOperation FromPath(PdfPath path, PdfPaint? fill, PdfStroke? stroke) =>
-        new(PdfReportPageOperationKind.Path, path: path, fill: fill, stroke: stroke);
+        new(new OperationValues(PdfReportPageOperationKind.Path, Path: path, Fill: fill, Stroke: stroke));
 
     /// <summary>Creates an image operation.</summary>
     /// <param name="image">The prepared image.</param>
@@ -137,14 +139,14 @@ internal readonly struct PdfReportPageOperation : IPdfReportPageItem
         double width,
         double height,
         PdfRectangle? clip) =>
-        new(
+        new(new OperationValues(
             PdfReportPageOperationKind.Image,
-            image: image,
-            x: x,
-            y: y,
-            width: width,
-            height: height,
-            clip: clip);
+            Image: image,
+            X: x,
+            Y: y,
+            Width: width,
+            Height: height,
+            Clip: clip));
 
     /// <summary>Paints the operation onto a report page surface.</summary>
     /// <param name="surface">The surface to paint on.</param>

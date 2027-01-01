@@ -114,7 +114,7 @@ public sealed class PdfReportLayout
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(style);
         var inline = PdfReportInline.Text(text, new PdfReportTextStyle(style));
-        elements.Add(PdfReportFlowFactory.Heading(
+        elements.Add(PdfReportFlowFactory.Heading(new PdfReportHeadingParameters(
             [inline],
             text,
             level,
@@ -123,7 +123,7 @@ public sealed class PdfReportLayout
             includeInTableOfContents,
             keepWithNext,
             isOpen,
-            options));
+            options)));
         return this;
     }
 
@@ -163,16 +163,16 @@ public sealed class PdfReportLayout
         bool isOpen = true,
         PdfReportParagraphOptions? options = null)
     {
-        elements.Add(PdfReportFlowFactory.Heading(
+        elements.Add(PdfReportFlowFactory.Heading(new PdfReportHeadingParameters(
             inlines,
-            title: null,
+            Title: null,
             level,
             anchor,
             bookmark,
             includeInTableOfContents,
             keepWithNext,
             isOpen,
-            options));
+            options)));
         return this;
     }
 

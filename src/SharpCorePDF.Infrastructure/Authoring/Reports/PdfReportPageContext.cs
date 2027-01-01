@@ -2,6 +2,43 @@ using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
+/// <summary>The values a <see cref="PdfReportPageContext"/> is created from.</summary>
+/// <param name="PageSize">The size of the page.</param>
+/// <param name="Margins">The resolved outer margins of the page's template.</param>
+/// <param name="ContentLeft">The x coordinate of the content area's left edge.</param>
+/// <param name="ContentTop">The y coordinate of the content area's top edge.</param>
+/// <param name="ContentWidth">The width of the content area.</param>
+/// <param name="ContentHeight">The height of the content area.</param>
+/// <param name="PageNumber">The one-based physical report page number.</param>
+/// <param name="PageCount">The total number of report pages, or zero when unknown.</param>
+/// <param name="DisplayPageNumber">The section-local page number before formatting or suppression.</param>
+/// <param name="PageLabel">The formatted page label.</param>
+/// <param name="PageCountLabel">The formatted page-count label.</param>
+/// <param name="IsPageNumberSuppressed">Whether page numbering is suppressed for the page.</param>
+/// <param name="PageNumberStyle">The page-number style applied to the page.</param>
+/// <param name="PageKind">The page template the page uses.</param>
+/// <param name="SectionNumber">The one-based section number active when the page started.</param>
+/// <param name="SectionTitle">The title of the section active when the page started.</param>
+/// <param name="DocumentTitle">The report title.</param>
+internal sealed record PdfReportPageContextParameters(
+    PdfPageSize PageSize,
+    PdfReportMargins Margins,
+    double ContentLeft,
+    double ContentTop,
+    double ContentWidth,
+    double ContentHeight,
+    int PageNumber,
+    int PageCount,
+    int DisplayPageNumber,
+    string PageLabel,
+    string PageCountLabel,
+    bool IsPageNumberSuppressed,
+    PdfReportPageNumberStyle PageNumberStyle,
+    PdfReportPageKind PageKind,
+    int SectionNumber,
+    string SectionTitle,
+    string DocumentTitle);
+
 /// <summary>
 /// What a page template painter is told about the page it is painting.
 /// </summary>
@@ -19,42 +56,27 @@ namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 /// </remarks>
 public sealed class PdfReportPageContext
 {
-    internal PdfReportPageContext(
-        PdfPageSize pageSize,
-        PdfReportMargins margins,
-        double contentLeft,
-        double contentTop,
-        double contentWidth,
-        double contentHeight,
-        int pageNumber,
-        int pageCount,
-        int displayPageNumber,
-        string pageLabel,
-        string pageCountLabel,
-        bool isPageNumberSuppressed,
-        PdfReportPageNumberStyle pageNumberStyle,
-        PdfReportPageKind pageKind,
-        int sectionNumber,
-        string sectionTitle,
-        string documentTitle)
+    internal PdfReportPageContext(PdfReportPageContextParameters parameters)
     {
-        PageSize = pageSize;
-        Margins = margins;
-        ContentLeft = contentLeft;
-        ContentTop = contentTop;
-        ContentWidth = contentWidth;
-        ContentHeight = contentHeight;
-        PageNumber = pageNumber;
-        PageCount = pageCount;
-        DisplayPageNumber = displayPageNumber;
-        PageLabel = pageLabel;
-        PageCountLabel = pageCountLabel;
-        IsPageNumberSuppressed = isPageNumberSuppressed;
-        PageNumberStyle = pageNumberStyle;
-        PageKind = pageKind;
-        SectionNumber = sectionNumber;
-        SectionTitle = sectionTitle;
-        DocumentTitle = documentTitle;
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        PageSize = parameters.PageSize;
+        Margins = parameters.Margins;
+        ContentLeft = parameters.ContentLeft;
+        ContentTop = parameters.ContentTop;
+        ContentWidth = parameters.ContentWidth;
+        ContentHeight = parameters.ContentHeight;
+        PageNumber = parameters.PageNumber;
+        PageCount = parameters.PageCount;
+        DisplayPageNumber = parameters.DisplayPageNumber;
+        PageLabel = parameters.PageLabel;
+        PageCountLabel = parameters.PageCountLabel;
+        IsPageNumberSuppressed = parameters.IsPageNumberSuppressed;
+        PageNumberStyle = parameters.PageNumberStyle;
+        PageKind = parameters.PageKind;
+        SectionNumber = parameters.SectionNumber;
+        SectionTitle = parameters.SectionTitle;
+        DocumentTitle = parameters.DocumentTitle;
     }
 
     /// <summary>Gets the size of the page.</summary>

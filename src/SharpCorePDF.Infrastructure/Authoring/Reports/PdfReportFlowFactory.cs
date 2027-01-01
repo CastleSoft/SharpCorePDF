@@ -2,6 +2,27 @@
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
+/// <summary>The values a heading element is created from.</summary>
+/// <param name="Inlines">The heading content.</param>
+/// <param name="Title">The plain title used for the bookmark and table of contents, or <see langword="null"/> to derive it from the inlines.</param>
+/// <param name="Level">The one-based heading level.</param>
+/// <param name="Anchor">The explicit anchor, or <see langword="null"/> for a generated one.</param>
+/// <param name="Bookmark">Whether the heading adds a bookmark.</param>
+/// <param name="IncludeInTableOfContents">Whether an automatic table of contents includes the heading.</param>
+/// <param name="KeepWithNext">Whether the heading avoids being left alone at the foot of a page.</param>
+/// <param name="IsOpen">Whether the bookmark is open by default.</param>
+/// <param name="Options">The alignment, spacing and break policy; the defaults when omitted.</param>
+internal sealed record PdfReportHeadingParameters(
+    IEnumerable<PdfReportInline> Inlines,
+    string? Title,
+    int Level,
+    string? Anchor,
+    bool Bookmark,
+    bool IncludeInTableOfContents,
+    bool KeepWithNext,
+    bool IsOpen,
+    PdfReportParagraphOptions? Options);
+
 /// <summary>Validates and copies the public flow models into immutable internal elements.</summary>
 internal static class PdfReportFlowFactory
 {
@@ -23,29 +44,15 @@ internal static class PdfReportFlowFactory
         return new PdfReportRichParagraphElement(copied, options ?? new PdfReportParagraphOptions());
     }
 
-    public static PdfReportHeadingElement Heading(
-        IEnumerable<PdfReportInline> inlines,
-        string? title,
-        int level,
-        string? anchor,
-        bool bookmark,
-        bool includeInTableOfContents,
-        bool keepWithNext,
-        bool isOpen,
-        PdfReportParagraphOptions? options)
+    public static PdfReportHeadingElement Heading(PdfReportHeadingParameters parameters)
     {
-        if (level is < 1 or > 8)
-        {
-            throw new ArgumentOutOfRangeException(nameof(level), level, "A heading level must be between one and eight.");
-        }
+        ArgumentNullException.ThrowIfNull(parameters);
 
-        if (anchor is not null && string.IsNullOrWhiteSpace(anchor))
-        {
-            throw new ArgumentException("A heading anchor must not be empty or whitespace when it is stated.", nameof(anchor));
-        }
+        ValidateHeadingLevel(parameters.Level);
+        ValidateHeadingAnchor(parameters.Anchor);
 
-        var copied = CopyInlines(inlines, nameof(inlines));
-        var resolvedTitle = title;
+        var copied = CopyInlines(parameters.Inlines, "inlines");
+        var resolvedTitle = parameters.Title;
 
         if (resolvedTitle is null)
         {
@@ -57,21 +64,42 @@ internal static class PdfReportFlowFactory
             }));
         }
 
-        if (string.IsNullOrWhiteSpace(resolvedTitle))
-        {
-            throw new ArgumentException("A heading needs a title or inline text for its bookmark and table of contents entry.", nameof(title));
-        }
+        ValidateHeadingTitle(resolvedTitle);
 
         return new PdfReportHeadingElement(
             copied,
             resolvedTitle,
-            level,
-            anchor,
-            bookmark,
-            includeInTableOfContents,
-            keepWithNext,
-            isOpen,
-            options ?? new PdfReportParagraphOptions(breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether));
+            parameters.Level,
+            parameters.Anchor,
+            parameters.Bookmark,
+            parameters.IncludeInTableOfContents,
+            parameters.KeepWithNext,
+            parameters.IsOpen,
+            parameters.Options ?? new PdfReportParagraphOptions(breakPolicy: PdfReportParagraphBreakPolicy.KeepTogether));
+    }
+
+    private static void ValidateHeadingLevel(int level)
+    {
+        if (level is < 1 or > 8)
+        {
+            throw new ArgumentOutOfRangeException(nameof(level), level, "A heading level must be between one and eight.");
+        }
+    }
+
+    private static void ValidateHeadingAnchor(string? anchor)
+    {
+        if (anchor is not null && string.IsNullOrWhiteSpace(anchor))
+        {
+            throw new ArgumentException("A heading anchor must not be empty or whitespace when it is stated.", nameof(anchor));
+        }
+    }
+
+    private static void ValidateHeadingTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("A heading needs a title or inline text for its bookmark and table of contents entry.", nameof(title));
+        }
     }
 
     public static PdfReportAnchorElement Anchor(string name)

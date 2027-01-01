@@ -42,7 +42,7 @@ internal sealed partial class PdfReportPlanner
         var display = nextDisplayNumber;
         nextDisplayNumber++;
 
-        var info = new PdfReportPageInfo(
+        var info = new PdfReportPageInfo(new PdfReportPageInfoParameters(
             layoutOptions.PageSize,
             template,
             pageCount,
@@ -51,7 +51,7 @@ internal sealed partial class PdfReportPlanner
             sectionSuppress,
             sectionNumber,
             sectionTitle,
-            layoutOptions.Title ?? string.Empty);
+            layoutOptions.Title ?? string.Empty));
 
         ApplyGeometry(template);
         pageOpen = true;

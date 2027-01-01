@@ -43,44 +43,46 @@ public enum PdfReportTextScript
 /// </remarks>
 public sealed class PdfReportInline
 {
-    private static readonly PdfReportInline BreakItem = new(
+    private static readonly PdfReportInline BreakItem = new(new InlineValues(
         PdfReportInlineKind.LineBreak,
         string.Empty,
-        style: null,
+        Style: null,
         PdfReportTextScript.Normal,
-        uri: null,
-        anchor: null,
-        imageData: ReadOnlyMemory<byte>.Empty,
-        width: 0d,
-        height: 0d,
-        altText: null,
-        preparedImage: null);
+        Uri: null,
+        Anchor: null,
+        ImageData: ReadOnlyMemory<byte>.Empty,
+        Width: 0d,
+        Height: 0d,
+        AltText: null,
+        PreparedImage: null));
 
-    private PdfReportInline(
-        PdfReportInlineKind kind,
-        string text,
-        PdfReportTextStyle? style,
-        PdfReportTextScript script,
-        string? uri,
-        string? anchor,
-        ReadOnlyMemory<byte> imageData,
-        double width,
-        double height,
-        string? altText,
-        PdfImage? preparedImage)
+    private PdfReportInline(InlineValues values)
     {
-        Kind = kind;
-        Content = text;
-        Style = style;
-        Script = script;
-        Uri = uri;
-        Anchor = anchor;
-        ImageData = imageData;
-        Width = width;
-        Height = height;
-        AltText = altText;
-        PreparedImage = preparedImage;
+        Kind = values.Kind;
+        Content = values.TextContent;
+        Style = values.Style;
+        Script = values.Script;
+        Uri = values.Uri;
+        Anchor = values.Anchor;
+        ImageData = values.ImageData;
+        Width = values.Width;
+        Height = values.Height;
+        AltText = values.AltText;
+        PreparedImage = values.PreparedImage;
     }
+
+    private readonly record struct InlineValues(
+        PdfReportInlineKind Kind,
+        string TextContent,
+        PdfReportTextStyle? Style,
+        PdfReportTextScript Script,
+        string? Uri,
+        string? Anchor,
+        ReadOnlyMemory<byte> ImageData,
+        double Width,
+        double Height,
+        string? AltText,
+        PdfImage? PreparedImage);
 
     /// <summary>Gets the kind of the item.</summary>
     public PdfReportInlineKind Kind { get; }
@@ -140,7 +142,7 @@ public sealed class PdfReportInline
         ValidateScript(script);
         ValidateLink(uri, anchor);
 
-        return new PdfReportInline(
+        return new PdfReportInline(new InlineValues(
             PdfReportInlineKind.Text,
             text,
             style,
@@ -150,8 +152,8 @@ public sealed class PdfReportInline
             ReadOnlyMemory<byte>.Empty,
             0d,
             0d,
-            altText: null,
-            preparedImage: null);
+            AltText: null,
+            PreparedImage: null));
     }
 
     /// <summary>Creates an inline image item.</summary>
@@ -183,10 +185,10 @@ public sealed class PdfReportInline
         var prepared = PdfImage.Open(image);
         var bytes = image.ToArray();
 
-        return new PdfReportInline(
+        return new PdfReportInline(new InlineValues(
             PdfReportInlineKind.Image,
             string.Empty,
-            style: null,
+            Style: null,
             PdfReportTextScript.Normal,
             uri,
             anchor,
@@ -194,7 +196,7 @@ public sealed class PdfReportInline
             width,
             height,
             altText,
-            prepared);
+            prepared));
     }
 
     /// <summary>Creates an inline footnote reference whose body is drawn at the foot of its page.</summary>
@@ -207,18 +209,18 @@ public sealed class PdfReportInline
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(style);
 
-        return new PdfReportInline(
+        return new PdfReportInline(new InlineValues(
             PdfReportInlineKind.Footnote,
             text,
             style,
             PdfReportTextScript.Normal,
-            uri: null,
-            anchor: null,
+            Uri: null,
+            Anchor: null,
             ReadOnlyMemory<byte>.Empty,
             0d,
             0d,
-            altText: null,
-            preparedImage: null);
+            AltText: null,
+            PreparedImage: null));
     }
 
     /// <summary>Creates a styled text item that links to an absolute URL.</summary>

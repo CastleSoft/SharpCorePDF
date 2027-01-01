@@ -18,22 +18,22 @@ public sealed class PdfReportBandContext
         double top,
         double width,
         double height)
-        : this(
+        : this(new BandParameters(
             pageNumber,
             pageCount,
             pageNumber,
             pageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
             pageCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            isPageNumberSuppressed: false,
+            IsPageNumberSuppressed: false,
             PdfReportPageNumberStyle.Decimal,
             PdfReportPageKind.Default,
-            sectionNumber: 1,
-            sectionTitle: string.Empty,
-            documentTitle: string.Empty,
+            SectionNumber: 1,
+            SectionTitle: string.Empty,
+            DocumentTitle: string.Empty,
             left,
             top,
             width,
-            height)
+            height))
     {
     }
 
@@ -43,7 +43,7 @@ public sealed class PdfReportBandContext
         double top,
         double width,
         double height)
-        : this(
+        : this(new BandParameters(
             page.PageNumber,
             page.PageCount,
             page.DisplayPageNumber,
@@ -58,43 +58,45 @@ public sealed class PdfReportBandContext
             left,
             top,
             width,
-            height)
+            height))
     {
     }
 
-    private PdfReportBandContext(
-        int pageNumber,
-        int pageCount,
-        int displayPageNumber,
-        string pageLabel,
-        string pageCountLabel,
-        bool isPageNumberSuppressed,
-        PdfReportPageNumberStyle pageNumberStyle,
-        PdfReportPageKind pageKind,
-        int sectionNumber,
-        string sectionTitle,
-        string documentTitle,
-        double left,
-        double top,
-        double width,
-        double height)
+    private PdfReportBandContext(BandParameters parameters)
     {
-        PageNumber = pageNumber;
-        PageCount = pageCount;
-        DisplayPageNumber = displayPageNumber;
-        PageLabel = pageLabel;
-        PageCountLabel = pageCountLabel;
-        IsPageNumberSuppressed = isPageNumberSuppressed;
-        PageNumberStyle = pageNumberStyle;
-        PageKind = pageKind;
-        SectionNumber = sectionNumber;
-        SectionTitle = sectionTitle;
-        DocumentTitle = documentTitle;
-        Left = left;
-        Top = top;
-        Width = width;
-        Height = height;
+        PageNumber = parameters.PageNumber;
+        PageCount = parameters.PageCount;
+        DisplayPageNumber = parameters.DisplayPageNumber;
+        PageLabel = parameters.PageLabel;
+        PageCountLabel = parameters.PageCountLabel;
+        IsPageNumberSuppressed = parameters.IsPageNumberSuppressed;
+        PageNumberStyle = parameters.PageNumberStyle;
+        PageKind = parameters.PageKind;
+        SectionNumber = parameters.SectionNumber;
+        SectionTitle = parameters.SectionTitle;
+        DocumentTitle = parameters.DocumentTitle;
+        Left = parameters.Left;
+        Top = parameters.Top;
+        Width = parameters.Width;
+        Height = parameters.Height;
     }
+
+    private sealed record BandParameters(
+        int PageNumber,
+        int PageCount,
+        int DisplayPageNumber,
+        string PageLabel,
+        string PageCountLabel,
+        bool IsPageNumberSuppressed,
+        PdfReportPageNumberStyle PageNumberStyle,
+        PdfReportPageKind PageKind,
+        int SectionNumber,
+        string SectionTitle,
+        string DocumentTitle,
+        double Left,
+        double Top,
+        double Width,
+        double Height);
 
     /// <summary>Gets the one-based physical number of the page being drawn.</summary>
     public int PageNumber { get; }
