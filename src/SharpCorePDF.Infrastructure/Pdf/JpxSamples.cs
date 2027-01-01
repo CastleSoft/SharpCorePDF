@@ -1002,78 +1002,105 @@ internal static class JpxSamples
             {
                 var block = state.Blocks[(row * state.BlocksAcross) + column];
 
-                if (block.Passes == 0)
+                if (block.Passes == 0 || !TryComputeBlockArea(state, row, column, out var area))
                 {
                     continue;
                 }
 
-                var cellLeft = state.GridX0 + (column * state.BlockWidth);
-                var cellTop = state.GridY0 + (row * state.BlockHeight);
-                var left = Math.Max(cellLeft, state.X0);
-                var top = Math.Max(cellTop, state.Y0);
-                var width = Math.Min(cellLeft + state.BlockWidth, state.X0 + state.Width) - left;
-                var height = Math.Min(cellTop + state.BlockHeight, state.Y0 + state.Height) - top;
-
-                if (width <= 0 || height <= 0)
-                {
-                    continue;
-                }
-
-                if (!JpxTier1.TryDecode(
-                        [.. block.Data],
-                        width,
-                        height,
-                        state.Orientation,
-                        block.BitPlanes,
-                        block.Passes,
-                        0,
-                        out var coefficients))
+                if (!WriteBlock(state, tile, block, area))
                 {
                     return false;
-                }
-
-                var targetLeft = state.BufferX + (left - state.X0);
-                var targetTop = state.BufferY + (top - state.Y0);
-
-                if (targetLeft < 0 || targetTop < 0
-                    || targetLeft + width > tile.Width
-                    || targetTop + height > tile.Height)
-                {
-                    return false;
-                }
-
-                if (tile.Reversible)
-                {
-                    for (var y = 0; y < height; y++)
-                    {
-                        var target = ((targetTop + y) * tile.Width) + targetLeft;
-                        var source = y * width;
-
-                        for (var x = 0; x < width; x++)
-                        {
-                            // The tier-1 values are in the doubled domain; the reversible transform halves them.
-                            tile.Samples[target + x] = coefficients[source + x] / 2;
-                        }
-                    }
-                }
-                else
-                {
-                    for (var y = 0; y < height; y++)
-                    {
-                        var target = ((targetTop + y) * tile.Width) + targetLeft;
-                        var source = y * width;
-
-                        for (var x = 0; x < width; x++)
-                        {
-                            // The irreversible transform scales the doubled tier-1 value by half the step.
-                            tile.FloatSamples[target + x] = coefficients[source + x] * state.QuantizationStep;
-                        }
-                    }
                 }
             }
         }
 
         return true;
+    }
+
+    private static bool TryComputeBlockArea(BandState state, int row, int column, out BlockArea area)
+    {
+        var cellLeft = state.GridX0 + (column * state.BlockWidth);
+        var cellTop = state.GridY0 + (row * state.BlockHeight);
+        var left = Math.Max(cellLeft, state.X0);
+        var top = Math.Max(cellTop, state.Y0);
+        var width = Math.Min(cellLeft + state.BlockWidth, state.X0 + state.Width) - left;
+        var height = Math.Min(cellTop + state.BlockHeight, state.Y0 + state.Height) - top;
+
+        area = new BlockArea(left, top, width, height);
+        return width > 0 && height > 0;
+    }
+
+    private static bool WriteBlock(BandState state, TileComponent tile, CodeBlock block, BlockArea area)
+    {
+        if (!JpxTier1.TryDecode(
+                [.. block.Data],
+                area.Width,
+                area.Height,
+                state.Orientation,
+                block.BitPlanes,
+                block.Passes,
+                0,
+                out var coefficients))
+        {
+            return false;
+        }
+
+        var targetLeft = state.BufferX + (area.Left - state.X0);
+        var targetTop = state.BufferY + (area.Top - state.Y0);
+
+        if (targetLeft < 0 || targetTop < 0
+            || targetLeft + area.Width > tile.Width
+            || targetTop + area.Height > tile.Height)
+        {
+            return false;
+        }
+
+        var target = new BlockTarget(targetLeft, targetTop, area.Width, area.Height);
+
+        if (tile.Reversible)
+        {
+            CopyReversibleBlock(tile, coefficients, target);
+        }
+        else
+        {
+            CopyIrreversibleBlock(tile, coefficients, target, state.QuantizationStep);
+        }
+
+        return true;
+    }
+
+    private static void CopyReversibleBlock(TileComponent tile, int[] coefficients, BlockTarget target)
+    {
+        for (var y = 0; y < target.Height; y++)
+        {
+            var rowTarget = ((target.Top + y) * tile.Width) + target.Left;
+            var source = y * target.Width;
+
+            for (var x = 0; x < target.Width; x++)
+            {
+                // The tier-1 values are in the doubled domain; the reversible transform halves them.
+                tile.Samples[rowTarget + x] = coefficients[source + x] / 2;
+            }
+        }
+    }
+
+    private static void CopyIrreversibleBlock(
+        TileComponent tile,
+        int[] coefficients,
+        BlockTarget target,
+        float quantizationStep)
+    {
+        for (var y = 0; y < target.Height; y++)
+        {
+            var rowTarget = ((target.Top + y) * tile.Width) + target.Left;
+            var source = y * target.Width;
+
+            for (var x = 0; x < target.Width; x++)
+            {
+                // The irreversible transform scales the doubled tier-1 value by half the step.
+                tile.FloatSamples[rowTarget + x] = coefficients[source + x] * quantizationStep;
+            }
+        }
     }
 
     /// <summary>Adds the level shift a component's sign and precision state, and clamps to its range.</summary>
@@ -1167,6 +1194,10 @@ internal static class JpxSamples
     private readonly record struct PlaneBounds(int X0, int Y0, int Width, int Height);
 
     private readonly record struct BandBounds(int X0, int Y0, int X1, int Y1, int BufferX, int BufferY);
+
+    private readonly record struct BlockArea(int Left, int Top, int Width, int Height);
+
+    private readonly record struct BlockTarget(int Left, int Top, int Width, int Height);
 
     private readonly record struct BandGrid(int ExponentIndex, int Orientation, int BlockWidth, int BlockHeight);
 
