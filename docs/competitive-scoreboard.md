@@ -403,6 +403,47 @@ The legacy DejaVu and ten-page merge rows remain three-engine comparisons: `crea
 22,056 KiB / 80,715 B; PDFsharp 5.72 ms / 2,662 KiB / 79,594 B). OpenNetPDF is n/a there for the
 `PDF-012` Cmap refusal and the Type1 `PDF-030` refusal plus its fixed `ImportPages` AggregateWork cap.
 
+### Previous release vs current code (1.13.0 → 1.14.0)
+
+The current tree (`087a774`) has no product-source diff against the published 1.14.0 tag (`bb2281e`):
+only documentation and this harness changed after the release. To see whether 1.14.0 regressed
+against the previous release, tag `v1.13.0` was extracted to a temporary tree outside this repository,
+the current harness was copied into it, built Release (0 warnings, 0 errors), and run back-to-back on
+the same machine and server-GC recipe (`--engine SharpCorePDF --warmups 2 --iterations 5 --skip-correctness`),
+alternating 1.14.0 / 1.13.0 / 1.13.0 / 1.14.0, plus a labelled-correctness run per version. The
+1.13.0 process reported itself as `SharpCorePDF 1.13.0`.
+
+All 14 scenarios produced identical work summaries and identical output bytes. Median allocations were
+identical on 22 of 28 paired rows and differed by at most 192 bytes (≤0.03%) on the other 6. Labelled
+correctness was identical: 5/5 documents, 100% character recall, 90.20% word F1, 100% box agreement,
+IoU and reading order. Wall times below are the two paired medians per version and the average of the
+two paired deltas; the deltas run from −9.4% to +10.7% with no consistent direction, so wall clock is
+noise on this machine rather than a regression or a win:
+
+| Scenario | 1.13.0 median range (ms) | 1.14.0 median range (ms) | Average paired delta |
+| --- | ---: | ---: | ---: |
+| `text-200-all` | 50.66–58.50 | 49.59–60.67 | +0.8% |
+| `text-200-all-warm` | 38.79–41.09 | 37.99–38.12 | −4.6% |
+| `text-200-pages-1-10` | 4.37–4.42 | 4.13–4.25 | −4.6% |
+| `create-10x20-truetype` | 3.79–3.83 | 3.51–4.15 | +0.5% |
+| `text-200-all-blocks-docstrum` | 83.48–84.50 | 81.10–82.04 | −2.9% |
+| `merge-10x10` | 4.00–4.19 | 4.26–4.26 | +4.0% |
+| `extract-1-inline-image-1mb` | 2.98–3.08 | 3.30–3.40 | +10.7% |
+| `text-200-two-questions` | 48.46–54.93 | 48.39–48.49 | −5.9% |
+| `truetype-text-200-all` | 50.60–51.95 | 49.75–53.07 | +0.2% |
+| `truetype-text-200-all-warm` | 50.50–51.26 | 49.98–50.97 | −0.8% |
+| `truetype-text-200-pages-1-10` | 4.79–4.93 | 4.96–5.35 | +6.1% |
+| `truetype-text-200-two-questions` | 76.58–77.76 | 67.55–72.23 | −9.4% |
+| `create-10x20-truetype-lato` | 4.92–5.27 | 5.14–5.44 | +3.7% |
+| `merge-10x5-truetype` | 3.62–3.84 | 3.46–3.78 | −3.1% |
+
+What this does and does not show: the shared extraction, creation and merge hot paths are
+allocation-for-allocation unchanged between 1.13.0 and 1.14.0, with no correctness regression. The
+1.14.0 report additions (visual tables, rich flow, page templates/composition, streaming report
+rendering with links/outlines/XMP) are new code paths not exercised by these legacy scenarios; their
+measured cost and limits are recorded in `docs/measurements.md` §16–§21 and the public comparison
+report above.
+
 ### Captured output validation
 
 `--capture` wrote 12 PDFs under `artifacts/cite-captures/captures/` (two fixtures, create and merge
