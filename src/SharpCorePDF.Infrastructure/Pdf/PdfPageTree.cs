@@ -1,3 +1,4 @@
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Pdf;
@@ -141,6 +142,27 @@ internal static class PdfPageTree
 
             if (objectNumber is { } pageNumber)
             {
+                var maxPages = reader.Options.MaxPagesPerSource;
+
+                if (result.Pages.Count >= maxPages)
+                {
+                    throw PdfLimitInfo.Attach(
+                        new PdfSourceFormatException(
+                            reader.SourceName,
+                            $"the document has more than {maxPages} page(s), the limit PdfEngineOptions.MaxPagesPerSource sets."),
+                        new PdfLimitInfo
+                        {
+                            LimitName = PdfLimitNames.MaxPagesPerSource,
+                            Stage = PdfLimitStages.ReadPages,
+                            Operation = "walk page tree",
+                            SourceName = reader.SourceName,
+                            ActualValue = result.Pages.Count + 1L,
+                            ConfiguredLimit = maxPages,
+                            Unit = "pages",
+                            Remedy = "Raise PdfEngineOptions.MaxPagesPerSource or split the document.",
+                        });
+                }
+
                 result.Pages.Add(new SourcePage(pageNumber, result.Pages.Count, node, effective ?? new PdfDictionary()));
                 return;
             }

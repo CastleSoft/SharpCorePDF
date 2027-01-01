@@ -44,9 +44,21 @@ internal static class PdfByteReader
 
         if (length > maxBytes)
         {
-            throw new PdfSourceFormatException(
-                sourceName,
-                $"the document is {length} bytes long, which exceeds the configured limit of {maxBytes} bytes.");
+            throw PdfLimitInfo.Attach(
+                new PdfSourceFormatException(
+                    sourceName,
+                    $"the document is {length} bytes long, which exceeds the configured limit of {maxBytes} bytes."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxSourceBytes,
+                    Stage = PdfLimitStages.ReadSource,
+                    Operation = "open document",
+                    SourceName = sourceName,
+                    ActualValue = length,
+                    ConfiguredLimit = maxBytes,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
+                });
         }
 
         var initialCapacity = length is > 0 and <= int.MaxValue ? (int)length : 0;
@@ -68,9 +80,21 @@ internal static class PdfByteReader
 
             if (total > maxBytes)
             {
-                throw new PdfSourceFormatException(
-                    sourceName,
-                    $"the document is longer than the configured limit of {maxBytes} bytes.");
+                throw PdfLimitInfo.Attach(
+                    new PdfSourceFormatException(
+                        sourceName,
+                        $"the document is longer than the configured limit of {maxBytes} bytes."),
+                    new PdfLimitInfo
+                    {
+                        LimitName = PdfLimitNames.MaxSourceBytes,
+                        Stage = PdfLimitStages.ReadSource,
+                        Operation = "read document",
+                        SourceName = sourceName,
+                        ActualValue = total,
+                        ConfiguredLimit = maxBytes,
+                        Unit = "bytes",
+                        Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
+                    });
             }
 
             buffer.Advance(read);
@@ -120,9 +144,21 @@ internal static class PdfByteReader
 
         if (segment.Count > maxBytes)
         {
-            throw new PdfSourceFormatException(
-                sourceName,
-                $"the document is {segment.Count} bytes long, which exceeds the configured limit of {maxBytes} bytes.");
+            throw PdfLimitInfo.Attach(
+                new PdfSourceFormatException(
+                    sourceName,
+                    $"the document is {segment.Count} bytes long, which exceeds the configured limit of {maxBytes} bytes."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxSourceBytes,
+                    Stage = PdfLimitStages.ReadSource,
+                    Operation = "open document",
+                    SourceName = sourceName,
+                    ActualValue = segment.Count,
+                    ConfiguredLimit = maxBytes,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfEngineOptions.MaxSourceBytes or enable PdfEngineOptions.UseSeekBasedRead for a large seekable file.",
+                });
         }
 
         bytes = segment.Array;

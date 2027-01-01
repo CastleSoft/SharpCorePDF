@@ -219,14 +219,38 @@ public static partial class PdfTasks
     {
         if (info.PageCount > options.MaxTotalPages)
         {
-            throw new InvalidOperationException(
-                $"The document has {info.PageCount} page(s), more than the PdfFacadeOptions.MaxTotalPages limit of {options.MaxTotalPages}.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The document has {info.PageCount} page(s), more than the PdfFacadeOptions.MaxTotalPages limit of {options.MaxTotalPages}."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxTotalPages,
+                    Stage = PdfLimitStages.Facade,
+                    Operation = "inspect document",
+                    SourceName = info.SourceName,
+                    ActualValue = info.PageCount,
+                    ConfiguredLimit = options.MaxTotalPages,
+                    Unit = "pages",
+                    Remedy = "Raise PdfFacadeOptions.MaxTotalPages or split the document.",
+                });
         }
 
         if (info.SourceLengthBytes is { } length && length > options.MaxTotalInputBytes)
         {
-            throw new InvalidOperationException(
-                $"The document is {length} bytes long, more than the PdfFacadeOptions.MaxTotalInputBytes limit of {options.MaxTotalInputBytes} byte(s).");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The document is {length} bytes long, more than the PdfFacadeOptions.MaxTotalInputBytes limit of {options.MaxTotalInputBytes} byte(s)."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxTotalInputBytes,
+                    Stage = PdfLimitStages.Facade,
+                    Operation = "inspect document",
+                    SourceName = info.SourceName,
+                    ActualValue = length,
+                    ConfiguredLimit = options.MaxTotalInputBytes,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfFacadeOptions.MaxTotalInputBytes or inspect through the engine with larger options.",
+                });
         }
     }
 }

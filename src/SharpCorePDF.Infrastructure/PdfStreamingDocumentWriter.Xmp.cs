@@ -1,4 +1,5 @@
 using System.Text;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Infrastructure.Pdf;
 
@@ -44,8 +45,19 @@ public sealed partial class PdfStreamingDocumentWriter
 
         if (packet.Length > options.MaxXmpBytes)
         {
-            throw new InvalidOperationException(
-                $"The XMP packet is {packet.Length} bytes, which exceeds the limit of {options.MaxXmpBytes} bytes set by PdfStreamingWriterOptions.MaxXmpBytes.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The XMP packet is {packet.Length} bytes, which exceeds the limit of {options.MaxXmpBytes} bytes set by PdfStreamingWriterOptions.MaxXmpBytes."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxXmpBytes,
+                    Stage = PdfLimitStages.StreamingWrite,
+                    Operation = "set XMP packet",
+                    ActualValue = packet.Length,
+                    ConfiguredLimit = options.MaxXmpBytes,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfStreamingWriterOptions.MaxXmpBytes or trim the XMP packet.",
+                });
         }
 
         var text = Encoding.UTF8.GetString(packet.Span);

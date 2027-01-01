@@ -29,8 +29,19 @@ public sealed partial class PdfStreamingDocumentWriter
 
         if (linkCount >= options.MaxLinks)
         {
-            throw new InvalidOperationException(
-                $"The document has reached the limit of {options.MaxLinks} link annotations set by PdfStreamingWriterOptions.MaxLinks.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The document has reached the limit of {options.MaxLinks} link annotations set by PdfStreamingWriterOptions.MaxLinks."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxLinks,
+                    Stage = PdfLimitStages.StreamingWrite,
+                    Operation = "add link annotation",
+                    ActualValue = linkCount + 1L,
+                    ConfiguredLimit = options.MaxLinks,
+                    Unit = "links",
+                    Remedy = "Raise PdfStreamingWriterOptions.MaxLinks or add fewer link annotations.",
+                });
         }
 
         linkCount++;

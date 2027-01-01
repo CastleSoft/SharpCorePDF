@@ -1,4 +1,5 @@
-﻿using SharpCorePDF.Domain.ReadModels;
+﻿using SharpCorePDF.Domain.Exceptions;
+using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
@@ -288,8 +289,19 @@ internal sealed partial class PdfReportPlanner
         {
             if (pageFootnotes.Count == 0)
             {
-                throw new InvalidOperationException(
-                    $"Page {pageCount} has {entries.Count} footnote(s), more than the MaxFootnotesPerPage limit of {layoutOptions.MaxFootnotesPerPage}.");
+                throw PdfLimitInfo.Attach(
+                    new InvalidOperationException(
+                        $"Page {pageCount} has {entries.Count} footnote(s), more than the MaxFootnotesPerPage limit of {layoutOptions.MaxFootnotesPerPage}."),
+                    new PdfLimitInfo
+                    {
+                        LimitName = PdfLimitNames.MaxFootnotesPerPage,
+                        Stage = PdfLimitStages.ReportPlan,
+                        Operation = "plan page footnotes",
+                        ActualValue = entries.Count,
+                        ConfiguredLimit = layoutOptions.MaxFootnotesPerPage,
+                        Unit = "footnotes",
+                        Remedy = "Raise PdfReportLayoutOptions.MaxFootnotesPerPage or split the footnotes across pages.",
+                    });
             }
 
             return false;

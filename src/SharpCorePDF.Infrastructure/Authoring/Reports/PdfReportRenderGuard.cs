@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using SharpCorePDF.Domain.Exceptions;
 
 namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
@@ -61,9 +62,24 @@ internal sealed class PdfReportRenderGuard : IDisposable
     /// <param name="inner">The cancellation the deadline produced, when there is one.</param>
     /// <returns>The exception to throw.</returns>
     public TimeoutException CreateDeadlineException(Exception? inner = null) =>
-        new(
-            $"The streaming report render exceeded its Deadline of {deadline?.TotalMilliseconds:0.###} ms; raise PdfReportStreamingOptions.Deadline or split the report.",
-            inner);
+        PdfLimitInfo.Attach(
+            new TimeoutException(
+                $"The streaming report render exceeded its Deadline of {deadline?.TotalMilliseconds:0.###} ms; raise PdfReportStreamingOptions.Deadline or split the report.",
+                inner),
+            new PdfLimitInfo
+            {
+                LimitName = PdfLimitNames.Deadline,
+                Stage = PdfLimitStages.ReportStream,
+                Operation = "render report",
+                ActualValue = deadline is null
+                    ? null
+                    : (long)Math.Ceiling(Stopwatch.GetElapsedTime(started).TotalMilliseconds),
+                ConfiguredLimit = deadline is null
+                    ? null
+                    : (long)Math.Ceiling(deadline.Value.TotalMilliseconds),
+                Unit = "milliseconds",
+                Remedy = "Raise PdfReportStreamingOptions.Deadline or split the report.",
+            });
 
     /// <summary>Throws the timeout exception that reports the elapsed deadline.</summary>
     /// <exception cref="TimeoutException">Always thrown.</exception>

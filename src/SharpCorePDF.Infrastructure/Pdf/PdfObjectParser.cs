@@ -132,9 +132,21 @@ internal sealed partial class PdfObjectParser
     {
         if (depth > maxDepth)
         {
-            throw new PdfSourceFormatException(
-                SourceName,
-                $"objects are nested more than {maxDepth} levels deep, which suggests the file is damaged.");
+            throw PdfLimitInfo.Attach(
+                new PdfSourceFormatException(
+                    SourceName,
+                    $"objects are nested more than {maxDepth} levels deep, which suggests the file is damaged."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxNestingDepth,
+                    Stage = PdfLimitStages.ReadParse,
+                    Operation = "parse object",
+                    SourceName = SourceName,
+                    ActualValue = depth,
+                    ConfiguredLimit = maxDepth,
+                    Unit = "levels",
+                    Remedy = "Raise PdfEngineOptions.MaxNestingDepth for a legitimate deeply nested document.",
+                });
         }
 
         var token = lexer.ReadToken();

@@ -1,4 +1,5 @@
 using SharpCorePDF.Application.Ports;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Infrastructure;
 
@@ -60,16 +61,38 @@ internal sealed class PdfFacadeReader : IPdfDocumentReader, IPdfDocumentBytesRea
 
         if (maxPages > 0 && totalPages > maxPages)
         {
-            throw new InvalidOperationException(
-                $"The input documents contain more than the PdfFacadeOptions.MaxTotalPages limit of {maxPages} page(s).");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The input documents contain more than the PdfFacadeOptions.MaxTotalPages limit of {maxPages} page(s)."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxTotalPages,
+                    Stage = PdfLimitStages.Facade,
+                    Operation = "merge sources",
+                    ActualValue = totalPages,
+                    ConfiguredLimit = maxPages,
+                    Unit = "pages",
+                    Remedy = "Raise PdfFacadeOptions.MaxTotalPages or split the merge.",
+                });
         }
 
         totalBytes += info.SourceLengthBytes ?? 0L;
 
         if (maxBytes > 0 && totalBytes > maxBytes)
         {
-            throw new InvalidOperationException(
-                $"The input documents exceed the PdfFacadeOptions.MaxTotalInputBytes limit of {maxBytes} byte(s).");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The input documents exceed the PdfFacadeOptions.MaxTotalInputBytes limit of {maxBytes} byte(s)."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxTotalInputBytes,
+                    Stage = PdfLimitStages.Facade,
+                    Operation = "merge sources",
+                    ActualValue = totalBytes,
+                    ConfiguredLimit = maxBytes,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfFacadeOptions.MaxTotalInputBytes or split the merge.",
+                });
         }
     }
 }

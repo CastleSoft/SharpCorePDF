@@ -1,6 +1,7 @@
 using SharpCorePDF.Application.Services;
 using SharpCorePDF.Domain.Aggregates;
 using SharpCorePDF.Domain.Entities;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.Ports;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Infrastructure;
@@ -204,8 +205,19 @@ public static partial class PdfTasks
 
         if (sources.Count > options.MaxFiles)
         {
-            throw new InvalidOperationException(
-                $"The merge contains {sources.Count} input document(s), more than the PdfFacadeOptions.MaxFiles limit of {options.MaxFiles}.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The merge contains {sources.Count} input document(s), more than the PdfFacadeOptions.MaxFiles limit of {options.MaxFiles}."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxFiles,
+                    Stage = PdfLimitStages.Facade,
+                    Operation = "merge files",
+                    ActualValue = sources.Count,
+                    ConfiguredLimit = options.MaxFiles,
+                    Unit = "files",
+                    Remedy = "Raise PdfFacadeOptions.MaxFiles or split the merge.",
+                });
         }
 
         var output = options.MergeOutput;

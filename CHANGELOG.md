@@ -6,6 +6,16 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ### Added
 
+- **Uniform resource-limit metadata and errors (issue #84).** Every quota refusal now carries
+  machine-readable `PdfLimitInfo` metadata (`LimitName` from `PdfLimitNames`, `Stage` from
+  `PdfLimitStages`, `Operation`, `SourceName`, actual and configured values with unit, and `Remedy`)
+  through `Exception.Data`, retrievable with `PdfLimitInfo.TryGet`/`Get` for any exception and through
+  the additive `PdfException.Limit` property. Existing exception types, base classes and message text
+  are unchanged, including `InvalidOperationException` for writer/report/facade quotas and
+  `TimeoutException` for the report `Deadline`. `PdfEngineOptions.MaxPagesPerSource` is now enforced
+  during page tree walking as documented. Cancellation remains `OperationCanceledException` with no
+  limit metadata. The complete inventory is in `docs/limits.md` and
+  `docs/adr/0015-uniform-resource-limit-metadata.md`.
 - **Package and dependency strategy (issue #83).** The five package IDs and layer boundaries stay
   unchanged (see `docs/adr/0014-package-and-dependency-strategy.md`). `SharpCorePDF` remains the
   one-install meta package; `SharpCorePDF.Infrastructure` is documented and tested as the zero-NuGet

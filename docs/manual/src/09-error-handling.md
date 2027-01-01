@@ -24,6 +24,7 @@ something the library forces on you.
 | `PdfSourceFormatException` | A source is not a readable PDF, or its structure cannot be trusted | `SourceName`, `Detail` |
 | `PdfEncryptionException` | A source is encrypted and could not be opened | `SourceName`, `RequiresPassword` |
 | `PdfUnsupportedFeatureException` | A source uses a PDF feature the engine deliberately does not implement | `SourceName`, `Feature` |
+| `PdfReadLimitException` | A seek-based read reached its byte budget or wall-clock deadline | `SourceName`, `Detail`, `Limit` |
 
 `MergePlanValidationException` is unusual in carrying more than one message. `Errors` lists every
 problem found in one pass, and `Message` joins them. Show the list if you are reporting to a developer;
@@ -123,6 +124,59 @@ example. They mean the code built the plan incorrectly — a null stream, an unw
 malformed page string — and the fix belongs in the code, not in a retry loop. Validate page text with
 `PageSelection.TryParse` before building the plan, so a typo becomes a validation message rather than an
 exception in the middle of a request.
+
+## Resource limits and their metadata
+
+Resource limits refuse work past a configured budget while preserving the exception type, base class
+and message the library has always used. Every quota refusal also carries machine-readable
+`PdfLimitInfo` metadata: the stable `LimitName` (the configuring option name, from `PdfLimitNames`),
+the `Stage` (`read.source`, `read.decode`, `read.parse`, `read.pages`, `read.seek`, `write.stream`,
+`report.scan`, `report.plan`, `report.stream` or `facade`), the `Operation`, the `SourceName` when
+there is one, `ActualValue`, `ConfiguredLimit`, `Unit` and an optional `Remedy`.
+
+For an exception derived from `PdfException`, read it through `exception.Limit`; for any exception,
+including the `InvalidOperationException` and `TimeoutException` thrown by streaming writers, reports
+and the facade, use `PdfLimitInfo.TryGet`:
+
+```csharp
+using SharpCorePDF.Domain.Exceptions;
+
+try
+{
+    await merger.MergeToFileAsync(plan, destination, cancellationToken);
+}
+catch (PdfException exception) when (exception.Limit is { } limit)
+{
+    Console.WriteLine($"{limit.LimitName} at {limit.Stage}: {limit}");
+    Console.WriteLine(limit.Remedy);
+}
+
+try
+{
+    await layout.RenderAsync(destination, streamingOptions, cancellationToken);
+}
+catch (Exception exception) when (PdfLimitInfo.TryGet(exception, out var limit))
+{
+    Console.WriteLine($"{limit!.LimitName} refused while {limit.Operation}");
+}
+```
+
+The read limits are `MaxSourceBytes`, `MaxDecodedStreamBytes`, `MaxNestingDepth`, `MaxPagesPerSource`,
+`MaxSeekReadBytes` and `SeekReadTimeout` on `PdfEngineOptions`. The streaming writer limits are
+`MaxPages`, `MaxPageContentBytes`, `MaxLinks`, `MaxOutlines`, `MaxOutlineDepth` and `MaxXmpBytes` on
+`PdfStreamingWriterOptions`. Reports add `MaxListItems`, `MaxFootnotes`, `MaxFootnotesPerPage`,
+`MaxTocEntries`, `MaxColumns`, `MaxPlanBytes`, `MaxWork`, `MaxResources` and `Deadline`. The task
+facade adds `MaxFiles`, `MaxTotalPages` and `MaxTotalInputBytes`. Two option names are shared
+(`MaxPages` by the writer and report layout, `MaxNestingDepth` by the engine reader and report flow);
+`Stage` identifies which path refused the work.
+
+**Cancellation is not a quota refusal.** A cancelled `CancellationToken` throws
+`OperationCanceledException` with no limit metadata. The streaming report `Deadline` throws
+`TimeoutException` with `LimitName = Deadline` and `Unit = milliseconds`. Non-error budgets
+(`MaxInlineContentBytes`, form paint/content limits, page-tree and content nesting warnings, merge
+bookmark warnings) do not throw; they are described by their warning kinds. The complete table with defaults,
+enforcement sites and values is in
+[`docs/limits.md`](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/limits.md).
 
 ## Writing files safely
 

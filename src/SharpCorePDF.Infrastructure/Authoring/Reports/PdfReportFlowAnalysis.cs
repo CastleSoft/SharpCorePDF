@@ -1,4 +1,6 @@
-﻿namespace SharpCorePDF.Infrastructure.Authoring.Reports;
+﻿using SharpCorePDF.Domain.Exceptions;
+
+namespace SharpCorePDF.Infrastructure.Authoring.Reports;
 
 /// <summary>One heading discovered in the report flow, with its deterministic anchor key.</summary>
 /// <param name="Anchor">The explicit or generated anchor key.</param>
@@ -159,8 +161,19 @@ internal static class PdfReportFlowAnalysis
         {
             if (columns.ColumnCount > options.MaxColumns)
             {
-                throw new InvalidOperationException(
-                    $"The column section has {columns.ColumnCount} column(s), more than the MaxColumns limit of {options.MaxColumns}.");
+                throw PdfLimitInfo.Attach(
+                    new InvalidOperationException(
+                        $"The column section has {columns.ColumnCount} column(s), more than the MaxColumns limit of {options.MaxColumns}."),
+                    new PdfLimitInfo
+                    {
+                        LimitName = PdfLimitNames.MaxColumns,
+                        Stage = PdfLimitStages.ReportScan,
+                        Operation = "scan column section",
+                        ActualValue = columns.ColumnCount,
+                        ConfiguredLimit = options.MaxColumns,
+                        Unit = "columns",
+                        Remedy = "Raise PdfReportLayoutOptions.MaxColumns or split the columns into several sections.",
+                    });
             }
 
             var contentWidth = options.PageSize.WidthPoints - options.Margins.Left - options.Margins.Right;
@@ -201,16 +214,38 @@ internal static class PdfReportFlowAnalysis
 
                 if (depth > options.MaxNestingDepth)
                 {
-                    throw new InvalidOperationException(
-                        $"The list is nested deeper than the MaxNestingDepth limit of {options.MaxNestingDepth} level(s).");
+                    throw PdfLimitInfo.Attach(
+                        new InvalidOperationException(
+                            $"The list is nested deeper than the MaxNestingDepth limit of {options.MaxNestingDepth} level(s)."),
+                        new PdfLimitInfo
+                        {
+                            LimitName = PdfLimitNames.MaxNestingDepth,
+                            Stage = PdfLimitStages.ReportScan,
+                            Operation = "scan list",
+                            ActualValue = depth,
+                            ConfiguredLimit = options.MaxNestingDepth,
+                            Unit = "levels",
+                            Remedy = "Raise PdfReportLayoutOptions.MaxNestingDepth or flatten the list.",
+                        });
                 }
 
                 totalListItems++;
 
                 if (totalListItems > options.MaxListItems)
                 {
-                    throw new InvalidOperationException(
-                        $"The report has more than the MaxListItems limit of {options.MaxListItems} list item(s).");
+                    throw PdfLimitInfo.Attach(
+                        new InvalidOperationException(
+                            $"The report has more than the MaxListItems limit of {options.MaxListItems} list item(s)."),
+                        new PdfLimitInfo
+                        {
+                            LimitName = PdfLimitNames.MaxListItems,
+                            Stage = PdfLimitStages.ReportScan,
+                            Operation = "scan list",
+                            ActualValue = totalListItems,
+                            ConfiguredLimit = options.MaxListItems,
+                            Unit = "items",
+                            Remedy = "Raise PdfReportLayoutOptions.MaxListItems or split the list.",
+                        });
                 }
 
                 ScanInlines(item.Inlines, insideColumns);
@@ -232,8 +267,19 @@ internal static class PdfReportFlowAnalysis
             {
                 if (entries.Count > options.MaxTocEntries)
                 {
-                    throw new InvalidOperationException(
-                        $"The table of contents has {entries.Count} entries, more than the MaxTocEntries limit of {options.MaxTocEntries}.");
+                    throw PdfLimitInfo.Attach(
+                        new InvalidOperationException(
+                            $"The table of contents has {entries.Count} entries, more than the MaxTocEntries limit of {options.MaxTocEntries}."),
+                        new PdfLimitInfo
+                        {
+                            LimitName = PdfLimitNames.MaxTocEntries,
+                            Stage = PdfLimitStages.ReportScan,
+                            Operation = "scan table of contents",
+                            ActualValue = entries.Count,
+                            ConfiguredLimit = options.MaxTocEntries,
+                            Unit = "entries",
+                            Remedy = "Raise PdfReportLayoutOptions.MaxTocEntries or reduce the table of contents.",
+                        });
                 }
 
                 foreach (var entry in entries)
@@ -269,8 +315,19 @@ internal static class PdfReportFlowAnalysis
 
                         if (totalFootnotes > options.MaxFootnotes)
                         {
-                            throw new InvalidOperationException(
-                                $"The report has more than the MaxFootnotes limit of {options.MaxFootnotes} footnote reference(s).");
+                            throw PdfLimitInfo.Attach(
+                                new InvalidOperationException(
+                                    $"The report has more than the MaxFootnotes limit of {options.MaxFootnotes} footnote reference(s)."),
+                                new PdfLimitInfo
+                                {
+                                    LimitName = PdfLimitNames.MaxFootnotes,
+                                    Stage = PdfLimitStages.ReportScan,
+                                    Operation = "scan footnotes",
+                                    ActualValue = totalFootnotes,
+                                    ConfiguredLimit = options.MaxFootnotes,
+                                    Unit = "footnotes",
+                                    Remedy = "Raise PdfReportLayoutOptions.MaxFootnotes or reduce the footnote references.",
+                                });
                         }
 
                         break;
@@ -331,8 +388,19 @@ internal static class PdfReportFlowAnalysis
 
                     if (count > options.MaxTocEntries)
                     {
-                        throw new InvalidOperationException(
-                            $"The automatic table of contents expands to {count} entries, more than the MaxTocEntries limit of {options.MaxTocEntries}.");
+                        throw PdfLimitInfo.Attach(
+                            new InvalidOperationException(
+                                $"The automatic table of contents expands to {count} entries, more than the MaxTocEntries limit of {options.MaxTocEntries}."),
+                            new PdfLimitInfo
+                            {
+                                LimitName = PdfLimitNames.MaxTocEntries,
+                                Stage = PdfLimitStages.ReportScan,
+                                Operation = "scan table of contents",
+                                ActualValue = count,
+                                ConfiguredLimit = options.MaxTocEntries,
+                                Unit = "entries",
+                                Remedy = "Raise PdfReportLayoutOptions.MaxTocEntries or reduce the headings included in the table of contents.",
+                            });
                     }
                 }
             }

@@ -1,3 +1,4 @@
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Authoring;
@@ -101,8 +102,19 @@ public sealed partial class PdfStreamingDocumentWriter
 
         if (bookmarks.Count >= options.MaxOutlines)
         {
-            throw new InvalidOperationException(
-                $"The document has reached the limit of {options.MaxOutlines} bookmark(s) set by PdfStreamingWriterOptions.MaxOutlines.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The document has reached the limit of {options.MaxOutlines} bookmark(s) set by PdfStreamingWriterOptions.MaxOutlines."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxOutlines,
+                    Stage = PdfLimitStages.StreamingWrite,
+                    Operation = "add bookmark",
+                    ActualValue = bookmarks.Count + 1L,
+                    ConfiguredLimit = options.MaxOutlines,
+                    Unit = "bookmarks",
+                    Remedy = "Raise PdfStreamingWriterOptions.MaxOutlines or write fewer bookmarks.",
+                });
         }
 
         bookmarks.Add(new StreamingBookmark(title, destination, isOpen, level));
@@ -149,8 +161,19 @@ public sealed partial class PdfStreamingDocumentWriter
 
             if (count > options.MaxOutlines)
             {
-                throw new InvalidOperationException(
-                    $"The document has reached the limit of {options.MaxOutlines} bookmark(s) set by PdfStreamingWriterOptions.MaxOutlines.");
+                throw PdfLimitInfo.Attach(
+                    new InvalidOperationException(
+                        $"The document has reached the limit of {options.MaxOutlines} bookmark(s) set by PdfStreamingWriterOptions.MaxOutlines."),
+                    new PdfLimitInfo
+                    {
+                        LimitName = PdfLimitNames.MaxOutlines,
+                        Stage = PdfLimitStages.StreamingWrite,
+                        Operation = "set outline",
+                        ActualValue = count,
+                        ConfiguredLimit = options.MaxOutlines,
+                        Unit = "bookmarks",
+                        Remedy = "Raise PdfStreamingWriterOptions.MaxOutlines or write fewer bookmarks.",
+                    });
             }
 
             target.Add(new StreamingBookmark(item.Title, item.Destination, item.IsOpen, level));
@@ -168,8 +191,19 @@ public sealed partial class PdfStreamingDocumentWriter
     {
         if (level >= options.MaxOutlineDepth)
         {
-            throw new InvalidOperationException(
-                $"The outline is nested deeper than the limit of {options.MaxOutlineDepth} level(s) set by PdfStreamingWriterOptions.MaxOutlineDepth.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The outline is nested deeper than the limit of {options.MaxOutlineDepth} level(s) set by PdfStreamingWriterOptions.MaxOutlineDepth."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxOutlineDepth,
+                    Stage = PdfLimitStages.StreamingWrite,
+                    Operation = "set outline",
+                    ActualValue = level + 1L,
+                    ConfiguredLimit = options.MaxOutlineDepth,
+                    Unit = "levels",
+                    Remedy = "Raise PdfStreamingWriterOptions.MaxOutlineDepth or flatten the outline.",
+                });
         }
     }
 

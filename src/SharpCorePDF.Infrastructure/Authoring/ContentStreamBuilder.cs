@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
 using PdfAffine = SharpCorePDF.Domain.ValueObjects.PdfMatrix;
@@ -319,8 +320,19 @@ internal sealed class ContentStreamBuilder
     {
         if (length > maxLength - content.WrittenCount)
         {
-            throw new InvalidOperationException(
-                $"The page content stream exceeds the limit of {maxLength} bytes set by PdfStreamingWriterOptions.MaxPageContentBytes.");
+            throw PdfLimitInfo.Attach(
+                new InvalidOperationException(
+                    $"The page content stream exceeds the limit of {maxLength} bytes set by PdfStreamingWriterOptions.MaxPageContentBytes."),
+                new PdfLimitInfo
+                {
+                    LimitName = PdfLimitNames.MaxPageContentBytes,
+                    Stage = PdfLimitStages.StreamingWrite,
+                    Operation = "write page content",
+                    ActualValue = content.WrittenCount + (long)length,
+                    ConfiguredLimit = maxLength,
+                    Unit = "bytes",
+                    Remedy = "Raise PdfStreamingWriterOptions.MaxPageContentBytes or split the page content.",
+                });
         }
 
         return content.GetSpan(length);
