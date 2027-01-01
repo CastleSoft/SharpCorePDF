@@ -21,6 +21,12 @@ internal static partial class ReportWriter
         foreach (var group in results.GroupBy(result => result.Engine).OrderBy(group => group.Key))
         {
             var completed = group.Where(result => result.Status == "Completed").ToArray();
+            if (completed.Length == 0 && group.Any(item => item.Status == "NotApplicable"))
+            {
+                text.AppendLine($"| {group.Key} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |");
+                continue;
+            }
+
             text.AppendLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"| {group.Key} | {completed.Length}/{group.Count()} | {Ratio(completed.Sum(item => item.MatchedCharacters), completed.Sum(item => item.ExpectedCharacters))} | {Ratio(completed.Sum(item => item.MatchedWords), completed.Sum(item => item.ActualWords))} | {Ratio(completed.Sum(item => item.MatchedWords), completed.Sum(item => item.ExpectedWords))} | {F1(completed)} | {Mean(completed.Select(item => item.BoxAgreement))} | {Mean(completed.Select(item => item.BoxOverlap))} | {Mean(completed.Select(item => item.ReadingOrderAgreement))} |"));

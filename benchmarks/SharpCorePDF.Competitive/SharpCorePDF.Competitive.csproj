@@ -20,6 +20,7 @@
     never product or test dependencies. See THIRD-PARTY.md before redistributing this harness.
   -->
   <ItemGroup>
+    <PackageReference Include="OpenNetPdf" Version="0.1.0" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="PDFsharp" Version="6.5.1" />
     <!-- PDFsharp 6.5.1 requests Pkcs 8.0.2, which NuGet flags. This benchmark-only override selects

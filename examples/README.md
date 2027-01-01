@@ -8,7 +8,7 @@
 
 # SharpCorePDF examples
 
-Nineteen runnable examples that show how the library is used, and the console app that runs them. Everything
+Twenty-two runnable examples that show how the library is used, and the console app that runs them. Everything
 here is code that compiles and executes against the package, so nothing in the documentation is a
 snippet that was never run.
 
@@ -40,6 +40,7 @@ when every example ran, `1` when one failed, and `2` when a name on the command 
 | `draw-shapes` | The shape surface of an authored page: a round-capped dashed rule with a phase, a path whose even-odd fill leaves a hole, a clipped column of stripes, and a group of shapes moved and turned by one transform. |
 | `edit-pages` | A document that already exists, edited in one pass: an authored page put in front of it — a stroked frame, a dashed rule, a translucent band and an ellipse, all drawn by the library — then a rotation, a deletion and a crop, with the operations and the warnings the edit reports, and the result read back to prove page 2 really is rotated. |
 | `watermark` | A stamp written from nothing and placed over every page of a document: one authored page with the word turned forty-five degrees, applied as an overlay at 18 % opacity in `Multiply`, with the operations the plan reports and the stamp read back through the text reader as text of the pages it landed on. |
+| `stationery` | A letterhead template mapped to the first page and a footer template as the default for the rest, applied through `PdfEditPlan.ApplyStationery`. |
 | `annotate` | A document commented on without touching a byte of its content: a highlight over a phrase, a sticky note, free text in the margin, an `Approved` stamp, a link to a URL and a link to another page, with the highlight then updated by identifier — and every annotation read back with its rectangle, its identifier and its appearance. |
 | `fill-form` | A form written from nothing — two text fields, a check box, a choice and a push button — then filled by name in a second pass over the result, then flattened so the values become page content: each step is read back through the form reader, and the flattened file is what docs/tools/validate-pdf.py, pypdf and PyMuPDF are run against. |
 | `no-container` | The same merge without a dependency injection container, and the proof that the result is the same. |

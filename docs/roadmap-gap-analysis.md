@@ -25,7 +25,8 @@ The plan that came out of it is [`specs/005-roadmap-intake/plan.md`](../specs/00
 
 ## What this increment built
 
-Two features, both additive, both in `[Unreleased]`:
+Two features, both additive when this increment was recorded in `[Unreleased]`; both have since shipped
+(see `CHANGELOG.md` for the release entries):
 
 1. **`PdfPageCanvas.SetAlpha(alpha, blendMode)`** — the opacity and blend mode of what is painted next,
    written as one `/ExtGState` and selected with `gs`, restored by `SaveState`/`RestoreState`, refused

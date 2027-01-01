@@ -12,12 +12,19 @@ var font = await File.ReadAllBytesAsync(Path.Combine(
     "SharpCorePDF.Tests",
     "Assets",
     "DejaVuSans-subset.ttf"));
+var fullFont = await File.ReadAllBytesAsync(Path.Combine(
+    root,
+    "examples",
+    "SharpCorePDF.XlsxFontAdapter",
+    "Assets",
+    "Lato-Regular.ttf"));
 
 EngineAdapter[] adapters =
 [
-    new SharpCorePdfAdapter(font),
-    new PdfPigAdapter(font),
-    new PdfSharpAdapter(font),
+    new SharpCorePdfAdapter(font, fullFont),
+    new PdfPigAdapter(font, fullFont),
+    new PdfSharpAdapter(font, fullFont),
+    new OpenNetPdfAdapter(font, fullFont),
 ];
 
 // One engine per process is the release-cite recipe: the filter runs a single adapter in a process of
@@ -28,7 +35,7 @@ if (options.Engine is { } engineName)
 
     if (adapters.Length == 0)
     {
-        Console.Error.WriteLine($"No adapter named '{engineName}'. Known engines: SharpCorePDF, PdfPig, PDFsharp.");
+        Console.Error.WriteLine($"No adapter named '{engineName}'. Known engines: SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF.");
         return 2;
     }
 }
@@ -60,6 +67,7 @@ if (!options.SkipPerformance)
     (samples, performance) = await PerformanceRunner.RunAsync(
         adapters,
         new PerformanceOptions(options.Warmups, options.Iterations),
+        fullFont,
         CancellationToken.None);
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {performance.Count} scenario/engine summaries."));
 }
@@ -86,6 +94,7 @@ if (options.Capture)
     Console.WriteLine("Capturing one unmeasured PDF per writer...");
     var captured = await PerformanceRunner.CaptureOutputs(
         adapters,
+        fullFont,
         Path.Combine(output, "captures"),
         CancellationToken.None);
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {captured.Count} files under captures/."));

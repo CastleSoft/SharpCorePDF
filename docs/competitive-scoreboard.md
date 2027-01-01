@@ -1,18 +1,19 @@
 # Competitive scoreboard
 
-**Purpose**: turn "come close to or beat PdfPig / PDFsharp" into measured evidence, not a slogan.
+**Purpose**: turn "come close to or beat PdfPig / PDFsharp / OpenNetPDF" into measured evidence, not a slogan.
 **Harness**: `benchmarks/SharpCorePDF.Competitive` (separate solution; never part of `SharpCorePDF.slnx`).
 **Latest local report** (gitignored): `artifacts/competitive/report.md` and `results.json`.
+**Public report**: [SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md).
 
 ## What this is, and is not
 
 This scoreboard is **capability- and workload-specific**. It does not declare a single overall winner.
-It never treats PdfPig or PDFsharp as ground truth. Correctness uses the repository's human-labelled
-parity fixtures; independent validators (`qpdf` via `docs/tools/validate-pdf.py`) check captured writer
-output. Competitor packages stay out of shipped packages and out of the unit-test project. Read
-`benchmarks/SharpCorePDF.Competitive/THIRD-PARTY.md` before redistributing the harness: PdfPig is
-Apache-2.0; PDFsharp 6.5 is AGPL-or-commercial and the harness selects the AGPL option only for that
-isolated project.
+It never treats PdfPig, PDFsharp or OpenNetPDF as ground truth. Correctness uses the repository's
+human-labelled parity fixtures; independent validators (`qpdf` via `docs/tools/validate-pdf.py`) check
+captured writer output. Competitor packages stay out of shipped packages and out of the unit-test
+project. Read `benchmarks/SharpCorePDF.Competitive/THIRD-PARTY.md` before redistributing the harness:
+PdfPig is Apache-2.0; PDFsharp 6.5 is AGPL-or-commercial and the harness selects the AGPL option only
+for that isolated project; OpenNetPdf 0.1.0 is MIT and has no transitive dependencies.
 
 Pinned subjects for the current methodology:
 
@@ -21,6 +22,7 @@ Pinned subjects for the current methodology:
 | SharpCorePDF | repository commit under test | product under measurement |
 | PdfPig | NuGet `0.1.16` | reading and layout comparison; limited creation/merge |
 | PDFsharp | NuGet `6.5.1` | creation and merge comparison; no text-extraction adapter |
+| OpenNetPDF | NuGet `OpenNetPdf` `0.1.0` | reading/preview/extract, creation and `ImportPages` comparison; `OpenNetPdf.Layout` 0.1.0 is not referenced because the harness has no cross-engine report-layout scenario |
 
 ## How to run
 
@@ -52,26 +54,75 @@ dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- --outpu
   --warmups 2 --iterations 5 --skip-correctness --engine SharpCorePDF
 dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- --output artifacts\cite-pig `
   --warmups 2 --iterations 5 --skip-correctness --engine PdfPig
+dotnet run -c Release --project .\benchmarks\SharpCorePDF.Competitive -- --output artifacts\cite-net `
+  --warmups 2 --iterations 5 --skip-correctness --engine OpenNetPDF
 ```
+
+Run correctness separately (or without `--skip-correctness`) to score the labelled corpus. OpenNetPDF
+0.1.0 is reported as `n/a` on that corpus for the refusals recorded below rather than scored against a
+different document.
 
 ## Scenarios
 
 | Scenario | Engines | Work asserted |
 | --- | --- | --- |
-| Labelled extraction | SharpCorePDF, PdfPig | Characters, words, boxes and reading order against `tests/.../parity/labelled` |
-| `text-200-all` | SharpCorePDF, PdfPig | All pages of a 200-page generated text document (cold open each sample) |
-| `text-200-all-warm` | SharpCorePDF, PdfPig | Same document via a reusable open (`IPdfLayoutSession` / PdfPig document) |
-| `text-200-pages-1-10` | SharpCorePDF, PdfPig | Pages 1–10 of the same document |
-| `create-10x20-truetype` | SharpCorePDF, PdfPig, PDFsharp | Ten A4 pages, twenty lines, same supplied TrueType bytes and text |
-| `merge-10x10` | SharpCorePDF, PdfPig, PDFsharp | Ten generated ten-page sources |
+| Labelled extraction | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: base-14 Type1 fixtures refused with PDF-006) | Characters, words, boxes and reading order against `tests/.../parity/labelled` |
+| `text-200-all` | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: Type1 fixtures refused with PDF-030) | All pages of a 200-page generated text document (cold open each sample) |
+| `text-200-all-warm` | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: same Type1 refusal) | Same document via a reusable open (`IPdfLayoutSession` / PdfPig document) |
+| `text-200-pages-1-10` | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: same Type1 refusal) | Pages 1–10 of the same document |
+| `create-10x20-truetype` | SharpCorePDF, PdfPig, PDFsharp (OpenNetPDF `n/a`: DejaVu subset Cmap refused with PDF-012) | Ten A4 pages, twenty lines, same supplied DejaVuSans subset bytes and text |
+| `merge-10x10` | SharpCorePDF, PdfPig, PDFsharp (OpenNetPDF `n/a`: Type1 import refused with PDF-030 and fixed 10,000,000 AggregateWork import cap) | Ten generated ten-page sources |
+| `extract-1-inline-image-1mb` | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: default MaxWorkPerOperation on open, then Type1 PDF-030) | One page with a 1 MiB `BI`/`EI` image and one line of text |
+| `text-200-two-questions` | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: one text extraction call, no separate letters/words session API) | Letters then words of the same selection; work summary adds `questions=2` |
 | `text-200-all-nearest-neighbour-alt` | PdfPig only | Named alternate word rule; its work counts differ from the default row by design |
-| `text-200-all-blocks-docstrum` | SharpCorePDF, PdfPig | Block segmentation: each engine's Docstrum over the same document; work is blocks and the words inside them |
+| `text-200-all-blocks-docstrum` | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: no block/Docstrum API) | Block segmentation: each engine's Docstrum over the same document; work is blocks and the words inside them |
+| `truetype-text-200-all` | SharpCorePDF, PdfPig, OpenNetPDF | All 200 pages of a TrueType (Lato-Regular) fixture with the same text shape and work counts as the Type1 fixture (16,400 words, 69,492 letters) |
+| `truetype-text-200-all-warm` | SharpCorePDF, PdfPig, OpenNetPDF | The same TrueType document through the reusable open path |
+| `truetype-text-200-pages-1-10` | SharpCorePDF, PdfPig, OpenNetPDF | Pages 1–10 of the TrueType document |
+| `truetype-text-200-two-questions` | SharpCorePDF, PdfPig (OpenNetPDF `n/a`: no separate letters/words API) | The two-question row over the TrueType document |
+| `create-10x20-truetype-lato` | SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF | Same ten A4 pages × twenty lines with the same full Lato-Regular bytes supplied to every creator |
+| `merge-10x5-truetype` | SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF | Ten generated five-page TrueType sources; 50 output pages, the largest equal source shape OpenNetPDF `ImportPages` accepts under its fixed AggregateWork cap |
 | External robustness | SharpCorePDF, PdfPig | Open + word extract on a caller-supplied, hash-lockable folder (opt-in) |
+
+An `n/a` row in `report.md` carries the exact refusal or missing-API reason in the final column; the
+adapter never substitutes a different document and calls the row equal. The TrueType scenarios use the
+same `examples/SharpCorePDF.XlsxFontAdapter/Assets/Lato-Regular.ttf` bytes because OpenNetPDF 0.1.0's
+stable profile admits static TrueType resources and rejects the base-14 Type1 fonts and the
+DejaVuSans-subset Cmap used by the older fixture family.
 
 Performance rows report median/p95/min–max wall time, median allocated bytes, an approximate managed
 peak from a 1 ms whole-process sampler, retained heap after a full collection, and the work summary
 so a run that does less work cannot look "faster". Engines are interleaved and order is reversed on
 alternate iterations. Warm-ups sit outside the measured samples.
+
+### OpenNetPDF 0.1.0 profile, quotas and n/a rules
+
+OpenNetPDF's public package exposes a bounded core rather than the same fixture surface as PdfPig or
+SharpCorePDF. The adapter records the refusals it actually returns and configures the quotas the 200-page
+runs need; it does not hide them:
+
+- Reading in the stable profile admits static TrueType resources; `GetPageText` on the shared base-14
+  Type1 Helvetica fixture raises `PDF-030 UnsupportedFeature`, and the labelled Type1 corpus raises
+  `PDF-006` at `Open`.
+- `EmbedTrueTypeFont` rejects `DejaVuSans-subset.ttf`'s Cmap with `PDF-012 UnsupportedFeature` (both
+  `Full` and `Subset` modes); it accepts the full Lato-Regular program, so the Lato scenarios supply the
+  same full font bytes to all four creators. Output sizes still differ by product design: OpenNetPDF
+  embeds the full Lato program, while the other creators subset.
+- OpenNetPDF's defaults are `MaxInputBytes = 256 MiB`, `MaxWorkPerOperation = 10,000,000`,
+  `MaxLifetimeWork = 100,000,000` and extraction `MaxGlyphs = 100,000` / `MaxTextCodeUnits = 1,048,576`.
+  The benchmark adapter sets `MaxInputBytes = 64 MiB` (above every fixture), raises
+  `MaxWorkPerOperation` to 1,000,000,000 and `MaxLifetimeWork` to 10,000,000,000, raises
+  `MaxContentOperatorsPerPage` and the extraction limits (`MaxGlyphs = 1,000,000`,
+  `MaxTextCodeUnits = 10,000,000`) and uses a five-minute deadline; without the work raise the
+  200-page TrueType extraction stops at `MaxLifetimeWork`.
+- `ImportPages` carries a fixed 10,000,000 `AggregateWork` budget inside 0.1.0 with no public option to
+  raise it. It rejects a ten-page source outright and caps the equal merge comparison at five-page
+  TrueType sources (`merge-10x5-truetype`); `OpenNetPdf.Layout` 0.1.0 is not referenced because no
+  cross-engine report-layout scenario exists in this harness (the public report covers layout separately).
+- The adapter derives word observations from OpenNetPDF's glyph stream by splitting on whitespace glyphs
+  and baseline/gap breaks, because 0.1.0 exposes glyphs and text but no word extractor. Letter, word and
+  page counts match in every recorded shared row; the public comparison report treats this as a
+  harness-side grouping, not an OpenNetPDF word algorithm.
 ## Reading the correctness numbers
 
 - **Character recall** matches inked characters one-to-one by page, text and nearest geometry.
@@ -92,7 +143,152 @@ alternate iterations. Warm-ups sit outside the measured samples.
   default, not a missing capability
   separately in `docs/parity.md`.
 
-## Baseline run (local, 2026-11-05, post zero-copy + session + WordExtractor + font cache + scanner reuse)
+## Four-engine measurement (2027-01-01)
+
+This is the current four-engine run. The older sections below are historical baselines from earlier
+SharpCorePDF versions and are kept as history; they used different package versions, GC modes and
+machines, so do not compare an absolute millisecond across chapters. The public
+[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0 comparison report](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)
+is a separate, broader report (workstation GC and a different harness); this chapter is the pinned
+`SharpCorePDF.Competitive` harness evidence.
+
+### Environment, pins and exact commands
+
+Recorded 2027-01-01: .NET SDK `11.0.101` building the `net10.0` harness, runtime `.NET 10.0.16`,
+`Microsoft Windows 10.0.28000` Arm64, 18 logical processors, **server GC** (`DOTNET_gcServer=1`),
+Release build, 2 warm-ups and 5 measured iterations, one engine per process. Release build:
+`dotnet build .\benchmarks\SharpCorePDF.Competitive.slnx -c Release` → **0 warnings, 0 errors**.
+
+| Engine | Pinned NuGet / source | Informational version |
+| --- | --- | --- |
+| SharpCorePDF | repository commit under test | `1.14.0+bb2281ed0d23549f02bb6f32976d923b4aab65e2` |
+| PdfPig | NuGet `0.1.16` | `0.1.16+a7bb35662bbbf405efddad50aedc9bcdcf515afc` |
+| PDFsharp | NuGet `6.5.1` | `6.5.1+62c27caddd1d1f3283779d4b3e87ba4a41b31b1d` |
+| OpenNetPDF | NuGet `OpenNetPdf` `0.1.0` | `0.1.0+f678cb35991fa00094b807d7b281a7b67a7ccc9e` |
+
+```powershell
+$env:DOTNET_gcServer = '1'
+dotnet build .\benchmarks\SharpCorePDF.Competitive.slnx -c Release
+dotnet run -c Release --no-build --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --output artifacts\cite-sharpcorepdf --warmups 2 --iterations 5 --skip-correctness --engine SharpCorePDF
+dotnet run -c Release --no-build --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --output artifacts\cite-pdfpig --warmups 2 --iterations 5 --skip-correctness --engine PdfPig
+dotnet run -c Release --no-build --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --output artifacts\cite-pdfsharp --warmups 2 --iterations 5 --skip-correctness --engine PDFsharp
+dotnet run -c Release --no-build --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --output artifacts\cite-opennetpdf --warmups 2 --iterations 5 --skip-correctness --engine OpenNetPDF
+dotnet run -c Release --no-build --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --output artifacts\cite-correctness --skip-performance
+dotnet run -c Release --no-build --project .\benchmarks\SharpCorePDF.Competitive -- `
+  --output artifacts\cite-captures --skip-performance --skip-correctness --capture
+```
+
+### Labelled extraction correctness
+
+| Engine | Documents | Character recall | Word F1 | Box agreement (label convention) | Box overlap (IoU) | Reading order |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SharpCorePDF | 5/5 | 100.00% | 90.20% | 100.00% | 100.00% | 100.00% |
+| PdfPig | 5/5 | 100.00% | 90.20% | 0.00% | 40.83% | 100.00% |
+| PDFsharp | n/a — no text-extraction adapter | — | — | — | — | — |
+| OpenNetPDF | n/a — `Open` rejects the labelled corpus with `PDF-006 UnsupportedFeature` (base-14 Type1 fixtures; stable profile admits static TrueType resources only) | — | — | — | — | — |
+
+SharpCorePDF and PdfPig remain tied on characters, word F1 and reading order; the box columns still
+separate label-convention agreement from convention-free overlap.
+
+### Extraction on the shared Type1 fixture (historical fixture family)
+
+| Scenario | SharpCorePDF | PdfPig | PDFsharp | OpenNetPDF | Equal work |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `text-200-all` | 68.94 ms / 29,231 KiB | **41.60 ms** / 55,991 KiB | n/a | n/a — Type1 `PDF-030 UnsupportedFeature` | 200 pages, 16,400 words, 69,492 letters |
+| `text-200-all-warm` | 60.49 ms / 29,231 KiB | **36.78 ms** / 55,986 KiB | n/a | n/a — Type1 `PDF-030 UnsupportedFeature` | same work |
+| `text-200-pages-1-10` | 6.78 ms / 2,146 KiB | **3.15 ms** / 3,980 KiB | n/a | n/a — Type1 `PDF-030 UnsupportedFeature` | 10 pages, 820 words, 3,461 letters |
+| `text-200-all-blocks-docstrum` | **128.46 ms** / 32,786 KiB | 145.16 ms / 138,365 KiB | n/a | n/a — no block/Docstrum API | 200 blocks, 16,400 words |
+| `extract-1-inline-image-1mb` | **3.99 ms** / 2,072 KiB | 6.52 ms / 7,268 KiB | n/a | n/a — default `MaxWorkPerOperation` then Type1 `PDF-030` | 1 page, 3 words, 15 letters |
+| `text-200-two-questions` | 76.21 ms / 42,501 KiB | **73.43 ms** / 111,956 KiB | n/a | n/a — one text call, no separate letters/words session API | 200 pages, `questions=2` |
+
+### TrueType-profile extraction (all three extracting engines)
+
+The TrueType fixture keeps the same text shape as `ContentFixtures.Text` (200 pages, 16,400 words,
+69,492 non-whitespace letters) with an embedded Lato-Regular program, so OpenNetPDF's stable
+TrueType profile can be measured on the same bytes as SharpCorePDF and PdfPig. It is generated once
+before measurement by `TruetypeFixtures.Text` with the repository's SharpCorePDF builder and the same
+Lato bytes; every engine receives the same byte array, so fixture generation is outside the measured
+window and cannot favour one reader.
+
+| Scenario | SharpCorePDF | PdfPig | OpenNetPDF | Equal work |
+| --- | ---: | ---: | ---: | --- |
+| `truetype-text-200-all` | 78.57 ms / 35,319 KiB | **40.47 ms** / 55,942 KiB | 24,217.20 ms / 1,352,811 KiB | 200 pages, 16,400 words, 69,492 letters |
+| `truetype-text-200-all-warm` | 80.04 ms / 35,319 KiB | **39.74 ms** / 55,942 KiB | 23,336.28 ms / 1,352,810 KiB | same work |
+| `truetype-text-200-pages-1-10` | 7.88 ms / 2,465 KiB | **3.06 ms** / 4,119 KiB | 1,310.08 ms / 73,447 KiB | 10 pages, 820 words, 3,461 letters |
+
+Approximate managed peak was 38.9 MiB (SharpCorePDF), 42.9–47.0 MiB (PdfPig) and 31.2–31.3 MiB
+(OpenNetPDF) on the 200-page rows; retained heap after a full collection was 4.3 MiB, 5.9 MiB and
+2.3 MiB respectively. OpenNetPDF's 200-page extraction allocates about 1.29 GiB of transient managed
+memory and takes about 23–24 seconds median per run on this machine; the work counts are identical,
+so this is a real engine cost difference, not a smaller-job artefact. The `truetype-text-200-two-questions`
+row is reported as n/a for OpenNetPDF (single text API) and ran only for SharpCorePDF (`96.31 ms`,
+48,589 KiB) and PdfPig (`79.55 ms`, 111,883 KiB).
+
+### Creation and merge
+
+Both rows supply the same full `Lato-Regular.ttf` bytes and the same text; output bytes differ because
+OpenNetPDF embeds the full font while SharpCorePDF/PdfPig/PDFsharp subset, which is part of the
+product comparison rather than a fixture difference. The merge source is authored once before
+measurement by `TruetypeFixtures.MergeSource` with OpenNetPdf's builder, because `ImportPages` rejects
+subset fonts written by other engines; all four engines merge the same ten five-page byte arrays.
+
+| Engine | `create-10x20-truetype-lato` | `merge-10x5-truetype` | Work |
+| --- | --- | --- | --- |
+| SharpCorePDF | 7.28 ms / 851 KiB / 86,110 B | 5.51 ms / 1,162 KiB / 1,207,529 B | create 10 pages; merge 50 pages |
+| PdfPig | 5.84 ms / 10,303 KiB / 17,121 B | 26.69 ms / 45,246 KiB / 1,209,948 B | create 10 pages; merge output bytes (adapter does not report page count) |
+| PDFsharp | 6.52 ms / 1,130 KiB / 11,994 B | 6.58 ms / 4,594 KiB / 1,209,741 B | create 10 pages; merge 50 pages |
+| OpenNetPDF | 8.51 ms / 579 KiB / 154,765 B | 4,916.50 ms / 41,383 KiB / 1,213,013 B | create 10 pages; merge 50 pages |
+
+The legacy DejaVu and ten-page merge rows remain three-engine comparisons: `create-10x20-truetype`
+(SharpCorePDF 5.88 ms / 728 KiB / 80,535 B; PdfPig 17.64 ms / 9,909 KiB / 11,805 B; PDFsharp 6.79 ms /
+1,130 KiB / 11,994 B) and `merge-10x10` (SharpCorePDF 6.07 ms / 1,540 KiB / 75,821 B; PdfPig 10.98 ms /
+22,056 KiB / 80,715 B; PDFsharp 5.72 ms / 2,662 KiB / 79,594 B). OpenNetPDF is n/a there for the
+`PDF-012` Cmap refusal and the Type1 `PDF-030` refusal plus its fixed `ImportPages` AggregateWork cap.
+
+### Captured output validation
+
+`--capture` wrote 12 PDFs under `artifacts/cite-captures/captures/` (two fixtures, create and merge
+captures for the writers). `python .\docs\tools\validate-pdf.py <file>` on every capture reported
+`qpdf check: no problems` and `0 failed` decoded streams (12/12 passed on 2027-01-01), including
+`OpenNetPDF-create-lato.pdf` (10 pages, 13 decoded streams) and `OpenNetPDF-merge-truetype.pdf` (50
+pages, 80 decoded streams). The same validator checked the 200-page TrueType and Type1 fixtures.
+
+### Reading it honestly
+
+- **The server-GC numbers reverse the 2026-11 ordering on the Type1 fixture.** On this machine and
+  process-per-engine server-GC recipe, PdfPig is faster on cold, warm and 10-page extraction
+  (`41.60/36.78/3.15 ms` vs `68.94/60.49/6.78 ms`), while SharpCorePDF allocates less on the 200-page
+  row (29,231 KiB vs 55,991 KiB). The historical 1.4 baseline below showed the opposite wall-time ordering;
+  that is why cross-chapter absolute times are not compared.
+- **On the TrueType profile, PdfPig leads the wall clock and SharpCorePDF leads allocation** among the
+  two fast engines; OpenNetPDF's 0.1.0 cold 200-page extraction is roughly 300× slower than SharpCorePDF
+  (about 600× slower than PdfPig) and allocates roughly 38× SharpCorePDF's memory (24× PdfPig's), while
+  its 10-page create row has the lowest allocation and the largest output because it embeds the full
+  Lato program.
+- **OpenNetPDF merge is slow here for the same reason it is capped:** `ImportPages` copies the full
+  decorated resource closure per source under a fixed 10,000,000 AggregateWork budget, so the equal row
+  uses ten five-page TrueType sources rather than ten ten-page sources, and takes 4,916.50 ms.
+- **Correctness is tied only where both engines could read the corpus.** OpenNetPDF's n/a rows are
+  refusals of its stable profile, not a claim about its hypothetical score.
+- **OpenNetPDF quota settings are explicit, not defaults.** The adapter sets `MaxInputBytes = 64 MiB`,
+  `MaxWorkPerOperation = 1,000,000,000` and `MaxLifetimeWork = 10,000,000,000`, and its extraction
+  options set `MaxGlyphs = 1,000,000` and `MaxTextCodeUnits = 10,000,000` (defaults are 100,000 and
+  1,048,576) with a five-minute deadline. `OpenNetPdf.Layout` 0.1.0 is not referenced. Defaults, fixed
+  caps and their errors are listed in the profile section above.
+- **No `OpenNetPdf.Layout` row exists in this harness.** The public comparison report covers the
+  paragraph/table layout comparison separately; this chapter only measures the core `OpenNetPdf` 0.1.0
+  package on the scenarios both engines can share.
+- **The words are harness-grouped for OpenNetPDF.** OpenNetPDF exposes glyphs and text, not words; the
+  adapter splits them on whitespace and baseline/gap breaks so that the work summary has the same
+  16,400 words and 69,492 letters as the other engines. The scoreboard does not treat that row as an
+  OpenNetPDF word algorithm.
+
+## Historical 1.4.0 baseline run (local, 2026-11-05, post zero-copy + session + WordExtractor + font cache + scanner reuse)
 
 Environment: .NET 10.0.14, Windows x64, 12 logical processors, workstation GC.
 Warm-ups 2, measured iterations 10. **Note on noise:** this workstation shows large run-to-run variance
@@ -319,7 +515,7 @@ a genuinely external subset stays operator-supplied, hash-locked and uncommitted
 Unmeasured captures under `artifacts/competitive/captures/` — re-check with `docs/tools/validate-pdf.py`
 before a release cite.
 
-## What the numbers say about "beating" the competitors
+## What the 2026-11 numbers said about "beating" the competitors
 
 1. **Full-document extraction is now led on both rows under the steady-state method** (67.5 ms cold,
    38.3 ms warm against PdfPig's 120.9 and 67.9 ms), with 45 % less allocated. PdfPig led the warm row in
@@ -329,12 +525,13 @@ before a release cite.
 3. **Correctness on the labelled corpus remains tied** with PdfPig on characters, words and order.
    The dual box score now shows why the box columns disagreed: PdfPig overlaps the labels by 40.83% under
    a convention-free IoU while scoring 0% against the label baseline box.
-4. **No external-corpus robustness row yet.** Do not claim real-world parser superiority until a
-   hash-locked opt-in corpus is scored.
+4. **External-corpus robustness rows exist but are sample-specific.** Two operator-supplied, hash-locked
+   samples (13 and 17 documents) are recorded below; the harness downloads nothing, and n = 13/17 is not
+   evidence of parser superiority on the wider web.
 5. **PDFsharp's licence/framework reach and PdfPig's broader layout toolkit** remain product comparisons
    outside these scenarios (`docs/parity.md`).
 
-## Next measurements to add
+## Next measurements to add (from the 2026-11 baseline)
 
 - ~~A PdfPig Docstrum **block-level** row~~ **landed (2026-11-06)**: `text-200-all-blocks-docstrum` compares
   both engines as block producers on the same document — 200 blocks and 16 400 words on each side.
@@ -347,10 +544,9 @@ before a release cite.
   cost is the per-glyph record itself, which is the product contract, not waste. What the attempt did
   surface is a real test gap: character spacing, word spacing and horizontal scaling had no assertion, so
   `PdfTextCollector` scored 41.9% under mutation. A spacing fixture and test now pin them (46.6%).
-- **Extend the external leg** past thirteen documents: a random web slice, a captured scan and a broken XFA
-  form — the linearised file and the image-only page landed on 2026-11-06, and the sample now reads 13/13 on
-  both engines with 1 852 569 letters each. The mechanism, the lock and the procedure are proven, so this is
-  now corpus collection, not engineering.
+- **Extend the external leg** — the first and second samples (13 and 17 documents, including the linearised
+  file and image-only page) are recorded below; the mechanism, lock and procedure are proven, so this is now
+  corpus collection (a random web slice, a captured scan and a broken XFA form), not engineering.
 - ~~A multi-cell table fixture~~ **landed (2026-11-06)**: three tests pin the row-band order on a real
   two-column, three-row page — the default segmentation merges tightly-led rows into one block per column
   (documented in the fixture), the raw segmentation keeps each string a block, and a touching row whose

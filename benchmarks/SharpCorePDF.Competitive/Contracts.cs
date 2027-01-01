@@ -84,9 +84,11 @@ internal sealed record BlockObservation(int PagesInspected, int Blocks, int Word
 
 internal abstract class EngineAdapter
 {
-    protected EngineAdapter(string name, Assembly assembly)
+    protected EngineAdapter(string name, Assembly assembly, byte[] fontBytes, byte[] fullFontBytes)
     {
         Name = name;
+        FontBytes = fontBytes;
+        FullFontBytes = fullFontBytes;
         Version = assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion ?? assembly.GetName().Version?.ToString() ?? "unknown";
@@ -94,9 +96,32 @@ internal abstract class EngineAdapter
 
     public string Name { get; }
     public string Version { get; }
+    public byte[] FontBytes { get; }
+    public byte[] FullFontBytes { get; }
     public virtual bool SupportsExtraction => false;
     public virtual bool SupportsCreation => false;
     public virtual bool SupportsMerge => false;
+    public virtual bool SupportsFullFontCreation => SupportsCreation;
+    public virtual bool SupportsLabelledCorrectness => true;
+    public virtual string? LabelledCorrectnessSkipReason => null;
+
+    /// <summary>
+    /// Names the scenarios this adapter cannot run against the shared fixture, with the reason. A scenario
+    /// that has no honest equivalent for this API is reported as n/a instead of being silently omitted or
+    /// run against a different input.
+    /// </summary>
+    public virtual string? GetSkipReason(string scenario) => null;
+
+    /// <summary>
+    /// Creates the same ten-page document with the shared full TrueType bytes. Adapters whose default
+    /// creation path already uses <see cref="FullFontBytes"/> may inherit the <see cref="CreateAsync"/> bridge.
+    /// </summary>
+    public virtual ValueTask<WriteObservation> CreateWithFullFontAsync(
+        int pages,
+        int linesPerPage,
+        CancellationToken cancellationToken,
+        string? capturePath = null) =>
+        CreateAsync(pages, linesPerPage, cancellationToken, capturePath);
 
     /// <summary>Gets a value indicating whether this adapter can segment a page into blocks.</summary>
     public virtual bool SupportsBlocks => false;

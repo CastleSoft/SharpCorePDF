@@ -9,11 +9,10 @@ namespace SharpCorePDF.Competitive;
 
 internal sealed class PdfPigAdapter : EngineAdapter
 {
-    private readonly byte[] fontBytes;
-
-    public PdfPigAdapter(byte[] fontBytes)
-        : base("PdfPig", typeof(PdfDocument).Assembly) =>
-        this.fontBytes = fontBytes;
+    public PdfPigAdapter(byte[] fontBytes, byte[] fullFontBytes)
+        : base("PdfPig", typeof(PdfDocument).Assembly, fontBytes, fullFontBytes)
+    {
+    }
 
     public override bool SupportsExtraction => true;
     public override bool SupportsCreation => true;
@@ -146,11 +145,26 @@ internal sealed class PdfPigAdapter : EngineAdapter
             words));
     }
 
-    public override async ValueTask<WriteObservation> CreateAsync(
+    public override ValueTask<WriteObservation> CreateAsync(
         int pages,
         int linesPerPage,
         CancellationToken cancellationToken,
-        string? capturePath = null)
+        string? capturePath = null) =>
+        CreateCoreAsync(FontBytes, pages, linesPerPage, capturePath, cancellationToken);
+
+    public override ValueTask<WriteObservation> CreateWithFullFontAsync(
+        int pages,
+        int linesPerPage,
+        CancellationToken cancellationToken,
+        string? capturePath = null) =>
+        CreateCoreAsync(FullFontBytes, pages, linesPerPage, capturePath, cancellationToken);
+
+    private static async ValueTask<WriteObservation> CreateCoreAsync(
+        byte[] fontBytes,
+        int pages,
+        int linesPerPage,
+        string? capturePath,
+        CancellationToken cancellationToken)
     {
         using var builder = new PdfDocumentBuilder();
         var font = builder.AddTrueTypeFont(fontBytes);

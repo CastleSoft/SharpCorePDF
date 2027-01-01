@@ -9,8 +9,10 @@ long-form reference for the API.
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 1,807 tests cover and why the repeated names are not duplicates.
-- **[Roadmap and feature history](history/roadmap.md)** — the eight workstreams and what each left behind.
+- **[Test inventory](test-inventory.md)** — what the 2,009 tests cover and why the repeated names are not duplicates.
+- **[Competitive scoreboard](competitive-scoreboard.md)** — the pinned same-machine harness and the current four-engine run (SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF).
+- **[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)** — the public same-machine comparison report, including capability, memory and reproducibility evidence.
+- **[Roadmap and feature history](history/roadmap.md)** — the feature workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 
 ## The manual
@@ -106,9 +108,9 @@ page, running footer and bookmarks stay in step.
 | --- | --- |
 | [`migration/pdfsharp.md`](migration/pdfsharp.md) | Moving from PDFsharp/PdfSharpCore: the substitution table, what does not survive the move, and the parity rows that are not covered yet. |
 | [`migration/pdfpig.md`](migration/pdfpig.md) | Moving from PdfPig/UglyToad: pages are selected rather than enumerated, `password:` on every call, and a refused resource is a warning rather than a throw. |
-| [`parity.md`](parity.md) | The 1.1 capability scorecard: reference behaviour, SharpCorePDF outcome, owner, named test and external validation command for every “Must” row. |
-| [`competitive-scoreboard.md`](competitive-scoreboard.md) | How to measure against pinned PdfPig and PDFsharp builds without shipping them: harness boundary, scenarios, label conventions, and the current local baseline. |
-| [`comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md`](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md) | The same-machine comparison of SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0: workloads, measurements, validation, and where each library is stronger. |
+| [`parity.md`](parity.md) | The capability scorecard: the 1.1/1.2 reference rows plus the additive 1.14 report surface (visual tables, templates/composition, rich flow, streaming report rendering, links/outlines/XMP), each with its named tests and recorded evidence. |
+| [`competitive-scoreboard.md`](competitive-scoreboard.md) | How to measure against pinned PdfPig, PDFsharp and OpenNetPDF builds without shipping them: harness boundary, scenarios, label conventions, n/a rules and the current four-engine baseline. |
+| [`comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md`](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md) | The public same-machine comparison of SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0: report/layout memory, streaming determinism, large-file reading, independent validation, where each library is stronger and stated fairness boundaries. |
 | [`parity/README.md`](parity/README.md) | The fixture corpus: manifest, provenance, licence, regeneration command and the integrity test. |
 | [`api/1.1-api-review.md`](api/1.1-api-review.md) | The Phase 0 API review: placement, immutability, naming, dependency and platform rules for the 1.1 surface. |
 | [`measurements.md`](measurements.md) | The recorded cost of a merge, of a content read and of writing a page - allocations, wall time, throughput, retained heap and output bytes - and the performance and memory budgets they are read against, §10 on what a 100 MB document costs, §14 on content compression and the streaming writer, §15 on the opt-in seek-based lazy read path, §16 on bounded-memory streaming report rendering, §17 on streaming links/outlines/XMP, §18 on rich flow report streaming, §19 on styled visual report tables, §20 on page templates and composition blocks, and §21 on combined visual report benchmarks and OpenNetPDF comparison. |

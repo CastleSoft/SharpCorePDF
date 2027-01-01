@@ -7,6 +7,7 @@ Pinned comparison subjects:
 
 | Package | Version | Upstream licence | Use here |
 | --- | --- | --- | --- |
+| OpenNetPdf | 0.1.0 | MIT | Independent adapter invoked on shared fixtures; `OpenNetPdf.Layout` 0.1.0 is not referenced because the harness has no cross-engine report-layout scenario |
 | PdfPig | 0.1.16 | Apache-2.0, with upstream attribution in its licence file | Independent adapter invoked on shared fixtures |
 | PDFsharp | 6.5.1 | AGPL-3.0-or-later or a commercial licence from empira | Independent adapter invoked on shared fixtures |
 
@@ -24,8 +25,16 @@ distribution, particularly PDFsharp's AGPL/commercial dual licence. An organisat
 redistribute a harness linked to PDFsharp can run that adapter in a separate repository and publish only its
 methodology and measurements. SharpCorePDF's MIT licence does not change a comparison subject's licence.
 
+OpenNetPdf 0.1.0 has no transitive NuGet dependencies; its package targets `net10.0` and carries the
+MIT licence text in the nupkg. The harness's OpenNetPDF adapter is original glue code against the
+public API; OpenNetPDF's stable support matrix restricts reading to admitted static TrueType resources,
+creation to registered static TrueType fonts, and `ImportPages` to its tested resource closure. Those
+limits are why several rows are reported as n/a or measured on the separate TrueType fixture profile.
+
 Upstream licence references:
 
+- <https://github.com/leonibr/OpenNetPDF/blob/main/LICENSE>
+- <https://github.com/leonibr/OpenNetPDF/blob/main/docs/milestone-4-support-matrix.md>
 - <https://github.com/UglyToad/PdfPig/blob/master/LICENSE>
 - <https://github.com/empira/PDFsharp/blob/master/LICENSE>
 - <https://docs.pdfsharp.net/General/History/README-v6.5.html>

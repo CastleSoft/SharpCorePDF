@@ -2,6 +2,12 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
+      "OpenNetPdf": {
+        "type": "Direct",
+        "requested": "[0.1.0, )",
+        "resolved": "0.1.0",
+        "contentHash": "HQ7SKio06hwv1Zvxl2BjH5i56EpLdTI/qJVzWiaSBuOzw7lzdtQ5baBMPw8kKlhpY2QREF0prlDmWuHT15p1SA=="
+      },
       "PdfPig": {
         "type": "Direct",
         "requested": "[0.1.16, )",
@@ -54,7 +60,7 @@
       "sharpcorepdf.application": {
         "type": "Project",
         "dependencies": {
-          "SharpCorePDF.Domain": "[1.11.0, )"
+          "SharpCorePDF.Domain": "[1.14.0, )"
         }
       },
       "sharpcorepdf.domain": {
@@ -63,8 +69,8 @@
       "sharpcorepdf.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "SharpCorePDF.Application": "[1.11.0, )",
-          "SharpCorePDF.Domain": "[1.11.0, )"
+          "SharpCorePDF.Application": "[1.14.0, )",
+          "SharpCorePDF.Domain": "[1.14.0, )"
         }
       }
     }

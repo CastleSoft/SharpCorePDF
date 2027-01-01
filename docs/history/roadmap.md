@@ -1,6 +1,6 @@
 # Roadmap and feature history
 
-This is the index of the eight feature workstreams the repository has run, and what each one left behind. It is
+This is the index of the feature workstreams the repository has run, and what each one left behind. It is
 the one place to look before proposing a feature: a capability may already have shipped, be half-shipped with a
 named remaining slice, or be an out-of-scope non-goal.
 
@@ -22,6 +22,7 @@ scorecard in [`docs/parity.md`](../parity.md).
 | [`006-jpx-decode`](../../specs/006-jpx-decode/spec.md) | JPEG 2000 `JPXDecode`: framing (1.9.0), the reversible 5/3 codestream to pixels (1.10.0) and the inverse 5/3 lifting over any decomposition level (2026-12-14). | `Jpx*.cs`, [`ADR-005`](../adr/0005-image-filter-decoders.md). Remaining: inverse quantization, the 9/7 lifting, RCT/ICT, and the T013b variants. | Partial — reversible 5/3 with its wavelet shipped; lossy path open |
 | [`007-jbig2-decode`](../../specs/007-jbig2-decode/spec.md) | JBIG2 `JBIG2Decode`: MMR, arithmetic templates 0–3, typical prediction; an in-repo MQ encoder for the fixtures. | `Jbig2Segments.cs`, `Jbig2ArithDecoder.cs`, [`ADR-005`](../adr/0005-image-filter-decoders.md). Remaining: symbol dictionaries, text regions, refinement, `JBIG2Globals`. | Partial — generic region shipped; symbol/text open |
 | [`008-xlsx-font-metrics`](../../specs/008-xlsx-font-metrics/spec.md) | Font metrics for XLSX auto-fit: consumer-side ClosedXML adapter proof, measurement/vertical-metric record, and the SixLabors removal requirement (M1/M2). | `examples/SharpCorePDF.XlsxFontAdapter` + `examples/SharpCorePDF.XlsxOpenXmlPrototype`, [`measurements.md`](../../specs/008-xlsx-font-metrics/measurements.md), [`api-decision.md`](../../specs/008-xlsx-font-metrics/api-decision.md), [`dependencies.md`](../../specs/008-xlsx-font-metrics/dependencies.md), [`ADR-006`](../adr/0006-font-metrics-consumers.md). | Shipped as example/proof; upstream issue [#2921](https://github.com/ClosedXML/ClosedXML/issues/2921); production migration open |
+| Report pipeline (issues #59–#67) | The optional paginated report layer: flow layout (1.13), bounded-memory streaming with two-pass page numbers, links/outlines/XMP, styled visual tables, rich flowable content, page templates/sections/composition blocks and combined parity/measurement evidence (1.14). | `Infrastructure/Authoring/Reports`; ADRs 0007, 0009, 0010, 0011 and 0012; manual Chapters 12 and 28; [`parity.md`](../parity.md#additive-114-report-surface); [`measurements.md`](../measurements.md) §16–§21. | Shipped (1.13–1.14) |
 
 ## When a spec is worth writing
 

@@ -17,8 +17,8 @@ internal sealed class PdfSharpAdapter : EngineAdapter
         PdfSharpLicense.SetAgplLicense();
     }
 
-    public PdfSharpAdapter(byte[] fontBytes)
-        : base("PDFsharp", typeof(PdfDocument).Assembly) =>
+    public PdfSharpAdapter(byte[] fontBytes, byte[] fullFontBytes)
+        : base("PDFsharp", typeof(PdfDocument).Assembly, fontBytes, fullFontBytes) =>
         GlobalFontSettings.FontResolver = new SingleFontResolver(fontBytes);
 
     public override bool SupportsCreation => true;
@@ -29,6 +29,26 @@ internal sealed class PdfSharpAdapter : EngineAdapter
         int linesPerPage,
         CancellationToken cancellationToken,
         string? capturePath = null)
+    {
+        GlobalFontSettings.FontResolver = new SingleFontResolver(FontBytes);
+        return CreateCoreAsync(pages, linesPerPage, capturePath, cancellationToken);
+    }
+
+    public override ValueTask<WriteObservation> CreateWithFullFontAsync(
+        int pages,
+        int linesPerPage,
+        CancellationToken cancellationToken,
+        string? capturePath = null)
+    {
+        GlobalFontSettings.FontResolver = new SingleFontResolver(FullFontBytes);
+        return CreateCoreAsync(pages, linesPerPage, capturePath, cancellationToken);
+    }
+
+    private static ValueTask<WriteObservation> CreateCoreAsync(
+        int pages,
+        int linesPerPage,
+        string? capturePath,
+        CancellationToken cancellationToken)
     {
         using var document = new PdfDocument();
         var font = new XFont(

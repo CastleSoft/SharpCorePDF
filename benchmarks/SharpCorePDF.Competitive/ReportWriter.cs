@@ -68,6 +68,8 @@ internal static partial class ReportWriter
         text.AppendLine("- Approximate managed peak is a 1 ms sampler of the whole process heap, not an exact per-operation high-water mark.");
         text.AppendLine("- Creation uses the same supplied TrueType bytes and text. Merge uses ten generated ten-page inputs. Output bytes are reported because producers legitimately differ.");
         text.AppendLine("- External-corpus rows exist only when `--robustness` is supplied. No external PDF is downloaded by this harness.");
+        text.AppendLine("- An n/a row names a scenario that has no honest equivalent for that engine on the shared fixture; it is never silently dropped or run against a different document.");
+        text.AppendLine("- OpenNetPDF 0.1.0 is measured on the TrueType fixture profile: its stable reader/import profile rejects the base-14 Type1 fixtures (PDF-030/PDF-006), it rejects the DejaVuSans subset Cmap for embedding (PDF-012), and it exposes no Docstrum segmentation API. Its benchmark adapter raises MaxWorkPerOperation/MaxLifetimeWork (and extraction MaxGlyphs/MaxTextCodeUnits) above the package defaults; the 10,000,000 AggregateWork cap inside ImportPages is fixed and makes the five-page TrueType merge fixture the largest equal import shape.");
         return text.ToString();
     }
 }

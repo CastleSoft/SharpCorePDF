@@ -142,8 +142,8 @@ one-line chunk of a split row) must fit together, or the table starts on the nex
 | `AllowSplit` | A row that fits the table body area still moves whole to the next page. A row taller than the table body area is split between its wrapped lines across pages; each chunk gets the cell padding, the header repeats as above, and a one-line final chunk is avoided by moving a line from a chunk of three or more lines when it can. If even one padded line cannot fit, the render is refused. |
 
 The table cells of the 1.13.0 `PdfReportTable(columns, rows)` constructor are text only. A table that sets
-any of the visual options described below ? rich rows from `PdfReportTable.FromRows`, table/column styles,
-width modes, border collapse or spacing, a repeating footer or a minimum row height ? is planned and
+any of the visual options described below — rich rows from `PdfReportTable.FromRows`, table/column styles,
+width modes, border collapse or spacing, a repeating footer or a minimum row height — is planned and
 painted by the visual table path; a table with only the 1.13.0 options keeps the original planning path
 and exactly the same bytes. There are no nested tables or footnotes in either path.
 

@@ -29,7 +29,8 @@ internal sealed record PerformanceSummary(
     long MedianApproximatePeakManagedBytes,
     long MedianRetainedManagedBytes,
     string Work,
-    string? Error);
+    string? Error,
+    string Status = "Completed");
 
 internal static class PerformanceRunner
 {
@@ -41,11 +42,15 @@ internal static class PerformanceRunner
     public static async Task<(IReadOnlyList<PerformanceSample> Samples, IReadOnlyList<PerformanceSummary> Summaries)> RunAsync(
         IReadOnlyList<EngineAdapter> adapters,
         PerformanceOptions options,
+        byte[] fullFont,
         CancellationToken cancellationToken)
     {
         var text = ContentFixtures.Text(200);
+        var truetypeText = TruetypeFixtures.Text(200, fullFont);
         var inlineImage = ContentFixtures.InlineImage(1024, 1024);
         var mergeSources = Enumerable.Range(0, 10).Select(_ => ContentFixtures.Text(10)).ToArray();
+        var truetypeMergeSource = TruetypeFixtures.MergeSource(fullFont);
+        var truetypeMergeSources = Enumerable.Range(0, 10).Select(_ => truetypeMergeSource).ToArray();
         var scenarios = new List<Scenario>
         {
             new Scenario("text-200-all", adapter => adapter.SupportsExtraction, async (adapter, token) =>
@@ -64,6 +69,18 @@ internal static class PerformanceRunner
                 (await adapter.ExtractAsync(inlineImage, PageSelection.All, token)).WorkSummary()),
             new Scenario("text-200-two-questions", adapter => adapter.SupportsExtraction, async (adapter, token) =>
                 (await adapter.ExtractTwiceAsync(text, PageSelection.All, token)).WorkSummary() + "; questions=2"),
+            new Scenario("truetype-text-200-all", adapter => adapter.SupportsExtraction, async (adapter, token) =>
+                (await adapter.ExtractAsync(truetypeText, PageSelection.All, token)).WorkSummary()),
+            new Scenario("truetype-text-200-all-warm", adapter => adapter.SupportsExtraction, async (adapter, token) =>
+                (await adapter.ExtractWarmAsync(truetypeText, PageSelection.All, token)).WorkSummary()),
+            new Scenario("truetype-text-200-pages-1-10", adapter => adapter.SupportsExtraction, async (adapter, token) =>
+                (await adapter.ExtractAsync(truetypeText, new PageSelection(1, 10), token)).WorkSummary()),
+            new Scenario("truetype-text-200-two-questions", adapter => adapter.SupportsExtraction, async (adapter, token) =>
+                (await adapter.ExtractTwiceAsync(truetypeText, PageSelection.All, token)).WorkSummary() + "; questions=2"),
+            new Scenario("create-10x20-truetype-lato", adapter => adapter.SupportsFullFontCreation, async (adapter, token) =>
+                (await adapter.CreateWithFullFontAsync(10, 20, token)).WorkSummary()),
+            new Scenario("merge-10x5-truetype", adapter => adapter.SupportsMerge, async (adapter, token) =>
+                (await adapter.MergeAsync(truetypeMergeSources, token)).WorkSummary()),
         };
         // Alternate word strategies are opt-in rows per adapter: the same document and the same work
         // summary, grouped by a named algorithm instead of the default. They never replace the default
@@ -90,6 +107,11 @@ internal static class PerformanceRunner
         {
             foreach (var adapter in adapters.Where(scenario.Supports))
             {
+                if (adapter.GetSkipReason(scenario.Name) is not null)
+                {
+                    continue;
+                }
+
                 try
                 {
                     _ = await scenario.Invoke(adapter, cancellationToken).ConfigureAwait(false);
@@ -107,7 +129,17 @@ internal static class PerformanceRunner
 
         foreach (var scenario in scenarios)
         {
-            var supported = adapters.Where(scenario.Supports).ToArray();
+            foreach (var adapter in adapters)
+            {
+                if (adapter.GetSkipReason(scenario.Name) is { } reason)
+                {
+                    summaries.Add(NotApplicableSummary(adapter.Name, scenario.Name, reason));
+                }
+            }
+
+            var supported = adapters
+                .Where(adapter => scenario.Supports(adapter) && adapter.GetSkipReason(scenario.Name) is null)
+                .ToArray();
             var ready = new List<EngineAdapter>();
             foreach (var adapter in supported)
             {
@@ -234,7 +266,10 @@ internal static class PerformanceRunner
     }
 
     private static PerformanceSummary ErrorSummary(string engine, string scenario, string? error) =>
-        new(engine, scenario, 0, 0, 0, 0, 0, 0, 0, 0, string.Empty, error ?? "Unknown error");
+        new(engine, scenario, 0, 0, 0, 0, 0, 0, 0, 0, string.Empty, error ?? "Unknown error", "Error");
+
+    private static PerformanceSummary NotApplicableSummary(string engine, string scenario, string reason) =>
+        new(engine, scenario, 0, 0, 0, 0, 0, 0, 0, 0, string.Empty, reason, "NotApplicable");
 
     private static double Median(double[] sorted)
     {
@@ -287,6 +322,7 @@ internal static class PerformanceRunner
 
     public static async Task<IReadOnlyList<string>> CaptureOutputs(
         IReadOnlyList<EngineAdapter> adapters,
+        byte[] fullFont,
         string outputFolder,
         CancellationToken cancellationToken)
     {
@@ -300,20 +336,40 @@ internal static class PerformanceRunner
         await File.WriteAllBytesAsync(mergeFixture, mergeSource, cancellationToken);
         paths.Add(mergeFixture);
         var sources = Enumerable.Range(0, 10).Select(_ => mergeSource).ToArray();
+        var truetypeFixture = Path.Combine(outputFolder, "fixture-truetype-text-200.pdf");
+        await File.WriteAllBytesAsync(truetypeFixture, TruetypeFixtures.Text(200, fullFont), cancellationToken);
+        paths.Add(truetypeFixture);
+        var truetypeMergeSource = TruetypeFixtures.MergeSource(fullFont);
+        var truetypeMergeFixture = Path.Combine(outputFolder, "fixture-truetype-merge-source.pdf");
+        await File.WriteAllBytesAsync(truetypeMergeFixture, truetypeMergeSource, cancellationToken);
+        paths.Add(truetypeMergeFixture);
+        var truetypeSources = Enumerable.Range(0, 10).Select(_ => truetypeMergeSource).ToArray();
 
         foreach (var adapter in adapters)
         {
-            if (adapter.SupportsCreation)
+            if (adapter.SupportsCreation && adapter.GetSkipReason("create-10x20-truetype") is null)
             {
                 var path = Path.Combine(outputFolder, adapter.Name + "-create.pdf");
                 await adapter.CreateAsync(10, 20, cancellationToken, path);
                 paths.Add(path);
             }
+            else if (adapter.SupportsFullFontCreation)
+            {
+                var path = Path.Combine(outputFolder, adapter.Name + "-create-lato.pdf");
+                await adapter.CreateWithFullFontAsync(10, 20, cancellationToken, path);
+                paths.Add(path);
+            }
 
-            if (adapter.SupportsMerge)
+            if (adapter.SupportsMerge && adapter.GetSkipReason("merge-10x10") is null)
             {
                 var path = Path.Combine(outputFolder, adapter.Name + "-merge.pdf");
                 await adapter.MergeAsync(sources, cancellationToken, path);
+                paths.Add(path);
+            }
+            else if (adapter.SupportsMerge)
+            {
+                var path = Path.Combine(outputFolder, adapter.Name + "-merge-truetype.pdf");
+                await adapter.MergeAsync(truetypeSources, cancellationToken, path);
                 paths.Add(path);
             }
         }

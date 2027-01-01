@@ -1271,6 +1271,12 @@ limits; this is recorded here so the numbers are not mistaken for default-limit 
 | 2,100 rows, 100 pages | 122,271 KB | 448.89 ms | 574,438 B | 0.24 MB | `BF30F2B936AC31DB8AD3BB1A83032055F3822B537562BE53B74E7102141D24E6` |
 | 21,000 rows, 1,000 pages | 1,213,928 KB | 4,164.55 ms | 4,991,054 B | 0.24 MB | `6657C9FE6F06E1EBE8AF8F66D88D3233B1E87275669F8DC90182D87F2F25F329` |
 
+The combined report/layout comparison lives in the public
+[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0 report](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md); the
+pinned four-engine adapter harness and its same-machine results (including OpenNetPDF n/a reasons and its
+TrueType fixture profile) are recorded in
+[`competitive-scoreboard.md`](competitive-scoreboard.md#four-engine-measurement-2027-01-01).
+
 Caveats that make this a directional sanity check rather than a fair feature-for-feature benchmark:
 
 - OpenNetPDF 0.1.0 is an in-memory builder here; it has no equivalent streaming writer, rich flow,

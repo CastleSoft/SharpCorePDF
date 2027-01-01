@@ -169,6 +169,26 @@ internal static partial class CorrectnessRunner
             0,
             exception.GetType().Name + ": " + exception.Message);
 
+    private static CorrectnessResult NotApplicable(EngineAdapter adapter, string? reason) =>
+        new(
+            adapter.Name,
+            "(labelled corpus)",
+            "NotApplicable",
+            0,
+            0,
+            null,
+            null,
+            null,
+            0,
+            0,
+            0,
+            null,
+            null,
+            null,
+            null,
+            0,
+            reason ?? "No labelled-correction adapter.");
+
     private static string Token(string text) =>
         string.Concat(text.Where(character => !char.IsWhiteSpace(character)));
 

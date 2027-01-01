@@ -20,6 +20,14 @@ internal static partial class ReportWriter
         text.AppendLine("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |");
         foreach (var result in results)
         {
+            if (result.Status == "NotApplicable")
+            {
+                text.AppendLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"| {result.Engine} | {result.Scenario} | n/a | — | — | — | — | — | — | n/a: {Escape(result.Error)} |"));
+                continue;
+            }
+
             var detail = result.Error is null ? result.Work : result.Error;
             text.AppendLine(string.Create(
                 CultureInfo.InvariantCulture,

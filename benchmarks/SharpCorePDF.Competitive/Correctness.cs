@@ -41,6 +41,16 @@ internal static partial class CorrectnessRunner
         {
             foreach (var adapter in adapters.Where(adapter => adapter.SupportsExtraction))
             {
+                if (!adapter.SupportsLabelledCorrectness)
+                {
+                    if (ReferenceEquals(document, documents[0]))
+                    {
+                        results.Add(NotApplicable(adapter, adapter.LabelledCorrectnessSkipReason));
+                    }
+
+                    continue;
+                }
+
                 try
                 {
                     var observed = await adapter.ExtractAsync(document.Content, PageSelection.All, cancellationToken);

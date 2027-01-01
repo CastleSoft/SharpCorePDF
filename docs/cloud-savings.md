@@ -7,7 +7,8 @@ benchmark against a named competitor** — the repository measures itself.
 
 ## 1. The licence
 
-MIT. No seat, no runtime, no redistribution fee. The five packages are on nuget.org at `1.13.0`, with `1.14.0` prepared for the scheduled release on 2027-01-01 00:00 CET. If you are
+MIT. No seat, no runtime, no redistribution fee. The five packages are on nuget.org at `1.14.0`, published
+on 2027-01-01; `1.13.0` remains available as the previous stable version. If you are
 replacing a commercial library, put your own seat price into the model below; this repository does not name
 one.
 
@@ -74,8 +75,10 @@ volume.
 
 ## What this page does not claim
 
-- **No comparison to a named library.** The repository measures itself, not a competitor; a fair comparison
-  would run both against the same corpus on the same machine, and that run is not in this repository.
+- **No comparison to a named library on this page.** This page turns SharpCorePDF's own measurements into
+  a cost model. The head-to-head harness and its pinned same-machine runs live in
+  [`competitive-scoreboard.md`](competitive-scoreboard.md), and the public 1.14.0 comparison report is
+  [`comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md`](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md).
 - **The tariff and the seat price are illustrative.** The formulas are the contract; the numbers are yours.
 - **The GC throughput is an assumption.** 1 GB/s is a round figure; measure yours with `dotnet-counters`.
 - **The wall time is one machine's.** [`measurements.md`](measurements.md) records the hardware and the

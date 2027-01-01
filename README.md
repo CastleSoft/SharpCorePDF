@@ -10,8 +10,8 @@
   question from a host that is. Read them as:
 
     nuget.org version  the vpre endpoint for the entry-point id, which read "unknown" until 1.0.0 was
-                       pushed on 2026-10-17, and reads 1.13.0 now; 1.14.0 is prepared for the scheduled
-                       release on 2027-01-01 00:00 CET, and the four layer ids resolve too
+                       pushed on 2026-10-17, and reads 1.14.0 now (published 2027-01-01); the four layer
+                       ids resolve at the same version too
     tests              the ci.yml runs: the build, both test legs and the SonarCloud analysis
     PDF/A              the compliance.yml runs: veraPDF 1.30.4, PDFBox preflight and Ghostscript
                        over the archival documents the archive-pdfa example writes
@@ -196,7 +196,15 @@ await merger.MergeToFileAsync(plan, @"C:\reports\combined.pdf");
   deliberately narrow report profile, not an HTML/CSS layout engine, and Chapter 28 documents the
   templates, rich flow, visual tables, policies for widows/orphans and unbreakable rows, and streaming
   quotas while existing 1.13.0 reports stay byte-identical when the new options are unused, apart from the
-  default `/Producer` version string that follows the release version. The
+  default `/Producer` version string that follows the release version. Its honest limits are measured,
+  not implied: rich flow allocates about 100 KB per page and styled visual tables about 450 KB per page
+  of transient working allocation in the streaming benchmark (`docs/measurements.md` §18–§21), the
+  in-memory builder retains the whole report until output is written, and total-dependent features
+  (`{pages}`, custom bands or template painters, tables of contents and internal anchor links) require
+  two-pass streaming — `SinglePass` refuses them before touching the destination. Streaming output is
+  byte-identical to the builder where both backends apply, with link annotations, bookmarks and resolved
+  destinations emitted at completion; custom cell painters run only during emission, tables cannot nest,
+  and a paragraph or table crossing onto a differently sized template keeps its initial wrap width. The
   `author-page` and `draw-shapes`
   scenarios in `examples/` show the fixed-position builder: one writes a cover and merges it in front of a
   document, the other draws a clipped, dashed, rotated page from nothing.
@@ -316,7 +324,7 @@ or pack all five into a local feed and install them from there:
 ```powershell
 dotnet pack .\SharpCorePDF.slnx -c Release -o $env:TEMP\SharpCorePDF-feed
 dotnet nuget add source $env:TEMP\SharpCorePDF-feed --name SharpCorePDF
-dotnet add package SharpCorePDF --version 1.4.0
+dotnet add package SharpCorePDF --version 1.14.0
 ```
 
 Every package carries the logo as its package icon and embeds this README, so the page a feed shows for
@@ -326,7 +334,7 @@ cannot resolve relative paths, which is why the logo and the links in this file 
 ## Examples
 
 [`examples/SharpCorePDF.Examples`](https://github.com/MPCoreDeveloper/SharpCorePDF/tree/main/examples/SharpCorePDF.Examples)
-is a console app with eleven runnable examples. Every snippet on this page is code that compiles and
+is a console app with twenty-two runnable examples. Every snippet on this page is code that compiles and
 executes there:
 
 ```powershell
@@ -341,10 +349,21 @@ dotnet run --project .\examples\SharpCorePDF.Examples -- errors options  # sever
 | `select-pages` | `3,1`, `2-`, `-2` and `2,2,1`: a selection is an order rather than a set, and it can be built in code too. |
 | `merge-streams` | A source that is an upload stream, and one that is already a `byte[]`. |
 | `author-page` | A cover page written from nothing — logo, standard font, embedded font and accents — merged in front of a document and read back. |
+| `creator-parity` | A whole document written from nothing: two page sizes, a JPEG, bookmarks, metadata and a page imported from another file. |
+| `draw-shapes` | The shape surface of an authored page: paths, fills, clipping and a transformed group. |
+| `edit-pages` | An existing document edited in one pass: insert, rotate, delete and crop. |
+| `watermark` | A watermark written from nothing and placed over every page at 18% opacity in `Multiply`. |
+| `stationery` | A letterhead behind the first page and a footer behind the rest through the stationery plan. |
+| `annotate` | A highlight, note, free text, stamp and links added, updated and read back without touching content. |
+| `fill-form` | A form written from nothing, filled by name and flattened so the values become page content. |
 | `no-container` | The same merge without a container, and the proof that both routes write the same bytes. |
 | `inspect-first` | Describing a folder of documents before merging: a file that is unusable, or encrypted and waiting for its password, is reported, not thrown. |
 | `read-content` | Every image, text block, annotation, form field, bookmark, attachment and metadata packet a document carries. |
+| `extract-layout` | Letters, blocks and reading order of a page, exported as ALTO, PAGE XML, hOCR and SVG. |
+| `inspect-objects` | The object graph of a document and the operators of a content stream. |
 | `options` | Metadata policy and override, outline and page-label policy, the target version, reproducible output. |
+| `archive-pdfa` | One authored page written for PDF/A-1b, -2b and -3b, and the refusal of a standard-font page. |
+| `sign-and-archive` | A PDF/A-3b page signed with a per-run certificate and validated with integrity and trust reported apart. |
 | `protect-result` | A result that needs a password: AES-256, a user and an owner password, the permission bits, and a merge of an encrypted source into a document sealed again under new passwords. |
 | `warnings` | What inspection reports about a document, versus what a merge reports about its own work. |
 | `errors` | Every refusal a caller can meet, with the exception type and the message the library produces. |
@@ -369,9 +388,12 @@ and page templates, and how the manual itself is built. Read it as
 The [documentation index](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/README.md)
 links every chapter and the supporting measurement, release and governance documents. The
 [cloud-cost page](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/cloud-savings.md)
-turns the measured allocation and CPU time into a bill, with the tariff left as a value to replace.
-The [same-machine comparison against OpenNetPDF](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)
-records how SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0 compare on shared workloads, and where each is stronger.
+turns the measured allocation and CPU time into a bill, with the tariff left as a value to replace. The
+[competitive scoreboard](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/competitive-scoreboard.md)
+records the pinned head-to-head harness against PdfPig, PDFsharp and OpenNetPDF, and the
+[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0 comparison report](https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/docs/comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)
+records how SharpCorePDF 1.14.0 and OpenNetPDF 0.1.0 compare on shared workloads, where each is stronger,
+and the same-machine evidence, caveats and reproducible sources in one place.
 
 This README remains the short tour: what the library does, how to install it, and how the repository is
 built, tested and published. The manual is where the behaviour of each option, the warning kinds and the
@@ -452,7 +474,7 @@ and what AOT does and does not change.
 # Everything at once, through the solution: the five packages, the tests,
 # the examples and the measurement harness.
 dotnet build .\SharpCorePDF.slnx -c Release
-dotnet test  .\SharpCorePDF.slnx                      # 1807 tests on each of net10.0 and net11.0
+dotnet test  .\SharpCorePDF.slnx                      # 2,009 tests on each of net10.0 and net11.0
 dotnet run --project .\examples\SharpCorePDF.Examples -c Release
 
 # Or one project at a time:
@@ -513,7 +535,7 @@ prints what qpdf makes of its encryption dictionary. It is the check that caught
 has had so far: a hexadecimal string written with name escapes, which `qpdf` rejected as damage. The
 encrypted documents the merge engine writes were checked the same way with qpdf, pikepdf and pypdf.
 
-It is one of twelve such checks, and all of them now run in `validation.yml` and `robustness.yml` against
+It is one of twenty such checks, and all of them now run in `validation.yml` and `robustness.yml` against
 the example output and a validation corpus whose manifest says what each document has to say.
 [`docs/validation.md`](docs/validation.md) lists them, how each was shown to fail before it was trusted, how
 to run them locally, and the defects they have found that are not fixed yet.
@@ -554,6 +576,8 @@ deliberately not the publishing workflow, so a pull request is checked without a
 | --- | --- | --- |
 | Build, both test legs, coverage, static analysis, the gate | `ci.yml` | a push to `main`, a pull request, a manual dispatch |
 | The gate read for the tagged commit, the pack, the package check, the push to nuget.org | `publish.yml` | a `v*` tag, a manual dispatch with `publish: true` |
+| The 1.14.0 publication guard: merge the reviewed release PR after 2027-01-01 00:00 CET, wait for CI and Sonar, tag `v1.14.0`, dispatch `publish.yml`, verify the five NuGet indexes | `scheduled-release.yml` | cron on 2026-12-31 23:00 UTC, or a manual dispatch |
+| A second static-analysis engine over the parser and decoders | `codeql.yml` | a push to `main`, a pull request, Mondays, a manual dispatch |
 | Mutation testing: what the suite would notice changing, reported and not gated | `mutation.yml` | Mondays, a manual dispatch |
 | PDF/A conformance: veraPDF 1.30.4 plus PDFBox preflight and Ghostscript over the archival documents the example writes, versions pinned | `compliance.yml` | a push to `main`, a pull request, Mondays, a manual dispatch |
 | Independent readers: qpdf, three text extractors, four readers over the encryption matrix, fontTools and OTS, PDFium against MuPDF, pyHanko, the incremental-update invariants and the hostile documents ([`docs/validation.md`](docs/validation.md)) | `validation.yml` | a push to `main`, a pull request, a manual dispatch |
