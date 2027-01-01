@@ -198,13 +198,7 @@ internal sealed class PdfSecurityHandler
             return PdfDecryptionResult.Closed;
         }
 
-        // The encryption dictionary states the key length in bits; a crypt filter of revision 4 and 5
-        // states its own, in bytes, and it is the one the file key is actually derived with.
-        var declaredBits = (int)(encryption.GetInteger("Length") ?? 40);
-        // AESV2 is AES-128 (ISO 32000-1, table 25): its key is sixteen bytes whatever length is declared, and a
-        // file that declares fewer was encrypted with sixteen by every producer that writes AESV2.
-        var statedBits = version >= 4 && cryptFilterBits is { } filterBits ? filterBits : declaredBits;
-        var keyBits = stringMethod == PdfCryptMethod.AesV2 || streamMethod == PdfCryptMethod.AesV2 ? 128 : statedBits;
+        var keyBits = ResolveKeyBits(encryption, version, stringMethod, streamMethod, cryptFilterBits);
         var encryptsMetadata = ReadEncryptsMetadata(encryption);
 
         byte[]? fileKey;
@@ -247,6 +241,22 @@ internal sealed class PdfSecurityHandler
         return new PdfDecryptionResult(
             new PdfSecurityHandler(fileKey, stringMethod, streamMethod, objectKeyLength, encryptsMetadata),
             RequiresPassword: false);
+    }
+
+    private static int ResolveKeyBits(
+        PdfDictionary encryption,
+        int version,
+        PdfCryptMethod stringMethod,
+        PdfCryptMethod streamMethod,
+        int? cryptFilterBits)
+    {
+        // The encryption dictionary states the key length in bits; a crypt filter of revision 4 and 5
+        // states its own, in bytes, and it is the one the file key is actually derived with.
+        var declaredBits = (int)(encryption.GetInteger("Length") ?? 40);
+        // AESV2 is AES-128 (ISO 32000-1, table 25): its key is sixteen bytes whatever length is declared, and a
+        // file that declares fewer was encrypted with sixteen by every producer that writes AESV2.
+        var statedBits = version >= 4 && cryptFilterBits is { } filterBits ? filterBits : declaredBits;
+        return stringMethod == PdfCryptMethod.AesV2 || streamMethod == PdfCryptMethod.AesV2 ? 128 : statedBits;
     }
 
     /// <summary>Reads an entry that must be a string.</summary>

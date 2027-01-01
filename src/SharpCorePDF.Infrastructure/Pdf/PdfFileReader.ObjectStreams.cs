@@ -76,32 +76,43 @@ internal sealed partial class PdfFileReader
                 offsets[index] = offset;
             }
 
-            for (var index = 0; index < count; index++)
-            {
-                var position = first + offsets[index];
-
-                if (numbers[index] <= 0 || position < 0 || position >= decoded.Length)
-                {
-                    continue;
-                }
-
-                // The table decides where an object is. A stream still holds the copies it held when it was
-                // written — an object a later revision rewrote in the file body, or deleted — and only the
-                // numbers the table places in this stream are taken from it, so neither answers for the
-                // newer state.
-                if (CrossReferenceTable.Get(numbers[index]) is not { Type: XrefEntryType.Compressed } placed
-                    || placed.Offset != containerObjectNumber)
-                {
-                    continue;
-                }
-
-                var parser = new PdfObjectParser(decoded, SourceName, (int)position, null, options.MaxNestingDepth);
-                fromObjectStreams[numbers[index]] = parser.ParseObject();
-            }
+            LoadObjectsFromStream(decoded, numbers, offsets, count, first, containerObjectNumber);
         }
         finally
         {
             resolvingObjectStreams.Remove(containerObjectNumber);
+        }
+    }
+
+    private void LoadObjectsFromStream(
+        byte[] decoded,
+        long[] numbers,
+        long[] offsets,
+        int count,
+        long first,
+        long containerObjectNumber)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            var position = first + offsets[index];
+
+            if (numbers[index] <= 0 || position < 0 || position >= decoded.Length)
+            {
+                continue;
+            }
+
+            // The table decides where an object is. A stream still holds the copies it held when it was
+            // written — an object a later revision rewrote in the file body, or deleted — and only the
+            // numbers the table places in this stream are taken from it, so neither answers for the
+            // newer state.
+            if (CrossReferenceTable.Get(numbers[index]) is not { Type: XrefEntryType.Compressed } placed
+                || placed.Offset != containerObjectNumber)
+            {
+                continue;
+            }
+
+            var parser = new PdfObjectParser(decoded, SourceName, (int)position, null, options.MaxNestingDepth);
+            fromObjectStreams[numbers[index]] = parser.ParseObject();
         }
     }
 }

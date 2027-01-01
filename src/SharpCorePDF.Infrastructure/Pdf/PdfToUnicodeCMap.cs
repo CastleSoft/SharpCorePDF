@@ -101,26 +101,33 @@ internal sealed class PdfToUnicodeCMap
                 return index;
             }
 
-            if (!tokens[index].TryGetBytes(out var source))
-            {
-                index++;
-                continue;
-            }
-
-            index++;
-
-            if (index < tokens.Count && tokens[index].TryGetBytes(out var destination))
-            {
-                mappings[Code(source)] = Decode(destination);
-                codeLength = Math.Max(codeLength, source.Length);
-                index++;
-                continue;
-            }
-
-            index++;
+            ConsumeCharacterEntry(tokens, ref index, mappings, ref codeLength);
         }
 
         return index;
+    }
+
+    private static void ConsumeCharacterEntry(
+        List<CMapToken> tokens,
+        ref int index,
+        Dictionary<int, string> mappings,
+        ref int codeLength)
+    {
+        if (!tokens[index].TryGetBytes(out var source))
+        {
+            index++;
+            return;
+        }
+
+        index++;
+
+        if (index < tokens.Count && tokens[index].TryGetBytes(out var destination))
+        {
+            mappings[Code(source)] = Decode(destination);
+            codeLength = Math.Max(codeLength, source.Length);
+        }
+
+        index++;
     }
 
     private static int ReadRangeSection(
@@ -136,69 +143,112 @@ internal sealed class PdfToUnicodeCMap
                 return index;
             }
 
-            if (!tokens[index].TryGetBytes(out var low))
+            if (!TryReadRangeBounds(tokens, ref index, ref codeLength, out var first, out var last))
             {
-                index++;
                 continue;
             }
 
-            index++;
-
-            if (index >= tokens.Count || !tokens[index].TryGetBytes(out var high))
-            {
-                index++;
-                continue;
-            }
-
-            index++;
-
-            var first = Code(low);
-            var last = Code(high);
-
-            codeLength = Math.Max(codeLength, Math.Max(low.Length, high.Length));
-
-            if (index < tokens.Count && tokens[index].IsArrayStart)
-            {
-                index++;
-                var code = first;
-
-                while (index < tokens.Count && !tokens[index].IsArrayEnd)
-                {
-                    if (code <= last && tokens[index].TryGetBytes(out var destination))
-                    {
-                        mappings[code] = Decode(destination);
-                    }
-
-                    code++;
-                    index++;
-                }
-
-                if (index < tokens.Count && tokens[index].IsArrayEnd)
-                {
-                    index++;
-                }
-
-                continue;
-            }
-
-            if (index < tokens.Count && tokens[index].TryGetBytes(out var rangeDestination))
-            {
-                index++;
-
-                var text = Decode(rangeDestination);
-
-                for (var code = first; code <= last && code - first < 65535; code++)
-                {
-                    mappings[code] = Increment(text, code - first);
-                }
-
-                continue;
-            }
-
-            index++;
+            ReadRangeBody(tokens, ref index, mappings, first, last);
         }
 
         return index;
+    }
+
+    private static bool TryReadRangeBounds(
+        List<CMapToken> tokens,
+        ref int index,
+        ref int codeLength,
+        out int first,
+        out int last)
+    {
+        first = 0;
+        last = 0;
+
+        if (!tokens[index].TryGetBytes(out var low))
+        {
+            index++;
+            return false;
+        }
+
+        index++;
+
+        if (index >= tokens.Count || !tokens[index].TryGetBytes(out var high))
+        {
+            index++;
+            return false;
+        }
+
+        index++;
+
+        first = Code(low);
+        last = Code(high);
+        codeLength = Math.Max(codeLength, Math.Max(low.Length, high.Length));
+
+        return true;
+    }
+
+    private static void ReadRangeBody(
+        List<CMapToken> tokens,
+        ref int index,
+        Dictionary<int, string> mappings,
+        int first,
+        int last)
+    {
+        if (index < tokens.Count && tokens[index].IsArrayStart)
+        {
+            ReadRangeArray(tokens, ref index, mappings, first, last);
+            return;
+        }
+
+        if (index < tokens.Count && tokens[index].TryGetBytes(out var rangeDestination))
+        {
+            ReadIncrementedRange(ref index, mappings, first, last, Decode(rangeDestination));
+            return;
+        }
+
+        index++;
+    }
+
+    private static void ReadRangeArray(
+        List<CMapToken> tokens,
+        ref int index,
+        Dictionary<int, string> mappings,
+        int first,
+        int last)
+    {
+        index++;
+        var code = first;
+
+        while (index < tokens.Count && !tokens[index].IsArrayEnd)
+        {
+            if (code <= last && tokens[index].TryGetBytes(out var destination))
+            {
+                mappings[code] = Decode(destination);
+            }
+
+            code++;
+            index++;
+        }
+
+        if (index < tokens.Count && tokens[index].IsArrayEnd)
+        {
+            index++;
+        }
+    }
+
+    private static void ReadIncrementedRange(
+        ref int index,
+        Dictionary<int, string> mappings,
+        int first,
+        int last,
+        string text)
+    {
+        index++;
+
+        for (var code = first; code <= last && code - first < 65535; code++)
+        {
+            mappings[code] = Increment(text, code - first);
+        }
     }
 
     private static int Code(byte[] bytes)
@@ -279,80 +329,102 @@ internal sealed class PdfToUnicodeCMap
 
             while (index < data.Length)
             {
-                var current = data[index];
-
-                if (PdfLexer.IsWhitespace(current))
+                if (TryReadSimpleToken(data, ref index, tokens))
                 {
-                    index++;
                     continue;
                 }
 
-                if (current == (byte)'%')
+                if (IsNumberStart(data[index]))
                 {
-                    while (index < data.Length && data[index] is not ((byte)'\n' or (byte)'\r'))
-                    {
-                        index++;
-                    }
-
+                    SkipToken(data, ref index);
                     continue;
                 }
 
-                if (current == (byte)'[')
-                {
-                    tokens.Add(new CMapToken(null, null, '['));
-                    index++;
-                    continue;
-                }
-
-                if (current == (byte)']')
-                {
-                    tokens.Add(new CMapToken(null, null, ']'));
-                    index++;
-                    continue;
-                }
-
-                if (current == (byte)'<')
-                {
-                    tokens.Add(new CMapToken(ReadHex(data, ref index), null, '\0'));
-                    continue;
-                }
-
-                if (current == (byte)'>')
-                {
-                    index++;
-                    continue;
-                }
-
-                if (current is >= (byte)'0' and <= (byte)'9' or (byte)'-' or (byte)'+')
-                {
-                    while (index < data.Length && !PdfLexer.IsWhitespaceOrDelimiter(data[index]))
-                    {
-                        index++;
-                    }
-
-                    continue;
-                }
-
-                var start = index;
-
-                while (index < data.Length && !PdfLexer.IsWhitespaceOrDelimiter(data[index]))
-                {
-                    index++;
-                }
-
-                if (index == start)
-                {
-                    index++;
-                    continue;
-                }
-
-                tokens.Add(new CMapToken(
-                    null,
-                    System.Text.Encoding.Latin1.GetString(data, start, index - start),
-                    '\0'));
+                ReadKeyword(data, ref index, tokens);
             }
 
             return tokens;
+        }
+
+        private static bool TryReadSimpleToken(byte[] data, ref int index, List<CMapToken> tokens)
+        {
+            var current = data[index];
+
+            if (PdfLexer.IsWhitespace(current))
+            {
+                index++;
+                return true;
+            }
+
+            if (current == (byte)'%')
+            {
+                SkipComment(data, ref index);
+                return true;
+            }
+
+            if (current == (byte)'[')
+            {
+                tokens.Add(new CMapToken(null, null, '['));
+                index++;
+                return true;
+            }
+
+            if (current == (byte)']')
+            {
+                tokens.Add(new CMapToken(null, null, ']'));
+                index++;
+                return true;
+            }
+
+            if (current == (byte)'<')
+            {
+                tokens.Add(new CMapToken(ReadHex(data, ref index), null, '\0'));
+                return true;
+            }
+
+            if (current == (byte)'>')
+            {
+                index++;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void SkipComment(byte[] data, ref int index)
+        {
+            while (index < data.Length && data[index] is not ((byte)'\n' or (byte)'\r'))
+            {
+                index++;
+            }
+        }
+
+        private static bool IsNumberStart(byte value) =>
+            value is >= (byte)'0' and <= (byte)'9' or (byte)'-' or (byte)'+';
+
+        private static void SkipToken(byte[] data, ref int index)
+        {
+            while (index < data.Length && !PdfLexer.IsWhitespaceOrDelimiter(data[index]))
+            {
+                index++;
+            }
+        }
+
+        private static void ReadKeyword(byte[] data, ref int index, List<CMapToken> tokens)
+        {
+            var start = index;
+            SkipToken(data, ref index);
+
+            if (index == start)
+            {
+                index++;
+                return;
+            }
+
+            tokens.Add(new CMapToken(
+                null,
+                System.Text.Encoding.Latin1.GetString(data, start, index - start),
+                '\0'));
         }
 
         private static byte[] ReadHex(byte[] data, ref int index)

@@ -137,22 +137,16 @@ internal sealed partial class PdfObjectParser
                 return EndScannedStream(dictionary, candidate, index + 9);
             }
 
-            // The candidate has to be decrypted before it can be decompressed, because the stream of
-            // an encrypted document is deflated first and encrypted second. A deflate stream cut short
-            // inflates without complaint to the bytes in front of the cut, so a candidate is taken at once
-            // only when its data is complete; the first that merely inflates is kept for when none is.
-            if (inflated++ < MaximumInflatedCandidates && PdfFilters.TryInflate(candidate, out var decoded))
+            var outcome = TryAcceptScannedCandidate(
+                dictionary,
+                candidate,
+                index + 9,
+                ref inflated,
+                ref inflatingCandidate,
+                ref inflatingCandidateEnd);
+            if (outcome is not null)
             {
-                if (PdfFilters.EndsWithAdler32Of(candidate.Span, decoded))
-                {
-                    return EndScannedStream(dictionary, candidate, index + 9);
-                }
-
-                if (inflatingCandidate is null)
-                {
-                    inflatingCandidate = candidate;
-                    inflatingCandidateEnd = index + 9;
-                }
+                return outcome;
             }
 
             searchFrom = index + 9;
@@ -161,6 +155,37 @@ internal sealed partial class PdfObjectParser
         return inflatingCandidate is { } inflating
             ? EndScannedStream(dictionary, inflating, inflatingCandidateEnd)
             : EndScannedStream(dictionary, firstCandidate ?? ReadOnlyMemory<byte>.Empty, firstCandidateEnd);
+    }
+
+    private PdfStream? TryAcceptScannedCandidate(
+        PdfDictionary dictionary,
+        ReadOnlyMemory<byte> candidate,
+        int keywordEnd,
+        ref int inflated,
+        ref ReadOnlyMemory<byte>? inflatingCandidate,
+        ref int inflatingCandidateEnd)
+    {
+        // The candidate has to be decrypted before it can be decompressed, because the stream of
+        // an encrypted document is deflated first and encrypted second. A deflate stream cut short
+        // inflates without complaint to the bytes in front of the cut, so a candidate is taken at once
+        // only when its data is complete; the first that merely inflates is kept for when none is.
+        if (inflated++ >= MaximumInflatedCandidates || !PdfFilters.TryInflate(candidate, out var decoded))
+        {
+            return null;
+        }
+
+        if (PdfFilters.EndsWithAdler32Of(candidate.Span, decoded))
+        {
+            return EndScannedStream(dictionary, candidate, keywordEnd);
+        }
+
+        if (inflatingCandidate is null)
+        {
+            inflatingCandidate = candidate;
+            inflatingCandidateEnd = keywordEnd;
+        }
+
+        return null;
     }
 
     /// <summary>Ends a stream the scan delimited, behind the <c>endstream</c> keyword it chose.</summary>

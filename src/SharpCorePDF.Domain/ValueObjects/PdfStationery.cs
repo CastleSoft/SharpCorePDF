@@ -172,51 +172,66 @@ public sealed record PdfStationery
 
         for (var index = 0; index < Assignments.Length; index++)
         {
-            var assignment = Assignments[index];
-
-            if (assignment.Pages.From < 1)
-            {
-                errors.Add(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"stationery assignment {index}: page range '{assignment.Pages}' does not start at a one-based page."));
-            }
-            else if (!assignment.Pages.IsOpenEnded && assignment.Pages.To < assignment.Pages.From)
-            {
-                errors.Add(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"stationery assignment {index}: page range '{assignment.Pages}' ends before it starts."));
-            }
-
-            if (assignment.Options is not { } options)
-            {
-                errors.Add($"stationery assignment {index}: the options are null.");
-                continue;
-            }
-
-            foreach (var problem in options.Validate())
-            {
-                errors.Add($"stationery assignment {index}: {problem}");
-            }
+            ValidateAssignment(Assignments[index], index, errors);
         }
 
-        if (Default is { } fallback)
-        {
-            if (fallback.Options is not { } options)
-            {
-                errors.Add("the default stationery: the options are null.");
-            }
-            else
-            {
-                foreach (var problem in options.Validate())
-                {
-                    errors.Add($"the default stationery: {problem}");
-                }
-            }
-        }
-
+        ValidateDefault(Default, errors);
         return errors;
+    }
+
+    /// <summary>Checks one page assignment of the stationery.</summary>
+    /// <param name="assignment">The assignment to check.</param>
+    /// <param name="index">The zero-based position of the assignment.</param>
+    /// <param name="errors">The list that receives every problem found.</param>
+    private static void ValidateAssignment(PdfStationeryAssignment assignment, int index, List<string> errors)
+    {
+        if (assignment.Pages.From < 1)
+        {
+            errors.Add(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"stationery assignment {index}: page range '{assignment.Pages}' does not start at a one-based page."));
+        }
+        else if (!assignment.Pages.IsOpenEnded && assignment.Pages.To < assignment.Pages.From)
+        {
+            errors.Add(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"stationery assignment {index}: page range '{assignment.Pages}' ends before it starts."));
+        }
+
+        if (assignment.Options is not { } options)
+        {
+            errors.Add($"stationery assignment {index}: the options are null.");
+            return;
+        }
+
+        foreach (var problem in options.Validate())
+        {
+            errors.Add($"stationery assignment {index}: {problem}");
+        }
+    }
+
+    /// <summary>Checks the default template of the stationery, when it states one.</summary>
+    /// <param name="fallback">The default template, or <see langword="null"/>.</param>
+    /// <param name="errors">The list that receives every problem found.</param>
+    private static void ValidateDefault(PdfStationeryAssignment? fallback, List<string> errors)
+    {
+        if (fallback is not { } assignment)
+        {
+            return;
+        }
+
+        if (assignment.Options is not { } options)
+        {
+            errors.Add("the default stationery: the options are null.");
+            return;
+        }
+
+        foreach (var problem in options.Validate())
+        {
+            errors.Add($"the default stationery: {problem}");
+        }
     }
 
     /// <summary>Determines whether two stationery plans describe the same backgrounds.</summary>

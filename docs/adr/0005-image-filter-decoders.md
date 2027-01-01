@@ -393,8 +393,10 @@ and Pillow writes the reference pixels beside them, except for the subsampled fi
 codestream with subsampled components interleaves the component planes at the image size and is not a reading of
 it, so that reference is the lossless input expanded onto the 31 × 31 grid by nearest neighbour, which is what
 `opj_decompress -upsample` prints (2026-12-15). `docs/tools/validate-jpx.py` names all twenty fixtures and asks
-`opj_decompress` for `-upsample`, because without it the tool writes the component resolution (16 × 16); a run
-that falls back to Pillow reports the subsampled fixture as skipped rather than compared.
+`opj_decompress` for `-upsample`, because without it the tool writes the component resolution (16 × 16);
+`opj_decompress` is required and the subsampled fixture is always compared on the 31 × 31 grid. The Pillow
+fallback was removed on 2027-01-01 because Pillow <= 13.0.0 is affected by CVE-2026-137940 /
+GHSA-rr9w-vmjp-9cg9; the validator reads `opj_decompress`'s PNM output with the standard library instead.
 `JpxSamplesTests` asserts each is reported as a variant and reads back the field each fixture states. The decoder
 also now refuses a non-zero image or tile origin up front, and detects a tile that declares more than one
 tile-part from `SOT`'s `TNsot` before trying to decode a partial tile-part as if it were the whole tile; a

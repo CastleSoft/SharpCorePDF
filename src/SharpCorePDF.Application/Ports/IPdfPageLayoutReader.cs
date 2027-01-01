@@ -106,7 +106,7 @@ public interface IPdfPageLayoutReader
     /// The engine writes the document itself, because the page geometry the coordinates are flipped
     /// against belongs to the read: the caller supplies a stream and never sees the intermediate blocks.
     /// </remarks>
-    Task<PdfReadResult<PdfTextBlock>> ExportAsync(
+    Task<PdfReadResult<PdfTextBlock>> ExportAsync( // NOSONAR S107: published API signature; bundling would break callers and the PublicAPI snapshot
         string sourceName,
         Stream content,
         PageRange range,

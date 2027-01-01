@@ -131,7 +131,7 @@ public sealed class PdfReportStyleTests
         Assert.Equal(uniform, PdfReportBorder.All(PdfReportBorderSide.Solid(2, Ink)));
         Assert.Equal(uniform.Top, uniform.Right);
         Assert.True(PdfReportBorder.None.IsNone);
-        Assert.True(PdfReportBorder.Uniform(1.5, Ink).Left.IsNone == false);
+        Assert.False(PdfReportBorder.Uniform(1.5, Ink).Left.IsNone);
 
         var collapsed = PdfReportBorder.Collapse(
             new PdfReportBorder(PdfReportBorderSide.None, PdfReportBorderSide.Solid(1, Ink), PdfReportBorderSide.None, PdfReportBorderSide.Solid(4, Ink)),

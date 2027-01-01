@@ -22,9 +22,10 @@ import pikepdf
 import pypdf
 import pymupdf
 import pypdfium2
+import numpy as np
+import raster
 from pdfminer.high_level import extract_pages
 from pdfminer.layout import LTTextContainer
-from PIL import Image, ImageChops, ImageStat
 
 
 def normalise(text: str) -> str:
@@ -142,11 +143,10 @@ def render_mupdf(path, report_dir=None, prefix=""):
     with pymupdf.open(str(path)) as document:
         for index, page in enumerate(document):
             pixmap = page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5), alpha=False)
-            image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
+            image = raster.from_mupdf_pixmap(pixmap)
             images.append(image)
             if report_dir is not None:
-                report_dir.mkdir(parents=True, exist_ok=True)
-                image.save(report_dir / f"{prefix}-mupdf-page{index + 1}.png")
+                raster.write_png(report_dir / f"{prefix}-mupdf-page{index + 1}.png", image)
     return images
 
 
@@ -157,30 +157,31 @@ def render_pdfium(path, report_dir=None, prefix=""):
         for index in range(len(document)):
             page = document[index]
             bitmap = page.render(scale=1.5)
-            image = bitmap.to_pil().convert("RGB")
-            images.append(image)
-            if report_dir is not None:
-                report_dir.mkdir(parents=True, exist_ok=True)
-                image.save(report_dir / f"{prefix}-pdfium-page{index + 1}.png")
-            bitmap.close()
-            page.close()
+            try:
+                image = raster.from_pdfium_rgb(bitmap)
+                images.append(image)
+                if report_dir is not None:
+                    raster.write_png(report_dir / f"{prefix}-pdfium-page{index + 1}.png", image)
+            finally:
+                bitmap.close()
+                page.close()
     finally:
         document.close()
     return images
 
 
-def mean_difference(first: Image.Image, second: Image.Image) -> float:
-    if first.size != second.size:
-        second = second.resize(first.size)
-    diff = ImageChops.difference(first.convert("L"), second.convert("L"))
-    return ImageStat.Stat(diff).mean[0]
+def mean_difference(first: np.ndarray, second: np.ndarray) -> float:
+    if first.shape != second.shape:
+        second = raster.resize(second, first.shape[0], first.shape[1])
+    diff = np.abs(raster.rgb_to_luma(first).astype(np.int32) - raster.rgb_to_luma(second).astype(np.int32))
+    return float(diff.mean())
 
 
-def ink_fraction(image: Image.Image) -> float:
-    gray = image.convert("L")
-    histogram = gray.histogram()
-    white = histogram[255]
-    return (image.width * image.height - white) / max(1, image.width * image.height)
+def ink_fraction(image: np.ndarray) -> float:
+    gray = raster.rgb_to_luma(image)
+    white = int((gray == 255).sum())
+    height, width = gray.shape
+    return (width * height - white) / max(1, width * height)
 
 
 def check_toc_text(text: str, toc_items, failures, reader_name, file_name):

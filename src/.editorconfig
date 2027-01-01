@@ -113,3 +113,41 @@ dotnet_diagnostic.S107.severity = none
 # parameters. Grouping them would change the frozen PublicAPI surface in a minor release.
 [**/Authoring/Reports/PdfReportList.cs]
 dotnet_diagnostic.S107.severity = none
+
+# S107: PdfTextStyle is a published record whose eight-parameter constructor is frozen in
+# PublicAPI.Shipped.txt; replacing its optional text-state arguments with a parameter object would break
+# every caller and the package validation baseline.
+[**/Authoring/PdfTextStyle.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: WriteImage is the internal placement contract of PageContentWriter, called directly by the
+# streaming page writer in PdfStreamingPage. Publishing a parameter object would require touching that
+# call site, which is outside this file's change scope; the eight arguments are one image placement plus
+# its destination and resources.
+[**/Authoring/PageContentWriter.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: Write is the internal text-run contract of TextLayoutWriter, called directly by the streaming page
+# writer in PdfStreamingPage and PdfStreamingPage.Reports. Grouping its arguments into a parameter object
+# would require touching those call sites, which are outside this file's change scope.
+[**/Authoring/TextLayoutWriter.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: IPdfPageLayoutReader.ExportAsync is the published layout-export contract. Its eight parameters
+# are the caller's source name, content, page range, output format, destination stream, optional layout
+# options, optional password and cancellation token; bundling them into a new type would change the
+# published signature and PublicAPI.Shipped snapshot.
+[**/Ports/IPdfPageLayoutReader.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: PdfStroke's public constructor states the eight parts of a stroke in the order PDF's graphics
+# state sets them. Grouping them into a helper value would change the published constructor signature
+# and PublicAPI.Shipped snapshot.
+[**/ValueObjects/PdfStroke.cs]
+dotnet_diagnostic.S107.severity = none
+
+# S107: ImagePixels.Of takes eight independent descriptors of one decoded image payload. Its callers
+# live outside the Pdf folder (PdfPageContentReader.Images and the LZW filter tests), so bundling them
+# into a parameter object would change the internal call surface beyond this refactor's scope.
+[**/Pdf/ImagePixels.cs]
+dotnet_diagnostic.S107.severity = none

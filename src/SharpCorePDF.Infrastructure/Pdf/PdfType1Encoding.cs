@@ -123,51 +123,54 @@ internal static class PdfType1Encoding
         // code to state one.
         while ((index = header.IndexOf("dup ", index, StringComparison.Ordinal)) >= 0)
         {
-            var cursor = index + 4;
-            var start = cursor;
-
-            while (cursor < header.Length && char.IsAsciiDigit(header[cursor]))
-            {
-                cursor++;
-            }
-
-            if (cursor == start
-                || !int.TryParse(header.AsSpan(start, cursor - start), NumberStyles.None, CultureInfo.InvariantCulture, out var code)
-                || code is < 0 or > 255
-                || cursor >= header.Length
-                || header[cursor] != ' ')
-            {
-                index = cursor;
-                continue;
-            }
-
-            cursor++;
-
-            if (cursor >= header.Length || header[cursor] != '/')
-            {
-                index = cursor;
-                continue;
-            }
-
-            cursor++;
-
-            var nameStart = cursor;
-
-            while (cursor < header.Length && !char.IsWhiteSpace(header[cursor]))
-            {
-                cursor++;
-            }
-
-            if (cursor > nameStart)
-            {
-                table[code] = header[nameStart..cursor];
-                mapped = true;
-            }
-
-            index = cursor;
+            index = ParseDupClause(header, index, table, ref mapped);
         }
 
         return mapped ? table : null;
+    }
+
+    private static int ParseDupClause(string header, int index, string?[] table, ref bool mapped)
+    {
+        var cursor = index + 4;
+        var start = cursor;
+
+        while (cursor < header.Length && char.IsAsciiDigit(header[cursor]))
+        {
+            cursor++;
+        }
+
+        if (cursor == start
+            || !int.TryParse(header.AsSpan(start, cursor - start), NumberStyles.None, CultureInfo.InvariantCulture, out var code)
+            || code is < 0 or > 255
+            || cursor >= header.Length
+            || header[cursor] != ' ')
+        {
+            return cursor;
+        }
+
+        cursor++;
+
+        if (cursor >= header.Length || header[cursor] != '/')
+        {
+            return cursor;
+        }
+
+        cursor++;
+
+        var nameStart = cursor;
+
+        while (cursor < header.Length && !char.IsWhiteSpace(header[cursor]))
+        {
+            cursor++;
+        }
+
+        if (cursor > nameStart)
+        {
+            table[code] = header[nameStart..cursor];
+            mapped = true;
+        }
+
+        return cursor;
     }
 
     /// <summary>Maps the names of a built-in encoding to the characters they state.</summary>

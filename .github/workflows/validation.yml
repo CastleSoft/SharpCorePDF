@@ -93,7 +93,10 @@ jobs:
           shopt -s nullglob
           files=()
           for file in "$RUNNER_TEMP"/SharpCorePDF.Examples/output/*.pdf "$RUNNER_TEMP"/corpus/*.pdf; do
-            case "$(basename "$file")" in protected.pdf|encrypted-*) continue ;; esac
+            case "$(basename "$file")" in
+              protected.pdf|encrypted-*) continue ;;
+              *) ;;
+            esac
             files+=("$file")
           done
           python docs/tools/validate-pdf.py "${files[@]}"

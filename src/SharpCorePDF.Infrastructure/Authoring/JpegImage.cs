@@ -162,6 +162,31 @@ internal sealed class JpegImage : IEmbeddedImage
             scale > 0d && frame.DensityY > 0 ? frame.Height * scale / frame.DensityY : null);
     }
 
+    /// <summary>The marker-walk state of one JPEG parse.</summary>
+    private sealed class JpegFrameState
+    {
+        /// <summary>Gets or sets the frame header.</summary>
+        public JpegHeader Header { get; set; }
+
+        /// <summary>Gets or sets a value stating whether a frame header was read.</summary>
+        public bool FrameRead { get; set; }
+
+        /// <summary>Gets or sets the density unit.</summary>
+        public int DensityUnits { get; set; }
+
+        /// <summary>Gets or sets the horizontal density.</summary>
+        public int DensityX { get; set; }
+
+        /// <summary>Gets or sets the vertical density.</summary>
+        public int DensityY { get; set; }
+
+        /// <summary>Gets or sets the Adobe colour transform.</summary>
+        public int AdobeTransform { get; set; } = -1;
+
+        /// <summary>Gets or sets the EXIF orientation.</summary>
+        public int Orientation { get; set; } = 1;
+    }
+
     /// <summary>Walks the marker segments of the file and collects what the writer needs.</summary>
     /// <param name="data">The bytes of the file.</param>
     /// <returns>The frame values.</returns>
@@ -175,109 +200,125 @@ internal sealed class JpegImage : IEmbeddedImage
         }
 
         var position = 2;
-        var header = default(JpegHeader);
-        var frameRead = false;
-        var densityUnits = 0;
-        var densityX = 0;
-        var densityY = 0;
-        var adobeTransform = -1;
-        var orientation = 1;
+        var state = new JpegFrameState();
 
         while (position < span.Length)
         {
-            if (span[position] != Prefix)
-            {
-                throw new ArgumentException(
-                    "The JPEG holds bytes outside a marker segment before its image data.",
-                    nameof(data));
-            }
+            var marker = ReadMarker(span, ref position, data);
 
-            // Any number of 0xFF bytes may pad a marker, which the format calls fill bytes.
-            while (position < span.Length && span[position] == Prefix)
-            {
-                position++;
-            }
-
-            if (position >= span.Length)
-            {
-                break;
-            }
-
-            var marker = span[position++];
-
-            if (marker == 0xD9)
-            {
-                break;
-            }
-
-            if (marker is 0xD8 or 0x01 || marker is >= 0xD0 and <= 0xD7)
+            if (marker == -2)
             {
                 continue;
             }
 
-            if (position + 2 > span.Length)
+            if (marker < 0)
             {
-                throw new ArgumentException("The JPEG is truncated: a marker states no length.", nameof(data));
+                break;
             }
 
-            var length = (span[position] << 8) | span[position + 1];
-
-            if (length < 2 || position + length > span.Length)
-            {
-                throw new ArgumentException(
-                    $"The JPEG is truncated: a marker states a length of {length} bytes, which runs past the end of the file.",
-                    nameof(data));
-            }
-
-            var body = span.Slice(position + 2, length - 2);
-            position += length;
-
-            switch (marker)
-            {
-                case 0xE0 when body.Length >= 12 && body[..5].SequenceEqual("JFIF\0"u8):
-                    densityUnits = body[7];
-                    densityX = (body[8] << 8) | body[9];
-                    densityY = (body[10] << 8) | body[11];
-                    break;
-
-                case 0xE1 when body.Length >= 14 && body[..6].SequenceEqual("Exif\0\0"u8):
-                    orientation = ReadOrientation(body[6..], orientation);
-                    break;
-
-                case 0xEE when body.Length >= 12 && body[..5].SequenceEqual("Adobe"u8):
-                    adobeTransform = body[11];
-                    break;
-
-                // SOF0, SOF1 and SOF2 are the frames DCTDecode reads. 0xC4 is the Huffman table, 0xC8 the
-                // reserved extension and 0xCC the arithmetic coding conditioning, none of which is a frame.
-                case >= 0xC0 and <= 0xCF when marker is not (0xC4 or 0xC8 or 0xCC):
-                    header = ReadFrameHeader(marker, body);
-                    frameRead = true;
-                    break;
-
-                case 0xDA:
-                    // Entropy-coded scan data follows, which is not a marker walk any more.
-                    position = span.Length;
-                    break;
-            }
+            ReadSegment(span, ref position, (byte)marker, state, data);
         }
 
-        if (!frameRead)
+        if (!state.FrameRead)
         {
             throw new ArgumentException("The JPEG holds no frame header (SOF), so its size cannot be read.", nameof(data));
         }
 
         return new JpegFrame(
-            header.Width,
-            header.Height,
-            header.Components,
-            header.Precision,
-            orientation,
-            adobeTransform,
-            densityUnits,
-            densityX,
-            densityY,
+            state.Header.Width,
+            state.Header.Height,
+            state.Header.Components,
+            state.Header.Precision,
+            state.Orientation,
+            state.AdobeTransform,
+            state.DensityUnits,
+            state.DensityX,
+            state.DensityY,
             data.ToArray());
+    }
+
+    private static int ReadMarker(ReadOnlySpan<byte> span, ref int position, ReadOnlyMemory<byte> data)
+    {
+        if (span[position] != Prefix)
+        {
+            throw new ArgumentException(
+                "The JPEG holds bytes outside a marker segment before its image data.",
+                nameof(data));
+        }
+
+        // Any number of 0xFF bytes may pad a marker, which the format calls fill bytes.
+        while (position < data.Length && span[position] == Prefix)
+        {
+            position++;
+        }
+
+        if (position >= data.Length)
+        {
+            return -1;
+        }
+
+        var marker = span[position++];
+
+        if (marker == 0xD9)
+        {
+            return -1;
+        }
+
+        return marker is 0xD8 or 0x01 || marker is >= 0xD0 and <= 0xD7 ? -2 : marker;
+    }
+
+    private static void ReadSegment(
+        ReadOnlySpan<byte> span,
+        ref int position,
+        byte marker,
+        JpegFrameState state,
+        ReadOnlyMemory<byte> data)
+    {
+        if (position + 2 > data.Length)
+        {
+            throw new ArgumentException("The JPEG is truncated: a marker states no length.", nameof(data));
+        }
+
+        var length = (span[position] << 8) | span[position + 1];
+
+        if (length < 2 || position + length > data.Length)
+        {
+            throw new ArgumentException(
+                $"The JPEG is truncated: a marker states a length of {length} bytes, which runs past the end of the file.",
+                nameof(data));
+        }
+
+        var body = span.Slice(position + 2, length - 2);
+        position += length;
+
+        switch (marker)
+        {
+            case 0xE0 when body.Length >= 12 && body[..5].SequenceEqual("JFIF\0"u8):
+                state.DensityUnits = body[7];
+                state.DensityX = (body[8] << 8) | body[9];
+                state.DensityY = (body[10] << 8) | body[11];
+                break;
+
+            case 0xE1 when body.Length >= 14 && body[..6].SequenceEqual("Exif\0\0"u8):
+                state.Orientation = ReadOrientation(body[6..], state.Orientation);
+                break;
+
+            case 0xEE when body.Length >= 12 && body[..5].SequenceEqual("Adobe"u8):
+                state.AdobeTransform = body[11];
+                break;
+
+            // SOF0, SOF1 and SOF2 are the frames DCTDecode reads. 0xC4 is the Huffman table, 0xC8 the
+            // reserved extension and 0xCC the arithmetic coding conditioning, none of which is a frame.
+            case >= 0xC0 and <= 0xCF when marker is not (0xC4 or 0xC8 or 0xCC):
+                state.Header = ReadFrameHeader(marker, body);
+                state.FrameRead = true;
+                break;
+
+            case 0xDA:
+                // Entropy-coded scan data follows, which is not a marker walk any more.
+                position = data.Length;
+                break;
+        }
     }
 
     /// <summary>Reads the frame header of a JPEG.</summary>

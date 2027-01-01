@@ -74,7 +74,7 @@ jobs:
           }
 
           $headers = @{ Authorization = "Bearer $env:SONAR_TOKEN" }
-          function Read-Api([string] $path) { Invoke-RestMethod -Uri "$api/$path" -Headers $headers }
+          function read_api([string] $path) { Invoke-RestMethod -Uri "$api/$path" -Headers $headers }
 
           # 1. The analysis method. Automatic Analysis is a second analyser on SonarCloud's side, and the
           #    snapshot it uploads carries no coverage report, so a gate read while it is on may be a gate
@@ -82,7 +82,7 @@ jobs:
           #    Like ci.yml, the read is best-effort: an analysis-only token answers 401/403 here, and the
           #    coverage condition below is what catches the consequence.
           try {
-            $method = Read-Api "settings/values?component=$project&keys=sonar.autoscan.enabled"
+            $method = read_api "settings/values?component=$project&keys=sonar.autoscan.enabled"
             $autoscan = @($method.settings | Where-Object { $_.key -eq 'sonar.autoscan.enabled' -and $_.value -eq 'true' })
             if ($autoscan.Count -gt 0) {
               throw "Automatic Analysis is on for $project, so the newest snapshot of main is not necessarily the one CI uploaded and carries no coverage. Turn it off in Administration -> Analysis Method: https://sonarcloud.io/project/analysis_method?id=$project"
@@ -94,7 +94,7 @@ jobs:
 
           # 2. Whether the snapshot describes the commit being published. A tag can point at any commit,
           #    including one that no analysis of main has seen, and the gate would then be somebody else's.
-          $analyses = @((Read-Api "project_analyses/search?project=$project&branch=main&ps=1").analyses)
+          $analyses = @((read_api "project_analyses/search?project=$project&branch=main&ps=1").analyses)
           if ($analyses.Count -eq 0) {
             throw "SonarCloud holds no analysis of main for $project, so there is no gate to publish against. $dashboard"
           }
@@ -103,7 +103,7 @@ jobs:
           }
 
           # 3. The gate itself, condition by condition, so a red run says which number was the problem.
-          $gate = (Read-Api "qualitygates/project_status?projectKey=$project&branch=main").projectStatus
+          $gate = (read_api "qualitygates/project_status?projectKey=$project&branch=main").projectStatus
           $conditions = @($gate.conditions)
           foreach ($condition in $conditions) {
             $state = if ($condition.status -eq 'OK') { 'ok  ' } else { 'FAIL' }

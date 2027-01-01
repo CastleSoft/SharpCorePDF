@@ -47,6 +47,143 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
         Stream destination,
         CancellationToken cancellationToken = default)
     {
+        ValidateApplyRequest(sourceName, content, plan, destination);
+
+        var started = Stopwatch.GetTimestamp();
+        var profile = plan.Output.PdfAProfile;
+        var incremental = plan.Output.UseIncrementalUpdate;
+        var allowSeekBasedRead = profile is null;
+
+        using var reader = await OpenEditedReaderAsync(
+            sourceName,
+            content,
+            password,
+            incremental,
+            allowSeekBasedRead,
+            cancellationToken).ConfigureAwait(false);
+
+        ValidateOpenedReader(reader, sourceName, incremental);
+
+        var warnings = new List<PdfWarning>(reader.Warnings);
+        AddSignatureWarning(reader, incremental, sourceName, warnings);
+        ValidateArchivalRequirements(reader, plan, sourceName, warnings);
+
+        using var sources = await OpenSourcesAsync(reader, plan, warnings, cancellationToken).ConfigureAwait(false);
+        var form = new FormPlan();
+        var layout = BuildLayout(sources, plan, form, warnings, out var layoutChanged);
+
+        if (layout.Count == 0)
+        {
+            throw new PdfEditPlanValidationException(
+                $"the edit removes every page of '{sourceName}', and a PDF document must keep at least one page.");
+        }
+
+        var modificationDate = plan.Output.ModificationDate ?? DateTimeOffset.UtcNow;
+        var version = ResolveOutputVersion(plan, reader, incremental, profile, sourceName, warnings);
+        var identifier = BuildFileIdentifier(plan, version, layout.Count, modificationDate);
+        var metadata = PruneProfileMetadata(ResolveMetadata(reader, plan, modificationDate), plan, sourceName, warnings);
+
+        // The capture is disposed with the edit: it owns a pooled buffer, and the destination it
+        // forwards to belongs to the caller and is left open.
+        using var capture = options.VerifyOutput ? new PdfCaptureStream(destination) : null;
+
+        // An archival document is never encrypted; the plan validation refuses that combination, so a
+        // profile is only ever written in the clear.
+        var security = plan.Output.Encryption is { } encryption
+            ? PdfSecurityWriter.Create(encryption, identifier.Bytes)
+            : null;
+
+        // An incremental update writes the source through first: its bytes are the earlier revisions of
+        // the result, and the writer numbers its objects above every object they used.
+        var revision = incremental
+            ? AppendRevision(capture ?? destination, reader, warnings, sourceName)
+            : null;
+
+        var writer = revision?.Writer ?? new PdfWriter(capture ?? destination, version, options, security);
+
+        // An appended revision updates the objects of the revision before it rather than writing a second
+        // copy of them: the catalog, the page tree, the pages and every object copied from the source keep
+        // their numbers, and an object that comes out exactly as the source already states it is left out.
+        var primary = revision is null ? null : reader;
+
+        if (primary is not null)
+        {
+            writer.SkipUnchanged((number, body) => IsUnchangedInSource(primary, number, body));
+        }
+
+        var catalogNumber = primary is not null && primary.RootObjectNumber > 0
+            ? checked((int)primary.RootObjectNumber)
+            : writer.AllocateObject();
+        var pagesNodeNumber = primary?.Catalog?.Get("Pages") is PdfReference pagesRoot
+            ? checked((int)pagesRoot.ObjectNumber)
+            : writer.AllocateObject();
+
+        PrepareSources(sources, writer, primary, layout, catalogNumber, pagesNodeNumber);
+
+        // The form is written before the pages: a page names the widgets that stand on it, and a
+        // flattened field adds a stream and a resource the page dictionary has to carry.
+        var acroForm = WriteForm(reader, sources.CopierOf(reader), writer, layout, form, warnings);
+
+        if (profile is { } archivalProfile)
+        {
+            // The rewrite that makes each annotation and field state what the profile requires has to be
+            // registered before the objects are copied: they are written when the pages name them.
+            PdfAAnnotationRules.Register(reader, sources.CopierOf(reader), archivalProfile);
+        }
+
+        WritePages(sources, writer, pagesNodeNumber, layout, new AnnotationContext(writer, modificationDate), warnings);
+
+        var catalog = BuildCatalog(
+            new CatalogBuildRequest(
+                reader,
+                sources.CopierOf(reader),
+                writer,
+                plan,
+                profile,
+                metadata),
+            pagesNodeNumber,
+            layoutChanged,
+            [.. layout.Select(page => page.TargetNumber)],
+            acroForm,
+            form.Touched,
+            warnings);
+
+        AddProfileWrittenWarning(profile, sourceName, warnings);
+
+        writer.WriteObject(catalogNumber, catalog);
+        WritePagesNode(writer, pagesNodeNumber, layout);
+
+        // Resources, contents and annotations were reserved while the pages were built; this is where
+        // their bodies are written.
+        sources.Flush();
+
+        var infoNumber = WriteDocumentInformation(writer, profile, primary, metadata);
+        WriteTrailer(
+            writer,
+            catalogNumber,
+            new TrailerRevision(
+                infoNumber,
+                identifier,
+                security,
+                revision?.PreviousXref,
+                primary is null ? null : PermanentIdentifier(primary),
+                primary?.CrossReferenceTable.NewestSectionIsStream == true));
+
+        Verify(capture, layout, plan.Output.Encryption?.UserPassword, warnings);
+
+        return new PdfEditResult
+        {
+            PageCount = layout.Count,
+            BytesWritten = writer.Length,
+            OutputVersion = version,
+            Elapsed = Stopwatch.GetElapsedTime(started),
+            Operations = [.. plan.Operations.Select(operation => operation.ToString())],
+            Warnings = warnings,
+        };
+    }
+
+    private void ValidateApplyRequest(string sourceName, Stream content, PdfEditPlan plan, Stream destination)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(plan);
@@ -88,17 +225,21 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
             throw new PdfEditPlanValidationException(
                 "an incremental update writes the whole document to the destination, beginning with the bytes of its source, so the destination has to be an empty stream.");
         }
+    }
 
-        var started = Stopwatch.GetTimestamp();
-        var profile = plan.Output.PdfAProfile;
-        var incremental = plan.Output.UseIncrementalUpdate;
-        var allowSeekBasedRead = profile is null;
+    private async Task<PdfFileReader> OpenEditedReaderAsync(
+        string sourceName,
+        Stream content,
+        string? password,
+        bool incremental,
+        bool allowSeekBasedRead,
+        CancellationToken cancellationToken)
+    {
         var origin = content.CanSeek ? content.Position : 0L;
-        PdfFileReader openedReader;
 
         try
         {
-            openedReader = await PdfDocumentOpener
+            return await PdfDocumentOpener
                 .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead)
                 .ConfigureAwait(false);
         }
@@ -112,13 +253,14 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
             // allowed lazy reads for incremental updates. Keep that refusal rather than surfacing a
             // different unsupported-feature exception for callers that had UseSeekBasedRead on.
             content.Position = origin;
-            openedReader = await PdfDocumentOpener
+            return await PdfDocumentOpener
                 .OpenAsync(sourceName, content, options, password, cancellationToken, allowSeekBasedRead: false)
                 .ConfigureAwait(false);
         }
+    }
 
-        using var reader = openedReader;
-
+    private static void ValidateOpenedReader(PdfFileReader reader, string sourceName, bool incremental)
+    {
         if (reader.IsEncrypted && reader.Security is null)
         {
             throw new PdfEncryptionException(sourceName, reader.RequiresPassword);
@@ -135,63 +277,76 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
                 sourceName,
                 "the document has no page tree, so it cannot be edited.");
         }
+    }
 
-        var warnings = new List<PdfWarning>(reader.Warnings);
-
+    private static void AddSignatureWarning(
+        PdfFileReader reader,
+        bool incremental,
+        string sourceName,
+        List<PdfWarning> warnings)
+    {
         // A rewrite of a signed document leaves the signature behind: it names a byte range that no
         // longer exists in the result. Saying so is part of the outcome, because the caller may be
         // about to hand the result on as a signed document.
-        if (CarriesSignature(reader))
+        if (!CarriesSignature(reader))
         {
-            warnings.Add(incremental
-                ? new(
-                    PdfWarningKind.PriorSignaturePreserved,
-                    $"{sourceName} is signed, and the signature still covers the revision it was made over because the edit appended a revision instead of rewriting the bytes.")
-                : new(
-                    PdfWarningKind.PriorSignatureInvalidated,
-                    $"{sourceName} is signed, and the signature cannot be valid in the result: a complete rewrite changes the bytes it covers. Write the edit with UseIncrementalUpdate to keep it."));
+            return;
         }
 
-        if (profile is { } archival)
+        warnings.Add(incremental
+            ? new(
+                PdfWarningKind.PriorSignaturePreserved,
+                $"{sourceName} is signed, and the signature still covers the revision it was made over because the edit appended a revision instead of rewriting the bytes.")
+            : new(
+                PdfWarningKind.PriorSignatureInvalidated,
+                $"{sourceName} is signed, and the signature cannot be valid in the result: a complete rewrite changes the bytes it covers. Write the edit with UseIncrementalUpdate to keep it."));
+    }
+
+    private static void ValidateArchivalRequirements(
+        PdfFileReader reader,
+        PdfEditPlan plan,
+        string sourceName,
+        List<PdfWarning> warnings)
+    {
+        if (plan.Output.PdfAProfile is not { } archival)
         {
-            // The analysis is what keeps a refusal honest: a document that cannot be made conformant is
-            // stopped here, before the writer exists and before a byte reaches the destination.
-            var requirements = PdfARequirements.Analyze(reader, archival, plan.Output.OutputIntent?.NumberOfComponents ?? 3);
-
-            if (requirements.Unsatisfied.Count > 0)
-            {
-                throw new PdfEditPlanValidationException(
-                    [
-                        $"'{sourceName}' cannot be written for {PdfAProfileRules.Name(archival)}:",
-                        .. requirements.Unsatisfied,
-                    ]);
-            }
-
-            foreach (var removal in requirements.Removable)
-            {
-                warnings.Add(new(
-                    PdfWarningKind.PdfAFeatureRemoved,
-                    $"'{sourceName}': {removal} was removed because {PdfAProfileRules.Name(archival)} forbids it."));
-            }
-
-            foreach (var repair in requirements.Repairable ?? [])
-            {
-                warnings.Add(new(PdfWarningKind.PdfAFeatureRepaired, $"'{sourceName}': {repair}"));
-            }
+            return;
         }
 
-        using var sources = await OpenSourcesAsync(reader, plan, warnings, cancellationToken).ConfigureAwait(false);
-        var form = new FormPlan();
-        var layout = BuildLayout(sources, plan, form, warnings, out var layoutChanged);
+        // The analysis is what keeps a refusal honest: a document that cannot be made conformant is
+        // stopped here, before the writer exists and before a byte reaches the destination.
+        var requirements = PdfARequirements.Analyze(reader, archival, plan.Output.OutputIntent?.NumberOfComponents ?? 3);
 
-        if (layout.Count == 0)
+        if (requirements.Unsatisfied.Count > 0)
         {
             throw new PdfEditPlanValidationException(
-                $"the edit removes every page of '{sourceName}', and a PDF document must keep at least one page.");
+                [
+                    $"'{sourceName}' cannot be written for {PdfAProfileRules.Name(archival)}:",
+                    .. requirements.Unsatisfied,
+                ]);
         }
 
-        var modificationDate = plan.Output.ModificationDate ?? DateTimeOffset.UtcNow;
+        foreach (var removal in requirements.Removable)
+        {
+            warnings.Add(new(
+                PdfWarningKind.PdfAFeatureRemoved,
+                $"'{sourceName}': {removal} was removed because {PdfAProfileRules.Name(archival)} forbids it."));
+        }
 
+        foreach (var repair in requirements.Repairable ?? [])
+        {
+            warnings.Add(new(PdfWarningKind.PdfAFeatureRepaired, $"'{sourceName}': {repair}"));
+        }
+    }
+
+    private static PdfVersion ResolveOutputVersion(
+        PdfEditPlan plan,
+        PdfFileReader reader,
+        bool incremental,
+        PdfAProfile? profile,
+        string sourceName,
+        List<PdfWarning> warnings)
+    {
         // A revision appended to a document cannot change the header of the first revision, so an
         // incremental update keeps the version of its source whatever the options ask for.
         var version = plan.Output.TargetVersion;
@@ -211,54 +366,37 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
                 PdfWarningKind.IncrementalUpdateVersionKept,
                 $"{sourceName} is PDF {reader.Version} and the edit keeps that version: an appended revision cannot change the header of the revision it follows."));
         }
-        var identifier = BuildFileIdentifier(plan, version, layout.Count, modificationDate);
-        var metadata = ResolveMetadata(reader, plan, modificationDate);
 
-        if (profile is not null && metadata.CustomProperties.Count > 0)
+        return version;
+    }
+
+    private static PdfMetadata PruneProfileMetadata(
+        PdfMetadata metadata,
+        PdfEditPlan plan,
+        string sourceName,
+        List<PdfWarning> warnings)
+    {
+        if (plan.Output.PdfAProfile is not { } profile || metadata.CustomProperties.Count == 0)
         {
-            // A custom information entry has no XMP property of its own without an extension schema,
-            // and the profile requires the dictionary and the packet to agree.
-            warnings.Add(new(
-                PdfWarningKind.PdfAFeatureRemoved,
-                $"'{sourceName}': the custom document information entries ({string.Join(", ", metadata.CustomProperties.Keys.Order(StringComparer.Ordinal))}) were removed because {PdfAProfileRules.Name(profile.Value)} needs every entry of the dictionary in its XMP packet."));
-            metadata = metadata with { CustomProperties = ImmutableDictionary<string, string>.Empty };
+            return metadata;
         }
 
-        // The capture is disposed with the edit: it owns a pooled buffer, and the destination it
-        // forwards to belongs to the caller and is left open.
-        using var capture = options.VerifyOutput ? new PdfCaptureStream(destination) : null;
+        // A custom information entry has no XMP property of its own without an extension schema,
+        // and the profile requires the dictionary and the packet to agree.
+        warnings.Add(new(
+            PdfWarningKind.PdfAFeatureRemoved,
+            $"'{sourceName}': the custom document information entries ({string.Join(", ", metadata.CustomProperties.Keys.Order(StringComparer.Ordinal))}) were removed because {PdfAProfileRules.Name(profile)} needs every entry of the dictionary in its XMP packet."));
+        return metadata with { CustomProperties = ImmutableDictionary<string, string>.Empty };
+    }
 
-        // An archival document is never encrypted; the plan validation refuses that combination, so a
-        // profile is only ever written in the clear.
-        var security = plan.Output.Encryption is { } encryption
-            ? PdfSecurityWriter.Create(encryption, identifier.Bytes)
-            : null;
-
-        // An incremental update writes the source through first: its bytes are the earlier revisions of
-        // the result, and the writer numbers its objects above every object they used.
-        var revision = incremental
-            ? AppendRevision(capture ?? destination, reader, warnings, sourceName)
-            : null;
-
-        var writer = revision?.Writer ?? new PdfWriter(capture ?? destination, version, options, security);
-
-        // An appended revision updates the objects of the revision before it rather than writing a second
-        // copy of them: the catalog, the page tree, the pages and every object copied from the source keep
-        // their numbers, and an object that comes out exactly as the source already states it is left out.
-        var primary = revision is null ? null : reader;
-
-        if (primary is not null)
-        {
-            writer.SkipUnchanged((number, body) => IsUnchangedInSource(primary, number, body));
-        }
-
-        var catalogNumber = primary is not null && primary.RootObjectNumber > 0
-            ? checked((int)primary.RootObjectNumber)
-            : writer.AllocateObject();
-        var pagesNodeNumber = primary?.Catalog?.Get("Pages") is PdfReference pagesRoot
-            ? checked((int)pagesRoot.ObjectNumber)
-            : writer.AllocateObject();
-
+    private static void PrepareSources(
+        EditSources sources,
+        PdfWriter writer,
+        PdfFileReader? primary,
+        List<EditedPage> layout,
+        int catalogNumber,
+        int pagesNodeNumber)
+    {
         // Every document the plan reads has its own copier, because object numbers are only unique
         // inside one document. All copiers write into the same result, which is what makes an
         // imported page indistinguishable from a page that was already there.
@@ -295,75 +433,33 @@ public sealed partial class PdfEditEngine : IPdfEditEngine
 
             RedirectSourcePages(source, contributed, copier);
         }
+    }
 
-        // The form is written before the pages: a page names the widgets that stand on it, and a
-        // flattened field adds a stream and a resource the page dictionary has to carry.
-        var acroForm = WriteForm(reader, sources.CopierOf(reader), writer, layout, form, warnings);
-
-        if (profile is { } archivalProfile)
-        {
-            // The rewrite that makes each annotation and field state what the profile requires has to be
-            // registered before the objects are copied: they are written when the pages name them.
-            PdfAAnnotationRules.Register(reader, sources.CopierOf(reader), archivalProfile);
-        }
-
-        WritePages(sources, writer, pagesNodeNumber, layout, new AnnotationContext(writer, modificationDate), warnings);
-
-        var catalog = BuildCatalog(
-            reader,
-            sources.CopierOf(reader),
-            writer,
-            pagesNodeNumber,
-            plan,
-            profile,
-            metadata,
-            layoutChanged,
-            [.. layout.Select(page => page.TargetNumber)],
-            acroForm,
-            form.Touched,
-            warnings);
-
+    private static void AddProfileWrittenWarning(
+        PdfAProfile? profile,
+        string sourceName,
+        List<PdfWarning> warnings)
+    {
         if (profile is { } written)
         {
             warnings.Add(new(
                 PdfWarningKind.PdfAProfileWritten,
                 $"'{sourceName}' was written for {PdfAProfileRules.Name(written)}; conformance is established by an external validator, not by this library."));
         }
+    }
 
-        writer.WriteObject(catalogNumber, catalog);
-        WritePagesNode(writer, pagesNodeNumber, layout);
-
-        // Resources, contents and annotations were reserved while the pages were built; this is where
-        // their bodies are written.
-        sources.Flush();
-
+    private static int? WriteDocumentInformation(
+        PdfWriter writer,
+        PdfAProfile? profile,
+        PdfFileReader? primary,
+        PdfMetadata metadata)
+    {
         // PDF/A-4 forbids the document information dictionary (a trailer /Info is allowed only beside a
         // catalog /PieceInfo, which this writer does not produce), so the packet is the only copy there.
         var existingInformation = primary is null ? null : SourceInformationNumber(primary);
-        var infoNumber = profile == PdfAProfile.PdfA4
+        return profile == PdfAProfile.PdfA4
             ? (int?)null
             : WriteInformation(writer, metadata, existingInformation);
-        WriteTrailer(
-            writer,
-            catalogNumber,
-            infoNumber,
-            identifier,
-            security,
-            revision?.PreviousXref,
-            primary is null ? null : PermanentIdentifier(primary),
-            primary?.CrossReferenceTable.NewestSectionIsStream == true);
-
-        Verify(capture, layout, plan.Output.Encryption?.UserPassword, warnings);
-
-        return new PdfEditResult
-        {
-            PageCount = layout.Count,
-            BytesWritten = writer.Length,
-            OutputVersion = version,
-            Elapsed = Stopwatch.GetElapsedTime(started),
-            Operations = [.. plan.Operations.Select(operation => operation.ToString())],
-            Warnings = warnings,
-        };
     }
 
     /// <summary>Reads the written document back and confirms its page count and rotations.</summary>

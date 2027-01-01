@@ -107,24 +107,24 @@ internal static partial class PdfAuthoringWriter
         var pageNumbers = new List<int>(pages.Count);
         var pendingAnnotations = ValidateReportAnnotations(pages, options);
         Span<byte> size = stackalloc byte[16];
+        var pageWrite = new DrawnPageWriteContext
+        {
+            Writer = writer,
+            Resources = resources,
+            PagesNumber = pagesNumber,
+            Hash = hash,
+            Compression = options.ContentCompression,
+            PendingAnnotations = pendingAnnotations,
+            ContentBuilder = contentBuilder,
+            CompressionBuffer = compressionBuffer,
+        };
 
         foreach (var page in pages)
         {
             switch (page)
             {
                 case DrawnPage drawn:
-                    pageNumbers.Add(WriteDrawnPage(
-                        writer,
-                        resources,
-                        drawn.Canvas,
-                        pagesNumber,
-                        hash,
-                        size,
-                        options.ContentCompression,
-                        pendingAnnotations,
-                        pageNumbers.Count + 1,
-                        contentBuilder,
-                        compressionBuffer));
+                    pageNumbers.Add(WriteDrawnPage(pageWrite, drawn.Canvas, size, pageNumbers.Count + 1));
                     break;
 
                 case ImportedPage imported:
@@ -189,61 +189,78 @@ internal static partial class PdfAuthoringWriter
                 .Set("ID", new PdfArray([identifier, identifier])));
     }
 
+    /// <summary>The state shared by every drawn page of one authored document.</summary>
+    private sealed class DrawnPageWriteContext
+    {
+        /// <summary>Gets the writer of the document.</summary>
+        public required PdfWriter Writer { get; init; }
+
+        /// <summary>Gets the fonts and images of the document.</summary>
+        public required AuthoringResources Resources { get; init; }
+
+        /// <summary>Gets the object number of the page tree node.</summary>
+        public required int PagesNumber { get; init; }
+
+        /// <summary>Gets the digest that identifies the document.</summary>
+        public required IncrementalHash Hash { get; init; }
+
+        /// <summary>Gets a value stating whether content streams are Flate compressed.</summary>
+        public required PdfContentCompression Compression { get; init; }
+
+        /// <summary>Gets the list that records pages carrying link annotations.</summary>
+        public required List<PendingReportAnnotations> PendingAnnotations { get; init; }
+
+        /// <summary>Gets the reusable content stream builder.</summary>
+        public required ContentStreamBuilder ContentBuilder { get; init; }
+
+        /// <summary>Gets the reusable buffer for compressed page content.</summary>
+        public required MemoryStream CompressionBuffer { get; init; }
+    }
+
     /// <summary>Writes a page the caller drew, and returns the object number it was given.</summary>
-    /// <param name="writer">The writer of the document.</param>
-    /// <param name="resources">The fonts and images of the document.</param>
+    /// <param name="pageWrite">The state shared by the drawn pages of the document.</param>
     /// <param name="canvas">The canvas the page was drawn with.</param>
-    /// <param name="pagesNumber">The object number of the page tree node.</param>
-    /// <param name="hash">The digest that identifies the document.</param>
     /// <param name="size">Scratch space for the page size, which the digest receives.</param>
-    /// <param name="compression">Whether the content stream is Flate compressed.</param>
-    /// <param name="pendingAnnotations">The list that records pages carrying link annotations.</param>
     /// <param name="documentPageNumber">The one-based page number in the document.</param>
-    /// <param name="contentBuilder">The reusable content stream builder.</param>
-    /// <param name="compressionBuffer">The reusable buffer for compressed page content.</param>
     /// <returns>The object number of the page.</returns>
     private static int WriteDrawnPage(
-        PdfWriter writer,
-        AuthoringResources resources,
+        DrawnPageWriteContext pageWrite,
         PdfPageCanvas canvas,
-        int pagesNumber,
-        IncrementalHash hash,
         Span<byte> size,
-        PdfContentCompression compression,
-        List<PendingReportAnnotations> pendingAnnotations,
-        int documentPageNumber,
-        ContentStreamBuilder contentBuilder,
-        MemoryStream compressionBuffer)
+        int documentPageNumber)
     {
         BinaryPrimitives.WriteDoubleBigEndian(size, canvas.Width);
         BinaryPrimitives.WriteDoubleBigEndian(size[8..], canvas.Height);
-        hash.AppendData(size);
+        pageWrite.Hash.AppendData(size);
 
-        var pageResources = resources.BeginPage();
-        PageContentWriter.Write(canvas, pageResources, hash, contentBuilder);
-        var contentNumber = writer.AllocateObject();
+        var pageResources = pageWrite.Resources.BeginPage();
+        PageContentWriter.Write(canvas, pageResources, pageWrite.Hash, pageWrite.ContentBuilder);
+        var contentNumber = pageWrite.Writer.AllocateObject();
         var contentDictionary = new PdfDictionary();
 
-        if (compression == PdfContentCompression.Flate)
+        if (pageWrite.Compression == PdfContentCompression.Flate)
         {
             contentDictionary.SetName("Filter", "FlateDecode");
-            ContentStreamCompression.Compress(contentBuilder.WrittenSpan, compressionBuffer);
-            writer.WriteStreamObject(
+            ContentStreamCompression.Compress(pageWrite.ContentBuilder.WrittenSpan, pageWrite.CompressionBuffer);
+            pageWrite.Writer.WriteStreamObject(
                 contentNumber,
                 contentDictionary,
-                compressionBuffer.GetBuffer().AsSpan(0, (int)compressionBuffer.Length));
+                pageWrite.CompressionBuffer.GetBuffer().AsSpan(0, (int)pageWrite.CompressionBuffer.Length));
         }
         else
         {
-            writer.WriteStreamObject(contentNumber, contentDictionary, contentBuilder.WrittenSpan);
+            pageWrite.Writer.WriteStreamObject(
+                contentNumber,
+                contentDictionary,
+                pageWrite.ContentBuilder.WrittenSpan);
         }
 
-        var pageNumber = writer.AllocateObject();
+        var pageNumber = pageWrite.Writer.AllocateObject();
         var annotations = canvas.ReportAnnotations;
-        var annotationsNumber = annotations is { Count: > 0 } ? writer.AllocateObject() : 0;
+        var annotationsNumber = annotations is { Count: > 0 } ? pageWrite.Writer.AllocateObject() : 0;
         var pageDictionary = new PdfDictionary()
             .SetName("Type", "Page")
-            .Set("Parent", new PdfReference(pagesNumber, 0))
+            .Set("Parent", new PdfReference(pageWrite.PagesNumber, 0))
             .Set(
                 "MediaBox",
                 new PdfArray(
@@ -259,13 +276,13 @@ internal static partial class PdfAuthoringWriter
         if (annotationsNumber != 0)
         {
             pageDictionary.Set("Annots", new PdfReference(annotationsNumber, 0));
-            pendingAnnotations.Add(new PendingReportAnnotations(
+            pageWrite.PendingAnnotations.Add(new PendingReportAnnotations(
                 documentPageNumber,
                 annotationsNumber,
                 [.. annotations!]));
         }
 
-        writer.WriteObject(pageNumber, pageDictionary);
+        pageWrite.Writer.WriteObject(pageNumber, pageDictionary);
 
         return pageNumber;
     }

@@ -40,23 +40,37 @@ internal static class Jbig2Refinement
 
             for (var x = 0; x < width; x++)
             {
-                if (typical != 0)
-                {
-                    var implicitBit = ImplicitValue(reference, x, y);
-
-                    if (implicitBit >= 0)
-                    {
-                        image.SetPixel(x, y, implicitBit);
-                        continue;
-                    }
-                }
-
-                var context = template == 0
-                    ? Context0(image, reference, x, y, grat)
-                    : Context1(image, reference, x, y);
-                image.SetPixel(x, y, contexts.Decode(decoder, context));
+                DecodePixel(decoder, contexts, image, reference, template, grat, typical, x, y);
             }
         }
+    }
+
+    private static void DecodePixel(
+        Jbig2ArithDecoder decoder,
+        Jbig2ContextModel contexts,
+        Jbig2Bitmap image,
+        Jbig2Bitmap reference,
+        int template,
+        int[] grat,
+        int typical,
+        int x,
+        int y)
+    {
+        if (typical != 0)
+        {
+            var implicitBit = ImplicitValue(reference, x, y);
+
+            if (implicitBit >= 0)
+            {
+                image.SetPixel(x, y, implicitBit);
+                return;
+            }
+        }
+
+        var context = template == 0
+            ? Context0(image, reference, x, y, grat)
+            : Context1(image, reference, x, y);
+        image.SetPixel(x, y, contexts.Decode(decoder, context));
     }
 
     private static int ImplicitValue(Jbig2Bitmap reference, int x, int y)

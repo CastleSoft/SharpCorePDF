@@ -25,6 +25,12 @@ namespace SharpCorePDF.Infrastructure;
 /// </remarks>
 public sealed partial class PdfEditEngine
 {
+    /// <summary>The resource category that names the form XObjects of a page.</summary>
+    private const string XObjectCategory = "XObject";
+
+    /// <summary>The resource category that names the graphics states of a page.</summary>
+    private const string ExtGStateCategory = "ExtGState";
+
     /// <summary>Writes the form XObject and the drawing stream of every layer of one page.</summary>
     /// <param name="sources">The documents of the edit.</param>
     /// <param name="writer">The writer of the result.</param>
@@ -37,8 +43,8 @@ public sealed partial class PdfEditEngine
         }
 
         var declared = DeclaredResources(page.Reader, page.Source);
-        var xObjects = page.Reader.ResolveDictionary(declared?.Get("XObject")) ?? new PdfDictionary();
-        var states = page.Reader.ResolveDictionary(declared?.Get("ExtGState")) ?? new PdfDictionary();
+        var xObjects = page.Reader.ResolveDictionary(declared?.Get(XObjectCategory)) ?? new PdfDictionary();
+        var states = page.Reader.ResolveDictionary(declared?.Get(ExtGStateCategory)) ?? new PdfDictionary();
         var area = page.CropBox ?? page.MediaBox;
         var nextXObject = 0;
         var nextState = 0;
@@ -144,13 +150,13 @@ public sealed partial class PdfEditEngine
 
         if (declared is not null)
         {
-            foreach (var entry in declared.Entries.Where(item => item.Key is not ("XObject" or "ExtGState")))
+            foreach (var entry in declared.Entries.Where(item => item.Key is not (XObjectCategory or ExtGStateCategory)))
             {
                 resources.Set(entry.Key, copier.Clone(entry.Value));
             }
 
-            CopyCategory(copier, reader, declared, "XObject", xObjects);
-            CopyCategory(copier, reader, declared, "ExtGState", states);
+            CopyCategory(copier, reader, declared, XObjectCategory, xObjects);
+            CopyCategory(copier, reader, declared, ExtGStateCategory, states);
         }
 
         foreach (var layer in page.Overlays)
@@ -164,8 +170,8 @@ public sealed partial class PdfEditEngine
             xObjects.Set(name, new PdfReference(number, 0));
         }
 
-        resources.Set("XObject", xObjects);
-        resources.Set("ExtGState", states);
+        resources.Set(XObjectCategory, xObjects);
+        resources.Set(ExtGStateCategory, states);
         return resources;
     }
 

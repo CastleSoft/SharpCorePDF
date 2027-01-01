@@ -18,7 +18,7 @@ public sealed class JpxTier1Tests
     [Fact]
     public void Returns_no_coefficient_for_a_code_block_without_passes()
     {
-        Assert.True(JpxTier1.TryDecode([0x00, 0x00], 2, 2, 0, 1, 0, 0, out var coefficients));
+        Assert.True(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(2, 2, 0, 1, 0, 0), out var coefficients));
         Assert.Equal(new int[4], coefficients);
     }
 
@@ -30,18 +30,18 @@ public sealed class JpxTier1Tests
     [InlineData(4)]
     [InlineData(0x20)]
     public void Refuses_a_code_block_style_that_is_not_the_default(int style) =>
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 2, 2, 0, 1, 1, style, out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(2, 2, 0, 1, 1, style), out _));
 
     /// <summary>A geometry or bit-plane count outside what this decoder accepts is refused.</summary>
     [Fact]
     public void Refuses_a_request_outside_the_geometry_it_accepts()
     {
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 0, 2, 0, 1, 1, 0, out _));
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 2, 0, 0, 1, 1, 0, out _));
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 1025, 2, 0, 1, 1, 0, out _));
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 2, 2, 4, 1, 1, 0, out _));
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 2, 2, 0, 0, 1, 0, out _));
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 2, 2, 0, 31, 1, 0, out _));
-        Assert.False(JpxTier1.TryDecode([0x00, 0x00], 2, 2, 0, 1, -1, 0, out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(0, 2, 0, 1, 1, 0), out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(2, 0, 0, 1, 1, 0), out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(1025, 2, 0, 1, 1, 0), out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(2, 2, 4, 1, 1, 0), out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(2, 2, 0, 0, 1, 0), out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(2, 2, 0, 31, 1, 0), out _));
+        Assert.False(JpxTier1.TryDecode([0x00, 0x00], new JpxTier1.Parameters(2, 2, 0, 1, -1, 0), out _));
     }
 }

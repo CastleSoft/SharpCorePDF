@@ -76,7 +76,7 @@ public sealed partial class PdfContentReaderTests
 
         Assert.Equal(image.ByteLength, destination.Length);
         Assert.Equal(materialised.ToArray(), destination.ToArray());
-        Assert.True(materialised.Length == 400_000);
+        Assert.Equal(400_000, materialised.Length);
         Assert.True(destination.CanWrite);
     }
 
@@ -101,8 +101,8 @@ public sealed partial class PdfContentReaderTests
     {
         var problems = new PdfEngineOptions { MaxInlineContentBytes = -1 }.Validate();
 
-        Assert.Single(problems);
-        Assert.Contains("MaxInlineContentBytes", problems[0], StringComparison.Ordinal);
+        var problem = Assert.Single(problems);
+        Assert.Contains("MaxInlineContentBytes", problem, StringComparison.Ordinal);
     }
 
     /// <summary>

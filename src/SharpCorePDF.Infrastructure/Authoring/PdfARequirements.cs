@@ -33,6 +33,43 @@ internal sealed record PdfARequirementReport(
 /// </remarks>
 internal static partial class PdfARequirements
 {
+    private const string BaseFontEntry = "BaseFont";
+    private const string SubtypeEntry = "Subtype";
+    private const string EncodingEntry = "Encoding";
+    private const string UnnamedFontName = "(unnamed)";
+    private const string Type3FontSubtype = "Type3";
+
+    /// <summary>The state one requirements walk carries across the pages and nested objects it inspects.</summary>
+    private sealed class RequirementCheck
+    {
+        /// <summary>Gets the source document.</summary>
+        public required PdfFileReader Reader { get; init; }
+
+        /// <summary>Gets the profile the document would be written for.</summary>
+        public required PdfAProfile Profile { get; init; }
+
+        /// <summary>Gets the fonts found so far, with whether each is embedded.</summary>
+        public required Dictionary<string, bool> Fonts { get; init; }
+
+        /// <summary>Gets the filters the profile forbids.</summary>
+        public required HashSet<string> FilterProblems { get; init; }
+
+        /// <summary>Gets the requirements that are not met.</summary>
+        public required List<string> Unsatisfied { get; init; }
+
+        /// <summary>Gets the features the writer removes.</summary>
+        public required List<string> Removable { get; init; }
+
+        /// <summary>Gets the entries the writer sets right.</summary>
+        public required List<string> Repairable { get; init; }
+
+        /// <summary>Gets the objects already inspected.</summary>
+        public required HashSet<long> Visited { get; init; }
+
+        /// <summary>Gets the profile, as its name is written.</summary>
+        public string ProfileName => PdfAProfileRules.Name(Profile);
+    }
+
     /// <summary>The named actions every part permits; any other named action is forbidden.</summary>
     private static readonly HashSet<string> StandardNamedActions = new(StringComparer.Ordinal)
     {
@@ -337,19 +374,29 @@ internal static partial class PdfARequirements
     {
         // A form XObject can be painted by several pages; its resources and its content are checked
         // once, because an object number is what a reference to it names.
-        var visited = new HashSet<long>();
+        var check = new RequirementCheck
+        {
+            Reader = reader,
+            Profile = profile,
+            Fonts = fonts,
+            FilterProblems = filterProblems,
+            Unsatisfied = unsatisfied,
+            Removable = removable,
+            Repairable = repairable,
+            Visited = new HashSet<long>(),
+        };
 
         for (var index = 0; index < reader.Pages.Count; index++)
         {
             var page = reader.Pages[index];
             var where = $"page {index + 1}";
 
-            CheckStreams(reader, page.Dictionary.Get("Contents"), $"the content stream of {where}", profile, fonts, filterProblems, unsatisfied, visited);
+            CheckStreams(check, page.Dictionary.Get("Contents"), $"the content stream of {where}");
 
             var resources = reader.ResolveDictionary(page.Dictionary.Get("Resources"))
                 ?? reader.ResolveDictionary(page.Inherited.Get("Resources"));
 
-            CheckResources(reader, resources, where, profile, fonts, filterProblems, unsatisfied, visited, depth: 0);
+            CheckResources(check, resources, where, depth: 0);
 
             if (page.Dictionary.Get("AA") is not null)
             {
@@ -369,30 +416,20 @@ internal static partial class PdfARequirements
 
             foreach (var annotation in ReadArray(reader, page.Dictionary.Get("Annots")))
             {
-                CheckAnnotation(reader, annotation, where, profile, fonts, filterProblems, unsatisfied, removable, repairable, visited);
+                CheckAnnotation(check, annotation, where);
             }
         }
     }
 
     /// <summary>Checks the resources of a page or of a form XObject.</summary>
-    /// <param name="reader">The source document.</param>
+    /// <param name="check">The state of the requirements walk.</param>
     /// <param name="resources">The resource dictionary, or <see langword="null"/> when there is none.</param>
     /// <param name="where">The description of what the resources belong to, used in the report.</param>
-    /// <param name="profile">The profile the document would be written for.</param>
-    /// <param name="fonts">The fonts found so far, with whether each is embedded.</param>
-    /// <param name="filterProblems">The list that receives the filters the profile forbids.</param>
-    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
-    /// <param name="visited">The objects already inspected.</param>
     /// <param name="depth">The depth of the form XObjects above this one.</param>
     private static void CheckResources(
-        PdfFileReader reader,
+        RequirementCheck check,
         PdfDictionary? resources,
         string where,
-        PdfAProfile profile,
-        Dictionary<string, bool> fonts,
-        HashSet<string> filterProblems,
-        List<string> unsatisfied,
-        HashSet<long> visited,
         int depth)
     {
         if (resources is null || depth > MaxFormDepth)
@@ -400,80 +437,97 @@ internal static partial class PdfARequirements
             return;
         }
 
-        if (reader.ResolveDictionary(resources.Get("Font")) is { } fontDictionary)
+        CheckResourceFonts(check, resources);
+        CheckResourceGraphicsStates(check, resources, where);
+        CheckResourceTransparency(check, resources, where);
+        CheckResourceXObjects(check, resources, where, depth);
+    }
+
+    private static void CheckResourceFonts(RequirementCheck check, PdfDictionary resources)
+    {
+        if (check.Reader.ResolveDictionary(resources.Get("Font")) is not { } fontDictionary)
         {
-            foreach (var entry in fontDictionary.Entries)
-            {
-                if (reader.ResolveDictionary(entry.Value) is not { } font)
-                {
-                    continue;
-                }
-
-                var name = PdfFontDescriptorLookup.BaseFont(reader, font, entry.Key);
-                var embedded = IsEmbedded(reader, font);
-
-                fonts[name] = fonts.TryGetValue(name, out var alreadyEmbedded) ? alreadyEmbedded && embedded : embedded;
-                CheckFont(reader, font, name, profile, unsatisfied);
-
-                if (embedded
-                    && profile == PdfAProfile.PdfA1B
-                    && IsCidSubsetWithoutSet(reader, font))
-                {
-                    unsatisfied.Add(
-                        $"the CID font subset '{name}' states no /CIDSet, which PDF/A-1b requires of a subset; the writer cannot invent one for a program it did not subset.");
-                }
-
-                if (embedded
-                    && profile == PdfAProfile.PdfA1B
-                    && IsType1SubsetWithoutCharSet(reader, font))
-                {
-                    unsatisfied.Add(
-                        $"the Type 1 font subset '{name}' states no /CharSet, which PDF/A-1b requires of a subset: its clause 6.3.5-2 asks the descriptor to list the character names the subset carries.");
-                }
-            }
+            return;
         }
 
-        foreach (var entry in reader.ResolveDictionary(resources.Get("ExtGState"))?.Entries ?? [])
+        foreach (var entry in fontDictionary.Entries)
         {
-            if (reader.ResolveDictionary(entry.Value) is { } state)
+            if (check.Reader.ResolveDictionary(entry.Value) is not { } font)
             {
-                CheckGraphicsState(reader, state, $"the graphics state '{entry.Key}' used by {where}", profile, unsatisfied);
+                continue;
+            }
+
+            var name = PdfFontDescriptorLookup.BaseFont(check.Reader, font, entry.Key);
+            var embedded = IsEmbedded(check.Reader, font);
+
+            check.Fonts[name] = check.Fonts.TryGetValue(name, out var alreadyEmbedded)
+                ? alreadyEmbedded && embedded
+                : embedded;
+            CheckFont(check.Reader, font, name, check.Profile, check.Unsatisfied);
+
+            if (embedded && check.Profile == PdfAProfile.PdfA1B && IsCidSubsetWithoutSet(check.Reader, font))
+            {
+                check.Unsatisfied.Add(
+                    $"the CID font subset '{name}' states no /CIDSet, which PDF/A-1b requires of a subset; the writer cannot invent one for a program it did not subset.");
+            }
+
+            if (embedded && check.Profile == PdfAProfile.PdfA1B && IsType1SubsetWithoutCharSet(check.Reader, font))
+            {
+                check.Unsatisfied.Add(
+                    $"the Type 1 font subset '{name}' states no /CharSet, which PDF/A-1b requires of a subset: its clause 6.3.5-2 asks the descriptor to list the character names the subset carries.");
             }
         }
+    }
 
-        if (reader.ResolveDictionary(resources.Get("ExtGState")) is { } states
-            && PdfAProfileRules.ForbidsTransparency(profile))
+    private static void CheckResourceGraphicsStates(RequirementCheck check, PdfDictionary resources, string where)
+    {
+        foreach (var entry in check.Reader.ResolveDictionary(resources.Get("ExtGState"))?.Entries ?? [])
         {
-            foreach (var entry in states.Entries)
+            if (check.Reader.ResolveDictionary(entry.Value) is { } state)
             {
-                if (reader.ResolveDictionary(entry.Value) is { } state && UsesTransparency(reader, state))
-                {
-                    unsatisfied.Add(
-                        $"the graphics state '{entry.Key}' used by {where} blends or fades, which {PdfAProfileRules.Name(profile)} forbids.");
-                }
+                CheckGraphicsState(
+                    check.Reader,
+                    state,
+                    $"the graphics state '{entry.Key}' used by {where}",
+                    check.Profile,
+                    check.Unsatisfied);
             }
         }
+    }
 
-        if (reader.ResolveDictionary(resources.Get("XObject")) is { } xobjects)
+    private static void CheckResourceTransparency(RequirementCheck check, PdfDictionary resources, string where)
+    {
+        if (check.Reader.ResolveDictionary(resources.Get("ExtGState")) is not { } states
+            || !PdfAProfileRules.ForbidsTransparency(check.Profile))
         {
-            foreach (var entry in xobjects.Entries)
-            {
-                if (entry.Value is PdfReference reference && !visited.Add(reference.ObjectNumber))
-                {
-                    continue;
-                }
+            return;
+        }
 
-                CheckStreams(
-                    reader,
-                    entry.Value,
-                    $"the object '{entry.Key}' of {where}",
-                    profile,
-                    fonts,
-                    filterProblems,
-                    unsatisfied,
-                    visited,
-                    depth + 1);
+        foreach (var entry in states.Entries)
+        {
+            if (check.Reader.ResolveDictionary(entry.Value) is { } state && UsesTransparency(check.Reader, state))
+            {
+                check.Unsatisfied.Add(
+                    $"the graphics state '{entry.Key}' used by {where} blends or fades, which {check.ProfileName} forbids.");
             }
+        }
+    }
+
+    private static void CheckResourceXObjects(RequirementCheck check, PdfDictionary resources, string where, int depth)
+    {
+        if (check.Reader.ResolveDictionary(resources.Get("XObject")) is not { } xobjects)
+        {
+            return;
+        }
+
+        foreach (var entry in xobjects.Entries)
+        {
+            if (entry.Value is PdfReference reference && !check.Visited.Add(reference.ObjectNumber))
+            {
+                continue;
+            }
+
+            CheckStreams(check, entry.Value, $"the object '{entry.Key}' of {where}", depth + 1);
         }
     }
 
@@ -501,7 +555,7 @@ internal static partial class PdfARequirements
     /// <returns><see langword="true"/> when the font is embedded.</returns>
     internal static bool IsEmbedded(PdfFileReader reader, PdfDictionary font)
     {
-        if (string.Equals(font.GetName("Subtype"), "Type3", StringComparison.Ordinal))
+        if (string.Equals(font.GetName(SubtypeEntry), "Type3", StringComparison.Ordinal))
         {
             return font.Get("CharProcs") is not null;
         }
@@ -535,43 +589,63 @@ internal static partial class PdfARequirements
 
         foreach (var item in reader.ResolveArray(node.Get("Names"))?.Items ?? [])
         {
-            if (reader.ResolveDictionary(item) is not { } specification
-                || specification.Get("EF") is null || specification.Get("Type") is not null && specification.GetName("Type") != "Filespec")
+            if (reader.ResolveDictionary(item) is { } specification
+                && specification.Get("EF") is not null
+                && (specification.Get("Type") is null || specification.GetName("Type") == "Filespec"))
             {
-                continue;
-            }
-
-            var name = specification.GetText("UF") ?? specification.GetText("F") ?? "(unnamed)";
-
-            if (specification.Get("F") is null || specification.Get("UF") is null)
-            {
-                unsatisfied.Add(
-                    $"the embedded file '{name}' states no /F or no /UF entry, which PDF/A-4 requires of a file specification.");
-            }
-
-            foreach (var entry in reader.ResolveDictionary(specification.Get("EF"))?.Entries ?? [])
-            {
-                if (reader.Resolve(entry.Value) is not PdfStream embedded)
-                {
-                    continue;
-                }
-
-                if (embedded.Dictionary.GetName("Subtype") is not { } mime || !IsMimeType(mime))
-                {
-                    unsatisfied.Add(
-                        $"the embedded file '{name}' states no MIME type in its /Subtype, or one that is not a type and a subtype, which PDF/A-4 requires.");
-                }
-
-                if (profile == PdfAProfile.PdfA4 && checkEmbedded)
-                {
-                    CheckEmbeddedConformance(reader, name, embedded, unsatisfied);
-                }
+                CheckEmbeddedSpecification(reader, specification, unsatisfied, profile, checkEmbedded);
             }
         }
 
         foreach (var kid in reader.ResolveArray(node.Get("Kids"))?.Items ?? [])
         {
             CheckEmbeddedFiles(reader, kid, unsatisfied, profile, checkEmbedded);
+        }
+    }
+
+    private static void CheckEmbeddedSpecification(
+        PdfFileReader reader,
+        PdfDictionary specification,
+        List<string> unsatisfied,
+        PdfAProfile profile,
+        bool checkEmbedded)
+    {
+        var name = specification.GetText("UF") ?? specification.GetText("F") ?? "(unnamed)";
+
+        if (specification.Get("F") is null || specification.Get("UF") is null)
+        {
+            unsatisfied.Add(
+                $"the embedded file '{name}' states no /F or no /UF entry, which PDF/A-4 requires of a file specification.");
+        }
+
+        foreach (var entry in reader.ResolveDictionary(specification.Get("EF"))?.Entries ?? [])
+        {
+            CheckEmbeddedFile(reader, entry.Value, name, unsatisfied, profile, checkEmbedded);
+        }
+    }
+
+    private static void CheckEmbeddedFile(
+        PdfFileReader reader,
+        PdfObject? value,
+        string name,
+        List<string> unsatisfied,
+        PdfAProfile profile,
+        bool checkEmbedded)
+    {
+        if (reader.Resolve(value) is not PdfStream embedded)
+        {
+            return;
+        }
+
+        if (embedded.Dictionary.GetName(SubtypeEntry) is not { } mime || !IsMimeType(mime))
+        {
+            unsatisfied.Add(
+                $"the embedded file '{name}' states no MIME type in its /Subtype, or one that is not a type and a subtype, which PDF/A-4 requires.");
+        }
+
+        if (profile == PdfAProfile.PdfA4 && checkEmbedded)
+        {
+            CheckEmbeddedConformance(reader, name, embedded, unsatisfied);
         }
     }
 
@@ -800,7 +874,7 @@ internal static partial class PdfARequirements
     /// </remarks>
     private static bool IsCidSubsetWithoutSet(PdfFileReader reader, PdfDictionary font)
     {
-        if (!string.Equals(font.GetName("Subtype"), "Type0", StringComparison.Ordinal))
+        if (!string.Equals(font.GetName(SubtypeEntry), "Type0", StringComparison.Ordinal))
         {
             return false;
         }
@@ -828,7 +902,7 @@ internal static partial class PdfARequirements
     /// </remarks>
     private static bool IsType1SubsetWithoutCharSet(PdfFileReader reader, PdfDictionary font)
     {
-        var subtype = font.GetName("Subtype");
+        var subtype = font.GetName(SubtypeEntry);
 
         if (subtype is not ("Type1" or "MMType1"))
         {

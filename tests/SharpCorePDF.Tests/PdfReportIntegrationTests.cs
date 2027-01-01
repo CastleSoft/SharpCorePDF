@@ -171,7 +171,7 @@ public sealed class PdfReportIntegrationTests
 
         Assert.Equal(built, streamed);
         Assert.Equal(streamed, repeated);
-        Assert.True(Convert.ToHexString(SHA256.HashData(streamed)).Length == 64);
+        Assert.Equal(64, Convert.ToHexString(SHA256.HashData(streamed)).Length);
         var info = await new PdfInspectorService(new PdfDocumentReader()).InspectAsync(
             new PdfByteArraySource(streamed, "integrated-report.pdf"),
             cancellationToken: Token);

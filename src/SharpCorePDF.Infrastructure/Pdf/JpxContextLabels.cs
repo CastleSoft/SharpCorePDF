@@ -43,62 +43,87 @@ internal static class JpxContextLabels
 
         if (orientation == 3)
         {
-            var sum = horizontal + vertical;
-
-            if (diagonal == 0)
-            {
-                if (sum == 0)
-                {
-                    return 0;
-                }
-
-                return sum == 1 ? 1 : 2;
-            }
-
-            if (diagonal == 1)
-            {
-                if (sum == 0)
-                {
-                    return 3;
-                }
-
-                return sum == 1 ? 4 : 5;
-            }
-
-            if (diagonal == 2)
-            {
-                return sum == 0 ? 6 : 7;
-            }
-
-            return 8;
+            return ZeroCodingHighHighContext(horizontal, vertical, diagonal);
         }
 
         if (horizontal == 0)
         {
-            if (vertical == 0)
-            {
-                if (diagonal == 0)
-                {
-                    return 0;
-                }
-
-                return diagonal == 1 ? 1 : 2;
-            }
-
-            return vertical == 1 ? 3 : 4;
+            return ZeroCodingWithoutHorizontalContext(vertical, diagonal);
         }
 
         if (horizontal == 1)
         {
-            if (vertical == 0)
-            {
-                return diagonal == 0 ? 5 : 6;
-            }
-
-            return 7;
+            return ZeroCodingWithOneHorizontalContext(vertical, diagonal);
         }
 
         return 8;
+    }
+
+    private static int ZeroCodingHighHighContext(int horizontal, int vertical, int diagonal)
+    {
+        var sum = horizontal + vertical;
+
+        if (diagonal == 0)
+        {
+            return HighHighNoDiagonalContext(sum);
+        }
+
+        if (diagonal == 1)
+        {
+            return HighHighOneDiagonalContext(sum);
+        }
+
+        if (diagonal == 2)
+        {
+            return sum == 0 ? 6 : 7;
+        }
+
+        return 8;
+    }
+
+    private static int HighHighNoDiagonalContext(int sum)
+    {
+        if (sum == 0)
+        {
+            return 0;
+        }
+
+        return sum == 1 ? 1 : 2;
+    }
+
+    private static int HighHighOneDiagonalContext(int sum)
+    {
+        if (sum == 0)
+        {
+            return 3;
+        }
+
+        return sum == 1 ? 4 : 5;
+    }
+
+    private static int ZeroCodingWithoutHorizontalContext(int vertical, int diagonal)
+    {
+        if (vertical == 0)
+        {
+            if (diagonal == 0)
+            {
+                return 0;
+            }
+
+            return diagonal == 1 ? 1 : 2;
+        }
+
+        return vertical == 1 ? 3 : 4;
+    }
+
+    private static int ZeroCodingWithOneHorizontalContext(int vertical, int diagonal)
+    {
+        if (vertical == 0)
+        {
+            return diagonal == 0 ? 5 : 6;
+        }
+
+        return 7;
     }
 
     /// <summary>Chooses the sign context from the horizontal and vertical sign contributions.</summary>

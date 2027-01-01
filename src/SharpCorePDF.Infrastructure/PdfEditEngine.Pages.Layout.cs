@@ -42,64 +42,21 @@ public sealed partial class PdfEditEngine
 
             switch (operation)
             {
-                case PdfRotatePageOperation rotate:
-                    EnsurePage(layout, rotate.PageNumber, index, document.SourceName);
-
-                    var rotated = layout[rotate.PageNumber - 1];
-                    rotated.AddedRotation = PageRotationExtensions.Normalize(
-                        rotated.AddedRotation.Degrees + rotate.Rotation.Degrees);
+                case PdfRotatePageOperation:
+                case PdfCropPageOperation:
+                case PdfResizePageOperation:
+                case PdfDeletePageOperation:
+                case PdfMovePageOperation:
+                case PdfDuplicatePageOperation:
+                case PdfReorderPagesOperation:
+                case PdfExtractPagesOperation:
+                    ApplyPageMutation(ref layout, operation, index, document.SourceName, warnings, ref layoutChanged);
                     break;
 
-                case PdfCropPageOperation crop:
-                    EnsurePage(layout, crop.PageNumber, index, document.SourceName);
-                    ApplyCrop(layout[crop.PageNumber - 1], crop, index, document.SourceName, warnings);
-                    break;
-
-                case PdfResizePageOperation resize:
-                    EnsurePage(layout, resize.PageNumber, index, document.SourceName);
-                    ApplyResize(layout[resize.PageNumber - 1], resize);
-                    break;
-
-                case PdfDeletePageOperation delete:
-                    EnsurePage(layout, delete.PageNumber, index, document.SourceName);
-
-                    if (layout.Count == 1)
-                    {
-                        throw new PdfEditPlanValidationException(
-                            $"operation {index}: deleting page {delete.PageNumber} would leave '{document.SourceName}' without a page.");
-                    }
-
-                    layout.RemoveAt(delete.PageNumber - 1);
-                    layoutChanged = true;
-                    break;
-
-                case PdfMovePageOperation move:
-                    EnsurePage(layout, move.From, index, document.SourceName);
-
-                    if (move.To > layout.Count)
-                    {
-                        throw new PdfEditPlanValidationException(
-                            $"operation {index}: position {move.To} does not exist in '{document.SourceName}', which has {layout.Count} page(s) at that point.");
-                    }
-
-                    var moved = layout[move.From - 1];
-                    layout.RemoveAt(move.From - 1);
-                    layout.Insert(move.To - 1, moved);
-                    layoutChanged = true;
-                    break;
-
-                case PdfDuplicatePageOperation duplicate:
-                    EnsurePage(layout, duplicate.PageNumber, index, document.SourceName);
-
-                    if (duplicate.InsertAt > layout.Count + 1)
-                    {
-                        throw new PdfEditPlanValidationException(
-                            $"operation {index}: insert position {duplicate.InsertAt} is beyond the end of '{document.SourceName}', which has {layout.Count} page(s) at that point.");
-                    }
-
-                    var original = layout[duplicate.PageNumber - 1];
-                    layout.Insert(duplicate.InsertAt - 1, original.Copy());
-                    layoutChanged = true;
+                case PdfImportPageOperation:
+                case PdfInsertPageOperation:
+                case PdfAppendOperation:
+                    layoutChanged |= ApplySourceOperation(layout, sources, operation, index, document.SourceName, warnings);
                     break;
 
                 case PdfSetMetadataOperation:
@@ -111,163 +68,24 @@ public sealed partial class PdfEditEngine
                     // catalog, after the layout is known.
                     break;
 
-                case PdfSetFormOperation setForm:
-                {
-                    form.Touched = true;
-
-                    if (setForm.Form?.DefaultTextStyle is { } style)
-                    {
-                        form.DefaultStyle = style;
-                    }
-
-                    foreach (var field in setForm.Form?.Fields ?? [])
-                    {
-                        if (field is null)
-                        {
-                            continue;
-                        }
-
-                        EnsurePage(layout, field.PageNumber, index, document.SourceName);
-                        form.Fields.Add((index, field));
-                    }
-
-                    break;
-                }
-
+                case PdfSetFormOperation:
                 case PdfResetFormOperation:
-                    form.Touched = true;
-                    form.Reset = true;
+                case PdfFlattenFormOperation:
+                    ApplyFormOperation(operation, form, layout, index, document.SourceName);
                     break;
-
-                case PdfFlattenFormOperation flatten:
-                {
-                    form.Touched = true;
-
-                    if (flatten.PageNumber is { } pageNumber)
-                    {
-                        EnsurePage(layout, pageNumber, index, document.SourceName);
-                        form.FlattenPages.Add(pageNumber);
-                    }
-                    else
-                    {
-                        form.FlattenAll = true;
-                    }
-
-                    break;
-                }
 
                 case PdfOverlayOperation overlay:
-                {
-                    EnsurePage(layout, overlay.PageNumber, index, document.SourceName);
-
-                    // The operation names a document of exactly one page, so the layer is that page.
-                    // It travels with the page it was applied to: a duplicate keeps it, a deletion
-                    // removes it, and a move carries it along.
-                    var layer = sources.SourceOf(overlay);
-                    layout[overlay.PageNumber - 1].Overlays.Add(
-                        new OverlayLayer(layer, layer.Pages[0], overlay.Options, overlay.Layer));
+                    ApplyOverlayOperation(sources, layout, overlay, index, document.SourceName);
                     break;
-                }
 
                 case PdfStationeryOperation stationery:
                     ApplyStationery(sources, layout, stationery.Stationery, index, document.SourceName);
                     break;
 
-                case PdfAddAnnotationOperation add:
-                    ApplyAnnotation(
-                        layout,
-                        add.PageNumber,
-                        new AnnotationChange
-                        {
-                            Kind = AnnotationChangeKind.Add,
-                            Annotation = add.Annotation,
-                            Name = add.Annotation.Name ?? string.Create(CultureInfo.InvariantCulture, $"scpdf-{index + 1}"),
-                        },
-                        index,
-                        document.SourceName);
-                    break;
-
-                case PdfUpdateAnnotationOperation update:
-                    ApplyAnnotation(
-                        layout,
-                        update.PageNumber,
-                        new AnnotationChange
-                        {
-                            Kind = AnnotationChangeKind.Update,
-                            Annotation = update.Annotation,
-                            Id = update.AnnotationId,
-                            Name = update.AnnotationId,
-                        },
-                        index,
-                        document.SourceName);
-                    break;
-
-                case PdfRemoveAnnotationOperation remove:
-                    ApplyAnnotation(
-                        layout,
-                        remove.PageNumber,
-                        new AnnotationChange
-                        {
-                            Kind = AnnotationChangeKind.Remove,
-                            Id = remove.AnnotationId,
-                            Name = remove.AnnotationId,
-                        },
-                        index,
-                        document.SourceName);
-                    break;
-
-
-                case PdfImportPageOperation import:
-                {
-                    var source = sources.SourceOf(import);
-                    var page = SelectPage(source, import.SourcePageNumber, index);
-                    EnsurePosition(layout, import.InsertAt, index, document.SourceName);
-                    layout.Insert(import.InsertAt - 1, CreatePage(source, page, warnings));
-                    layoutChanged = true;
-                    break;
-                }
-
-                case PdfInsertPageOperation insert:
-                {
-                    var generated = sources.SourceOf(insert);
-                    EnsurePosition(layout, insert.InsertAt, index, document.SourceName);
-                    layout.Insert(insert.InsertAt - 1, CreatePage(generated, generated.Pages[0], warnings));
-                    layoutChanged = true;
-                    break;
-                }
-
-                case PdfAppendOperation append:
-                {
-                    var appended = sources.SourceOf(append);
-                    var count = appended.Pages.Count;
-
-                    if (append.Pages.From > count)
-                    {
-                        throw new PdfEditPlanValidationException(
-                            $"operation {index}: page range '{append.Pages}' starts at page {append.Pages.From} but '{appended.SourceName}' only has {count} page(s).");
-                    }
-
-                    // A range that reaches past the last page of the appended document simply stops
-                    // there, which is the same rule an extraction follows inside the edited document.
-                    var last = Math.Min(append.Pages.IsOpenEnded ? count : append.Pages.To, count);
-
-                    for (var number = append.Pages.From; number <= last; number++)
-                    {
-                        layout.Add(CreatePage(appended, appended.Pages[number - 1], warnings));
-                    }
-
-                    layoutChanged = true;
-                    break;
-                }
-
-                case PdfReorderPagesOperation reorder:
-                    layout = Reorder(layout, reorder, index, document.SourceName);
-                    layoutChanged = true;
-                    break;
-
-                case PdfExtractPagesOperation extract:
-                    layout = Extract(layout, extract, index, document.SourceName);
-                    layoutChanged = true;
+                case PdfAddAnnotationOperation:
+                case PdfUpdateAnnotationOperation:
+                case PdfRemoveAnnotationOperation:
+                    ApplyAnnotationOperation(layout, operation, index, document.SourceName);
                     break;
 
                 case PdfSplitDocumentOperation:
@@ -282,6 +100,269 @@ public sealed partial class PdfEditEngine
         }
 
         return layout;
+    }
+
+    private static void ApplyPageMutation(
+        ref List<EditedPage> layout,
+        PdfEditOperation operation,
+        int index,
+        string sourceName,
+        List<PdfWarning> warnings,
+        ref bool layoutChanged)
+    {
+        switch (operation)
+        {
+            case PdfRotatePageOperation rotate:
+                EnsurePage(layout, rotate.PageNumber, index, sourceName);
+
+                var rotated = layout[rotate.PageNumber - 1];
+                rotated.AddedRotation = PageRotationExtensions.Normalize(
+                    rotated.AddedRotation.Degrees + rotate.Rotation.Degrees);
+                break;
+
+            case PdfCropPageOperation crop:
+                EnsurePage(layout, crop.PageNumber, index, sourceName);
+                ApplyCrop(layout[crop.PageNumber - 1], crop, index, sourceName, warnings);
+                break;
+
+            case PdfResizePageOperation resize:
+                EnsurePage(layout, resize.PageNumber, index, sourceName);
+                ApplyResize(layout[resize.PageNumber - 1], resize);
+                break;
+
+            case PdfDeletePageOperation delete:
+                EnsurePage(layout, delete.PageNumber, index, sourceName);
+
+                if (layout.Count == 1)
+                {
+                    throw new PdfEditPlanValidationException(
+                        $"operation {index}: deleting page {delete.PageNumber} would leave '{sourceName}' without a page.");
+                }
+
+                layout.RemoveAt(delete.PageNumber - 1);
+                layoutChanged = true;
+                break;
+
+            case PdfMovePageOperation move:
+                EnsurePage(layout, move.From, index, sourceName);
+
+                if (move.To > layout.Count)
+                {
+                    throw new PdfEditPlanValidationException(
+                        $"operation {index}: position {move.To} does not exist in '{sourceName}', which has {layout.Count} page(s) at that point.");
+                }
+
+                var moved = layout[move.From - 1];
+                layout.RemoveAt(move.From - 1);
+                layout.Insert(move.To - 1, moved);
+                layoutChanged = true;
+                break;
+
+            case PdfDuplicatePageOperation duplicate:
+                EnsurePage(layout, duplicate.PageNumber, index, sourceName);
+
+                if (duplicate.InsertAt > layout.Count + 1)
+                {
+                    throw new PdfEditPlanValidationException(
+                        $"operation {index}: insert position {duplicate.InsertAt} is beyond the end of '{sourceName}', which has {layout.Count} page(s) at that point.");
+                }
+
+                var original = layout[duplicate.PageNumber - 1];
+                layout.Insert(duplicate.InsertAt - 1, original.Copy());
+                layoutChanged = true;
+                break;
+
+            case PdfReorderPagesOperation reorder:
+                layout = Reorder(layout, reorder, index, sourceName);
+                layoutChanged = true;
+                break;
+
+            case PdfExtractPagesOperation extract:
+                layout = Extract(layout, extract, index, sourceName);
+                layoutChanged = true;
+                break;
+        }
+    }
+
+    private static bool ApplySourceOperation(
+        List<EditedPage> layout,
+        EditSources sources,
+        PdfEditOperation operation,
+        int index,
+        string sourceName,
+        List<PdfWarning> warnings)
+    {
+        switch (operation)
+        {
+            case PdfImportPageOperation import:
+            {
+                var source = sources.SourceOf(import);
+                var page = SelectPage(source, import.SourcePageNumber, index);
+                EnsurePosition(layout, import.InsertAt, index, sourceName);
+                layout.Insert(import.InsertAt - 1, CreatePage(source, page, warnings));
+                return true;
+            }
+
+            case PdfInsertPageOperation insert:
+            {
+                var generated = sources.SourceOf(insert);
+                EnsurePosition(layout, insert.InsertAt, index, sourceName);
+                layout.Insert(insert.InsertAt - 1, CreatePage(generated, generated.Pages[0], warnings));
+                return true;
+            }
+
+            case PdfAppendOperation append:
+            {
+                var appended = sources.SourceOf(append);
+                var count = appended.Pages.Count;
+
+                if (append.Pages.From > count)
+                {
+                    throw new PdfEditPlanValidationException(
+                        $"operation {index}: page range '{append.Pages}' starts at page {append.Pages.From} but '{appended.SourceName}' only has {count} page(s).");
+                }
+
+                // A range that reaches past the last page of the appended document simply stops
+                // there, which is the same rule an extraction follows inside the edited document.
+                var last = Math.Min(append.Pages.IsOpenEnded ? count : append.Pages.To, count);
+
+                for (var number = append.Pages.From; number <= last; number++)
+                {
+                    layout.Add(CreatePage(appended, appended.Pages[number - 1], warnings));
+                }
+
+                return true;
+            }
+
+            default:
+                return false;
+        }
+    }
+
+    private static void ApplyFormOperation(
+        PdfEditOperation operation,
+        FormPlan form,
+        List<EditedPage> layout,
+        int index,
+        string sourceName)
+    {
+        switch (operation)
+        {
+            case PdfSetFormOperation setForm:
+            {
+                form.Touched = true;
+
+                if (setForm.Form?.DefaultTextStyle is { } style)
+                {
+                    form.DefaultStyle = style;
+                }
+
+                foreach (var field in setForm.Form?.Fields ?? [])
+                {
+                    if (field is null)
+                    {
+                        continue;
+                    }
+
+                    EnsurePage(layout, field.PageNumber, index, sourceName);
+                    form.Fields.Add((index, field));
+                }
+
+                break;
+            }
+
+            case PdfResetFormOperation:
+                form.Touched = true;
+                form.Reset = true;
+                break;
+
+            case PdfFlattenFormOperation flatten:
+            {
+                form.Touched = true;
+
+                if (flatten.PageNumber is { } pageNumber)
+                {
+                    EnsurePage(layout, pageNumber, index, sourceName);
+                    form.FlattenPages.Add(pageNumber);
+                }
+                else
+                {
+                    form.FlattenAll = true;
+                }
+
+                break;
+            }
+        }
+    }
+
+    private static void ApplyOverlayOperation(
+        EditSources sources,
+        List<EditedPage> layout,
+        PdfOverlayOperation overlay,
+        int index,
+        string sourceName)
+    {
+        EnsurePage(layout, overlay.PageNumber, index, sourceName);
+
+        // The operation names a document of exactly one page, so the layer is that page.
+        // It travels with the page it was applied to: a duplicate keeps it, a deletion
+        // removes it, and a move carries it along.
+        var layer = sources.SourceOf(overlay);
+        layout[overlay.PageNumber - 1].Overlays.Add(
+            new OverlayLayer(layer, layer.Pages[0], overlay.Options, overlay.Layer));
+    }
+
+    private static void ApplyAnnotationOperation(
+        List<EditedPage> layout,
+        PdfEditOperation operation,
+        int index,
+        string sourceName)
+    {
+        switch (operation)
+        {
+            case PdfAddAnnotationOperation add:
+                ApplyAnnotation(
+                    layout,
+                    add.PageNumber,
+                    new AnnotationChange
+                    {
+                        Kind = AnnotationChangeKind.Add,
+                        Annotation = add.Annotation,
+                        Name = add.Annotation.Name ?? string.Create(CultureInfo.InvariantCulture, $"scpdf-{index + 1}"),
+                    },
+                    index,
+                    sourceName);
+                break;
+
+            case PdfUpdateAnnotationOperation update:
+                ApplyAnnotation(
+                    layout,
+                    update.PageNumber,
+                    new AnnotationChange
+                    {
+                        Kind = AnnotationChangeKind.Update,
+                        Annotation = update.Annotation,
+                        Id = update.AnnotationId,
+                        Name = update.AnnotationId,
+                    },
+                    index,
+                    sourceName);
+                break;
+
+            case PdfRemoveAnnotationOperation remove:
+                ApplyAnnotation(
+                    layout,
+                    remove.PageNumber,
+                    new AnnotationChange
+                    {
+                        Kind = AnnotationChangeKind.Remove,
+                        Id = remove.AnnotationId,
+                        Name = remove.AnnotationId,
+                    },
+                    index,
+                    sourceName);
+                break;
+        }
     }
 
 }

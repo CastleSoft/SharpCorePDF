@@ -106,6 +106,62 @@ internal static class Jbig2SymbolCodec
         out Jbig2SymbolDictionary? dictionary)
     {
         dictionary = null;
+        var headerStatus = ReadDictionaryHeader(
+            segment,
+            out var template,
+            out var gbat,
+            out var exportedCount,
+            out var newSymbols,
+            out var offset);
+
+        if (headerStatus != Jbig2CodecStatus.Decoded)
+        {
+            return headerStatus;
+        }
+
+        var inputGlyphs = new List<Jbig2Bitmap>();
+        var referralStatus = CollectReferredGlyphs(segment, registry, cache, active, inputGlyphs);
+
+        if (referralStatus != Jbig2CodecStatus.Decoded)
+        {
+            return referralStatus;
+        }
+
+        if (inputGlyphs.Count + newSymbols > MaxSymbols)
+        {
+            return Jbig2CodecStatus.Failed;
+        }
+
+        var decoder = new Jbig2ArithDecoder(segment.Data.AsSpan(offset));
+        var iadh = new Jbig2ContextModel(512);
+        var iadw = new Jbig2ContextModel(512);
+        var iaex = new Jbig2ContextModel(512);
+        var generic = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
+        var newGlyphs = new Jbig2Bitmap[newSymbols];
+        var decodeStatus = DecodeSymbolBitmaps(decoder, iadh, iadw, generic, template, gbat, newGlyphs);
+
+        if (decodeStatus != Jbig2CodecStatus.Decoded)
+        {
+            return decodeStatus;
+        }
+
+        return DecodeExports(decoder, iaex, inputGlyphs, newGlyphs, exportedCount, out dictionary);
+    }
+
+    private static Jbig2CodecStatus ReadDictionaryHeader(
+        Jbig2RawSegment segment,
+        out int template,
+        out int[] gbat,
+        out int exportedCount,
+        out int newSymbols,
+        out int offset)
+    {
+        template = 0;
+        gbat = [];
+        exportedCount = 0;
+        newSymbols = 0;
+        offset = 0;
+
         var data = segment.Data;
 
         if (data.Length < 10)
@@ -116,7 +172,7 @@ internal static class Jbig2SymbolCodec
         var flags = BinaryPrimitives.ReadUInt16BigEndian(data);
         var huffman = (flags & 0x0001) != 0;
         var refinementAggregate = (flags & 0x0002) != 0;
-        var template = (flags >> 10) & 0x03;
+        template = (flags >> 10) & 0x03;
 
         // The bitmap context flags are not part of this slice; a Huffman or refinement/aggregate dictionary
         // is a well-formed form not ported here.
@@ -131,22 +187,22 @@ internal static class Jbig2SymbolCodec
         }
 
         var gbatBytes = template == 0 ? 8 : 2;
-        var offset = 2 + gbatBytes;
+        offset = 2 + gbatBytes;
 
         if (offset + 8 > data.Length)
         {
             return Jbig2CodecStatus.Failed;
         }
 
-        var gbat = new int[8];
+        gbat = new int[8];
 
         for (var index = 0; index < gbatBytes; index++)
         {
             gbat[index] = (sbyte)data[2 + index];
         }
 
-        var exportedCount = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset));
-        var newSymbols = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset + 4));
+        exportedCount = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset));
+        newSymbols = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset + 4));
         offset += 8;
 
         if (newSymbols > MaxSymbols || exportedCount > MaxSymbols)
@@ -154,8 +210,16 @@ internal static class Jbig2SymbolCodec
             return Jbig2CodecStatus.Failed;
         }
 
-        var inputGlyphs = new List<Jbig2Bitmap>();
+        return Jbig2CodecStatus.Decoded;
+    }
 
+    private static Jbig2CodecStatus CollectReferredGlyphs(
+        Jbig2RawSegment segment,
+        IReadOnlyDictionary<uint, Jbig2RawSegment> registry,
+        Dictionary<uint, Jbig2SymbolDictionary> cache,
+        HashSet<uint> active,
+        List<Jbig2Bitmap> inputGlyphs)
+    {
         foreach (var referred in segment.Referred)
         {
             if (!registry.TryGetValue(referred, out var candidate) || candidate.Type != 0)
@@ -163,92 +227,177 @@ internal static class Jbig2SymbolCodec
                 continue;
             }
 
-            var referredStatus = TryDecodeSymbolDictionary(candidate, registry, cache, active, out var referredDictionary);
+            var referredStatus = TryDecodeSymbolDictionary(
+                candidate,
+                registry,
+                cache,
+                active,
+                out var referredDictionary);
 
             if (referredStatus != Jbig2CodecStatus.Decoded || referredDictionary is null)
             {
-                return referredStatus == Jbig2CodecStatus.Failed ? Jbig2CodecStatus.Failed : Jbig2CodecStatus.Variant;
+                return referredStatus == Jbig2CodecStatus.Failed
+                    ? Jbig2CodecStatus.Failed
+                    : Jbig2CodecStatus.Variant;
             }
 
             inputGlyphs.AddRange(referredDictionary.Glyphs);
         }
 
-        if (inputGlyphs.Count + newSymbols > MaxSymbols)
+        return Jbig2CodecStatus.Decoded;
+    }
+
+    private static Jbig2CodecStatus DecodeSymbolBitmaps(
+        Jbig2ArithDecoder decoder,
+        Jbig2ContextModel iadh,
+        Jbig2ContextModel iadw,
+        Jbig2ContextModel generic,
+        int template,
+        int[] gbat,
+        Jbig2Bitmap[] newGlyphs)
+    {
+        var heightClassHeight = 0;
+        var decoded = 0;
+        var steps = 0;
+        var stepLimit = (newGlyphs.Length * 4) + 256;
+
+        while (decoded < newGlyphs.Length)
+        {
+            if (!TryUpdateHeightClass(decoder, iadh, ref heightClassHeight))
+            {
+                return Jbig2CodecStatus.Failed;
+            }
+
+            var status = DecodeHeightClassWidths(
+                decoder,
+                iadw,
+                generic,
+                template,
+                gbat,
+                newGlyphs,
+                heightClassHeight,
+                ref decoded,
+                ref steps,
+                stepLimit);
+
+            if (status != Jbig2CodecStatus.Decoded)
+            {
+                return status;
+            }
+        }
+
+        return Jbig2CodecStatus.Decoded;
+    }
+
+    private static bool TryUpdateHeightClass(
+        Jbig2ArithDecoder decoder,
+        Jbig2ContextModel iadh,
+        ref int heightClassHeight)
+    {
+        if (Jbig2ArithInt.Decode(decoder, iadh, out var deltaHeight) != 0)
+        {
+            return false;
+        }
+
+        heightClassHeight += deltaHeight;
+        return heightClassHeight >= 0 && heightClassHeight <= MaxDimension;
+    }
+
+    private static Jbig2CodecStatus DecodeHeightClassWidths(
+        Jbig2ArithDecoder decoder,
+        Jbig2ContextModel iadw,
+        Jbig2ContextModel generic,
+        int template,
+        int[] gbat,
+        Jbig2Bitmap[] newGlyphs,
+        int heightClassHeight,
+        ref int decoded,
+        ref int steps,
+        int stepLimit)
+    {
+        var symbolWidth = 0L;
+        var before = decoded;
+
+        while (true)
+        {
+            var status = DecodeClassMember(
+                decoder,
+                iadw,
+                generic,
+                template,
+                gbat,
+                newGlyphs,
+                heightClassHeight,
+                ref symbolWidth,
+                ref decoded,
+                ref steps,
+                stepLimit,
+                out var endOfClass);
+
+            if (status != Jbig2CodecStatus.Decoded)
+            {
+                return status;
+            }
+
+            if (endOfClass)
+            {
+                break;
+            }
+        }
+
+        return decoded == before ? Jbig2CodecStatus.Failed : Jbig2CodecStatus.Decoded;
+    }
+
+    private static Jbig2CodecStatus DecodeClassMember(
+        Jbig2ArithDecoder decoder,
+        Jbig2ContextModel iadw,
+        Jbig2ContextModel generic,
+        int template,
+        int[] gbat,
+        Jbig2Bitmap[] newGlyphs,
+        int heightClassHeight,
+        ref long symbolWidth,
+        ref int decoded,
+        ref int steps,
+        int stepLimit,
+        out bool endOfClass)
+    {
+        endOfClass = false;
+
+        if (++steps > stepLimit)
         {
             return Jbig2CodecStatus.Failed;
         }
 
-        var decoder = new Jbig2ArithDecoder(data.AsSpan(offset));
-        var iadh = new Jbig2ContextModel(512);
-        var iadw = new Jbig2ContextModel(512);
-        var iaex = new Jbig2ContextModel(512);
-        var generic = new Jbig2ContextModel(Jbig2GenericArith.ContextCount(template));
-        var newGlyphs = new Jbig2Bitmap[newSymbols];
-        var heightClassHeight = 0;
-        var decoded = 0;
-        var steps = 0;
-        var stepLimit = (newSymbols * 4) + 256;
+        var widthCode = Jbig2ArithInt.Decode(decoder, iadw, out var deltaWidth);
 
-        while (decoded < newSymbols)
+        if (widthCode > 0)
         {
-            if (Jbig2ArithInt.Decode(decoder, iadh, out var deltaHeight) != 0)
-            {
-                return Jbig2CodecStatus.Failed;
-            }
-
-            heightClassHeight += deltaHeight;
-
-            if (heightClassHeight < 0 || heightClassHeight > MaxDimension)
-            {
-                return Jbig2CodecStatus.Failed;
-            }
-
-            var symbolWidth = 0L;
-            var before = decoded;
-
-            for (;;)
-            {
-                if (++steps > stepLimit)
-                {
-                    return Jbig2CodecStatus.Failed;
-                }
-
-                var widthCode = Jbig2ArithInt.Decode(decoder, iadw, out var deltaWidth);
-
-                if (widthCode > 0)
-                {
-                    break;
-                }
-
-                if (widthCode < 0 || decoded >= newSymbols)
-                {
-                    return Jbig2CodecStatus.Failed;
-                }
-
-                symbolWidth += deltaWidth;
-
-                if (symbolWidth < 0 || symbolWidth > MaxDimension)
-                {
-                    return Jbig2CodecStatus.Failed;
-                }
-
-                var glyph = new Jbig2Bitmap((int)symbolWidth, heightClassHeight);
-
-                if (!Jbig2GenericArith.Decode(decoder, generic, glyph, template, gbat, typicalPrediction: false))
-                {
-                    return Jbig2CodecStatus.Variant;
-                }
-
-                newGlyphs[decoded++] = glyph;
-            }
-
-            if (decoded == before)
-            {
-                return Jbig2CodecStatus.Failed;
-            }
+            endOfClass = true;
+            return Jbig2CodecStatus.Decoded;
         }
 
-        return DecodeExports(decoder, iaex, inputGlyphs, newGlyphs, exportedCount, out dictionary);
+        if (widthCode < 0 || decoded >= newGlyphs.Length)
+        {
+            return Jbig2CodecStatus.Failed;
+        }
+
+        symbolWidth += deltaWidth;
+
+        if (symbolWidth < 0 || symbolWidth > MaxDimension)
+        {
+            return Jbig2CodecStatus.Failed;
+        }
+
+        var glyph = new Jbig2Bitmap((int)symbolWidth, heightClassHeight);
+
+        if (!Jbig2GenericArith.Decode(decoder, generic, glyph, template, gbat, typicalPrediction: false))
+        {
+            return Jbig2CodecStatus.Variant;
+        }
+
+        newGlyphs[decoded++] = glyph;
+        return Jbig2CodecStatus.Decoded;
     }
 
     private static Jbig2CodecStatus DecodeExports(
@@ -268,47 +417,13 @@ internal static class Jbig2SymbolCodec
 
         while (index < limit)
         {
-            var code = Jbig2ArithInt.Decode(decoder, iaex, out var run);
-
-            if (code != 0 || run < 0)
+            if (!TryReadExportRun(decoder, iaex, ref zeroRuns, out var run))
             {
                 return Jbig2CodecStatus.Failed;
             }
 
-            if (run == 0)
-            {
-                if (++zeroRuns == 1000)
-                {
-                    return Jbig2CodecStatus.Failed;
-                }
-            }
-            else
-            {
-                zeroRuns = 0;
-            }
-
-            if (run > limit - index)
-            {
-                run = limit - index;
-            }
-
-            if (exportedFlag && exported.Count + run > exportedCount)
-            {
-                run = exportedCount - exported.Count;
-            }
-
-            for (var count = 0; count < run; count++)
-            {
-                if (exportedFlag)
-                {
-                    exported.Add(index < inputGlyphs.Count
-                        ? inputGlyphs[index]
-                        : newGlyphs[index - inputGlyphs.Count]);
-                }
-
-                index++;
-            }
-
+            var clampedRun = ClampExportRun(run, limit - index, exportedFlag, exportedCount, exported.Count);
+            AppendExportedGlyphs(exported, inputGlyphs, newGlyphs, exportedFlag, ref index, clampedRun);
             exportedFlag = !exportedFlag;
         }
 
@@ -320,4 +435,71 @@ internal static class Jbig2SymbolCodec
         dictionary = new Jbig2SymbolDictionary(exported);
         return Jbig2CodecStatus.Decoded;
     }
+
+    private static bool TryReadExportRun(
+        Jbig2ArithDecoder decoder,
+        Jbig2ContextModel iaex,
+        ref int zeroRuns,
+        out int run)
+    {
+        var code = Jbig2ArithInt.Decode(decoder, iaex, out run);
+
+        if (code != 0 || run < 0)
+        {
+            return false;
+        }
+
+        if (run == 0)
+        {
+            return ++zeroRuns != 1000;
+        }
+
+        zeroRuns = 0;
+        return true;
+    }
+
+    private static int ClampExportRun(
+        int run,
+        int remaining,
+        bool exportedFlag,
+        int exportedCount,
+        int exportedSoFar)
+    {
+        if (run > remaining)
+        {
+            run = remaining;
+        }
+
+        if (exportedFlag && exportedSoFar + run > exportedCount)
+        {
+            run = exportedCount - exportedSoFar;
+        }
+
+        return run;
+    }
+
+    private static void AppendExportedGlyphs(
+        List<Jbig2Bitmap> exported,
+        List<Jbig2Bitmap> inputGlyphs,
+        Jbig2Bitmap[] newGlyphs,
+        bool exportedFlag,
+        ref int index,
+        int run)
+    {
+        for (var count = 0; count < run; count++)
+        {
+            if (exportedFlag)
+            {
+                exported.Add(GetGlyph(inputGlyphs, newGlyphs, index));
+            }
+
+            index++;
+        }
+    }
+
+    private static Jbig2Bitmap GetGlyph(
+        List<Jbig2Bitmap> inputGlyphs,
+        Jbig2Bitmap[] newGlyphs,
+        int index) =>
+        index < inputGlyphs.Count ? inputGlyphs[index] : newGlyphs[index - inputGlyphs.Count];
 }

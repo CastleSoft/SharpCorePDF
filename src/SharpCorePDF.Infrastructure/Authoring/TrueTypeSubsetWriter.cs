@@ -28,6 +28,30 @@ internal static class TrueTypeSubsetWriter
         ArgumentNullException.ThrowIfNull(font);
         ArgumentNullException.ThrowIfNull(usedGlyphs);
 
+        var glyphs = CollectUsedGlyphs(font, usedGlyphs);
+        var (glyf, loca) = BuildGlyphTables(font, glyphs);
+        var head = BuildHead(font, glyf.Length);
+        var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["cmap"] = font.GetTable("cmap").ToArray(),
+            ["glyf"] = glyf,
+            ["head"] = head,
+            ["hhea"] = font.GetTable("hhea").ToArray(),
+            ["hmtx"] = font.GetTable("hmtx").ToArray(),
+            ["loca"] = loca,
+            ["maxp"] = font.GetTable("maxp").ToArray(),
+        };
+
+        foreach (var tag in CopiedTables.Where(font.HasTable))
+        {
+            tables[tag] = font.GetTable(tag).ToArray();
+        }
+
+        return Assemble(tables);
+    }
+
+    private static HashSet<ushort> CollectUsedGlyphs(TrueTypeFont font, IReadOnlySet<ushort> usedGlyphs)
+    {
         var glyphs = new HashSet<ushort> { 0 };
         var pending = new Stack<ushort>(usedGlyphs);
 
@@ -55,6 +79,11 @@ internal static class TrueTypeSubsetWriter
             }
         }
 
+        return glyphs;
+    }
+
+    private static (byte[] Glyf, byte[] Loca) BuildGlyphTables(TrueTypeFont font, HashSet<ushort> glyphs)
+    {
         var glyf = new MemoryStream();
         var offsets = new int[font.GlyphCount + 1];
 
@@ -93,27 +122,16 @@ internal static class TrueTypeSubsetWriter
             }
         }
 
+        return (glyf.ToArray(), loca);
+    }
+
+    private static byte[] BuildHead(TrueTypeFont font, int glyfLength)
+    {
         var head = font.GetTable("head").ToArray();
+        var shortOffsets = glyfLength <= 0x1FFFE;
         BinaryPrimitives.WriteInt16BigEndian(head.AsSpan(50), shortOffsets ? (short)0 : (short)1);
         BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(8), 0);
-
-        var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
-        {
-            ["cmap"] = font.GetTable("cmap").ToArray(),
-            ["glyf"] = glyf.ToArray(),
-            ["head"] = head,
-            ["hhea"] = font.GetTable("hhea").ToArray(),
-            ["hmtx"] = font.GetTable("hmtx").ToArray(),
-            ["loca"] = loca,
-            ["maxp"] = font.GetTable("maxp").ToArray(),
-        };
-
-        foreach (var tag in CopiedTables.Where(font.HasTable))
-        {
-            tables[tag] = font.GetTable(tag).ToArray();
-        }
-
-        return Assemble(tables);
+        return head;
     }
 
     /// <summary>Assembles a table set into an sfnt font program and fixes its checksums.</summary>

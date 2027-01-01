@@ -27,17 +27,18 @@ public sealed record PdfPngImage : PdfImageSource
         double? naturalWidthPoints = null,
         double? naturalHeightPoints = null)
         : base(
-            PdfImageFormat.Png,
-            widthPixels,
-            heightPixels,
-            colorSpace,
-            bitsPerComponent,
-            hasAlpha,
-            isPassthrough,
-            png,
-            "FlateDecode",
-            naturalWidthPoints,
-            naturalHeightPoints)
+            new PdfImageSourceData(
+                PdfImageFormat.Png,
+                widthPixels,
+                heightPixels,
+                colorSpace,
+                bitsPerComponent,
+                hasAlpha,
+                isPassthrough,
+                png,
+                "FlateDecode",
+                naturalWidthPoints,
+                naturalHeightPoints))
     {
     }
 }

@@ -27,17 +27,18 @@ public sealed record PdfGifImage : PdfImageSource
         double? naturalWidthPoints = null,
         double? naturalHeightPoints = null)
         : base(
-            PdfImageFormat.Gif,
-            widthPixels,
-            heightPixels,
-            colorSpace,
-            bitsPerComponent,
-            hasAlpha,
-            isPassthrough,
-            gif,
-            "FlateDecode",
-            naturalWidthPoints,
-            naturalHeightPoints)
+            new PdfImageSourceData(
+                PdfImageFormat.Gif,
+                widthPixels,
+                heightPixels,
+                colorSpace,
+                bitsPerComponent,
+                hasAlpha,
+                isPassthrough,
+                gif,
+                "FlateDecode",
+                naturalWidthPoints,
+                naturalHeightPoints))
     {
     }
 }

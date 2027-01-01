@@ -52,8 +52,8 @@ public sealed partial class PdfContentReaderTests
         var pages = await Details(source, PageRange.All);
         var page = Assert.Single(pages);
 
-        Assert.Single(page.Images);
-        Assert.False(page.Images[0].IsDecodable);
+        var image = Assert.Single(page.Images);
+        Assert.False(image.IsDecodable);
         Assert.Equal(PdfPageSize.FromPoints(200d, 200d), page.Size);
         AssertWarning(page.Warnings, PdfWarningKind.ImageDataUnreadable);
     }

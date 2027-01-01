@@ -73,11 +73,11 @@ public sealed partial class PdfReportFlowTests
 
         var builderAnnotations = await AnnotationsAsync(builder);
         var streamingAnnotations = await AnnotationsAsync(streaming);
-        Assert.Single(builderAnnotations);
-        Assert.Single(streamingAnnotations);
-        Assert.Equal("https://example.com/flow", builderAnnotations[0].Target?.Uri);
-        Assert.Equal("https://example.com/flow", streamingAnnotations[0].Target?.Uri);
-        Assert.Equal(builderAnnotations[0].Rectangle, streamingAnnotations[0].Rectangle);
+        var builderAnnotation = Assert.Single(builderAnnotations);
+        var streamingAnnotation = Assert.Single(streamingAnnotations);
+        Assert.Equal("https://example.com/flow", builderAnnotation.Target?.Uri);
+        Assert.Equal("https://example.com/flow", streamingAnnotation.Target?.Uri);
+        Assert.Equal(builderAnnotation.Rectangle, streamingAnnotation.Rectangle);
     }
 
     [Fact]

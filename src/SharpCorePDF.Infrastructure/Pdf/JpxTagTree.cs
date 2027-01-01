@@ -65,42 +65,66 @@ internal sealed class JpxTagTree
 
         Array.Fill(value, Unknown);
 
+        InitializeParents(parent, levelWidths, levelHeights, levels, leaves);
+    }
+
+    private static void InitializeParents(
+        int[] parent,
+        int[] levelWidths,
+        int[] levelHeights,
+        int levels,
+        int leaves)
+    {
         // Every leaf points at the node above it, two leaves per node, and each level repeats the pattern.
         var node = 0;
-        var parentNode = width * height;
+        var parentNode = leaves;
         var parentNodeStart = parentNode;
 
         for (var level = 0; level < levels - 1; level++)
         {
-            for (var row = 0; row < levelHeights[level]; row++)
+            var lastRow = levelHeights[level] - 1;
+
+            for (var row = 0; row <= lastRow; row++)
             {
-                var remaining = levelWidths[level];
-
-                while (--remaining >= 0)
-                {
-                    parent[node++] = parentNode;
-
-                    if (--remaining >= 0)
-                    {
-                        parent[node++] = parentNode;
-                    }
-
-                    parentNode++;
-                }
-
-                if ((row & 1) != 0 || row == levelHeights[level] - 1)
-                {
-                    parentNodeStart = parentNode;
-                }
-                else
-                {
-                    parentNode = parentNodeStart;
-                    parentNodeStart += levelWidths[level];
-                }
+                LinkRow(parent, levelWidths[level], row, lastRow, ref node, ref parentNode, ref parentNodeStart);
             }
         }
 
         parent[node] = -1;
+    }
+
+    private static void LinkRow(
+        int[] parent,
+        int width,
+        int row,
+        int lastRow,
+        ref int node,
+        ref int parentNode,
+        ref int parentNodeStart)
+    {
+        var remaining = width;
+
+        while (--remaining >= 0)
+        {
+            parent[node++] = parentNode;
+
+            if (--remaining >= 0)
+            {
+                parent[node++] = parentNode;
+            }
+
+            parentNode++;
+        }
+
+        if ((row & 1) != 0 || row == lastRow)
+        {
+            parentNodeStart = parentNode;
+        }
+        else
+        {
+            parentNode = parentNodeStart;
+            parentNodeStart += width;
+        }
     }
 
     /// <summary>Reads one leaf's value, stopping the descent at a threshold the layer states.</summary>

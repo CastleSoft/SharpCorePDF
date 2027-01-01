@@ -15,7 +15,7 @@ internal static partial class PdfARequirements
 
     private static readonly HashSet<string> ValidFontSubtypes = new(StringComparer.Ordinal)
     {
-        "Type1", "MMType1", "TrueType", "Type3", "Type0", "CIDFontType0", "CIDFontType2",
+        "Type1", "MMType1", "TrueType", Type3FontSubtype, "Type0", "CIDFontType0", "CIDFontType2",
     };
 
     private static readonly HashSet<string> Standard14Fonts = new(StringComparer.Ordinal)
@@ -59,6 +59,24 @@ internal static partial class PdfARequirements
         var subtype = font.GetName("Subtype");
         var descriptor = PdfFontDescriptorLookup.Find(reader, font);
 
+        CheckFontEntries(font, subtype, name, profileName, unsatisfied);
+        CheckFontDescriptor(reader, descriptor, subtype, name, profileName, unsatisfied);
+        CheckSimpleFontMetrics(reader, font, subtype, name, profileName, unsatisfied);
+        CheckTrueTypeRules(reader, font, subtype, descriptor, name, profileName, unsatisfied);
+
+        if (string.Equals(subtype, "Type0", StringComparison.Ordinal))
+        {
+            CheckCompositeFont(reader, font, name, profile, profileName, unsatisfied);
+        }
+    }
+
+    private static void CheckFontEntries(
+        PdfDictionary font,
+        string? subtype,
+        string name,
+        string profileName,
+        List<string> unsatisfied)
+    {
         if (font.GetName("Type") is not "Font")
         {
             unsatisfied.Add($"the font '{name}' does not state /Type /Font, which {profileName} requires.");
@@ -70,64 +88,57 @@ internal static partial class PdfARequirements
                 $"the font '{name}' has subtype '{subtype ?? "(none)"}', which {profileName} does not allow.");
         }
 
-        if (!string.Equals(subtype, "Type3", StringComparison.Ordinal) && font.GetName("BaseFont") is null)
+        if (!string.Equals(subtype, Type3FontSubtype, StringComparison.Ordinal) && font.GetName(BaseFontEntry) is null)
         {
             unsatisfied.Add($"the font '{name}' omits /BaseFont, which {profileName} requires.");
         }
 
-        if (font.GetName("BaseFont") is { } baseFont && !IsValidNameText(baseFont))
+        if (font.GetName(BaseFontEntry) is { } baseFont && !IsValidNameText(baseFont))
         {
             unsatisfied.Add(
                 $"the name '{name}' of the font is not a valid UTF-8 character sequence, which {profileName} requires of a font name.");
         }
+    }
 
-        if (!string.Equals(subtype, "Type3", StringComparison.Ordinal) && descriptor is not null)
-        {
-            foreach (var key in RequiredDescriptorEntries.Where(key => !descriptor.ContainsKey(key)))
-            {
-                unsatisfied.Add(
-                    $"the font descriptor of '{name}' omits /{key}, which {profileName} requires.");
-            }
-
-            if (reader.Resolve(descriptor.Get("FontFile3")) is PdfStream fontFile3
-                && fontFile3.Dictionary.GetName("Subtype") is { } fileSubtype
-                && fileSubtype is not ("Type1C" or "CIDFontType0C" or "OpenType"))
-            {
-                unsatisfied.Add(
-                    $"the FontFile3 program of '{name}' states subtype '{fileSubtype}', which {profileName} does not allow.");
-            }
-        }
-
-        CheckSimpleFontMetrics(reader, font, subtype, name, profileName, unsatisfied);
-        CheckTrueTypeRules(reader, font, subtype, descriptor, name, profileName, unsatisfied);
-
-        if (!string.Equals(subtype, "Type0", StringComparison.Ordinal))
+    private static void CheckFontDescriptor(
+        PdfFileReader reader,
+        PdfDictionary? descriptor,
+        string? subtype,
+        string name,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        if (string.Equals(subtype, Type3FontSubtype, StringComparison.Ordinal) || descriptor is null)
         {
             return;
         }
 
-        var encoding = reader.Resolve(font.Get("Encoding"));
+        foreach (var key in RequiredDescriptorEntries.Where(key => !descriptor.ContainsKey(key)))
+        {
+            unsatisfied.Add(
+                $"the font descriptor of '{name}' omits /{key}, which {profileName} requires.");
+        }
 
-        if (font.Get("Encoding") is null)
+        if (reader.Resolve(descriptor.Get("FontFile3")) is PdfStream fontFile3
+            && fontFile3.Dictionary.GetName("Subtype") is { } fileSubtype
+            && fileSubtype is not ("Type1C" or "CIDFontType0C" or "OpenType"))
         {
-            unsatisfied.Add($"the composite font '{name}' omits /Encoding, which {profileName} requires.");
+            unsatisfied.Add(
+                $"the FontFile3 program of '{name}' states subtype '{fileSubtype}', which {profileName} does not allow.");
         }
-        else if (encoding is PdfName encodingName)
-        {
-            if (!PredefinedCMaps.Contains(encodingName.Value))
-            {
-                unsatisfied.Add(
-                    $"the composite font '{name}' uses the CMap '{encodingName.Value}', which is neither predefined nor embedded; {profileName} requires the CMap to be embedded.");
-            }
-        }
-        else if (encoding is PdfStream cmapStream)
-        {
-            CheckEmbeddedCMap(reader, cmapStream, name, profileName, unsatisfied);
-        }
-        else
-        {
-            unsatisfied.Add($"the composite font '{name}' states an /Encoding that is neither a name nor a CMap stream, which {profileName} requires.");
-        }
+    }
+
+    private static void CheckCompositeFont(
+        PdfFileReader reader,
+        PdfDictionary font,
+        string name,
+        PdfAProfile profile,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        var encoding = reader.Resolve(font.Get(EncodingEntry));
+
+        CheckCompositeEncoding(reader, font, encoding, name, profileName, unsatisfied);
 
         var descendants = reader.ResolveArray(font.Get("DescendantFonts"))?.Items ?? [];
 
@@ -145,74 +156,168 @@ internal static partial class PdfARequirements
                 continue;
             }
 
-            var cidSubtype = cidFont.GetName("Subtype");
+            CheckCidDescendant(reader, cidFont, encoding, name, profile, profileName, unsatisfied);
+        }
+    }
 
-            if (cidFont.GetName("BaseFont") is null)
-            {
-                unsatisfied.Add($"a descendant of the composite font '{name}' omits /BaseFont, which {profileName} requires.");
-            }
+    private static void CheckCompositeEncoding(
+        PdfFileReader reader,
+        PdfDictionary font,
+        PdfObject? encoding,
+        string name,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        if (font.Get(EncodingEntry) is null)
+        {
+            unsatisfied.Add($"the composite font '{name}' omits /Encoding, which {profileName} requires.");
+            return;
+        }
 
-            if (cidSubtype is not ("CIDFontType0" or "CIDFontType2"))
-            {
-                unsatisfied.Add(
-                    $"a descendant of the composite font '{name}' has subtype '{cidSubtype ?? "(none)"}', which {profileName} does not allow.");
-            }
-
-            if (reader.ResolveDictionary(cidFont.Get("CIDSystemInfo")) is not { } systemInfo)
-            {
-                unsatisfied.Add($"a descendant of the composite font '{name}' omits /CIDSystemInfo, which {profileName} requires.");
-            }
-            else
-            {
-                if (string.IsNullOrEmpty(systemInfo.GetText("Registry")) || string.IsNullOrEmpty(systemInfo.GetText("Ordering")))
-                {
-                    unsatisfied.Add(
-                        $"the /CIDSystemInfo of '{name}' must state both /Registry and /Ordering, which {profileName} requires.");
-                }
-
-                if (systemInfo.GetInteger("Supplement") is null)
-                {
-                    unsatisfied.Add(
-                        $"the /CIDSystemInfo of '{name}' omits /Supplement, which {profileName} requires.");
-                }
-            }
-
-            if (encoding is PdfStream cmapStream
-                && reader.ResolveDictionary(cidFont.Get("CIDSystemInfo")) is { } fontInfo
-                && reader.ResolveDictionary(cmapStream.Dictionary.Get("CIDSystemInfo")) is { } cmapInfo
-                && (fontInfo.GetText("Registry") != cmapInfo.GetText("Registry")
-                    || fontInfo.GetText("Ordering") != cmapInfo.GetText("Ordering")
-                    || fontInfo.GetInteger("Supplement") is not { } fontSupplement
-                    || cmapInfo.GetInteger("Supplement") is not { } cmapSupplement
-                    || fontSupplement > cmapSupplement))
+        if (encoding is PdfName encodingName)
+        {
+            if (!PredefinedCMaps.Contains(encodingName.Value))
             {
                 unsatisfied.Add(
-                    $"the embedded CMap of '{name}' and its CIDFont /CIDSystemInfo disagree in Registry, Ordering or Supplement order, which {profileName} forbids.");
+                    $"the composite font '{name}' uses the CMap '{encodingName.Value}', which is neither predefined nor embedded; {profileName} requires the CMap to be embedded.");
             }
 
-            if (string.Equals(cidSubtype, "CIDFontType2", StringComparison.Ordinal))
+            return;
+        }
+
+        if (encoding is PdfStream cmapStream)
+        {
+            CheckEmbeddedCMap(reader, cmapStream, name, profileName, unsatisfied);
+            return;
+        }
+
+        unsatisfied.Add($"the composite font '{name}' states an /Encoding that is neither a name nor a CMap stream, which {profileName} requires.");
+    }
+
+    private static void CheckCidDescendant(
+        PdfFileReader reader,
+        PdfDictionary cidFont,
+        PdfObject? encoding,
+        string name,
+        PdfAProfile profile,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        var cidSubtype = cidFont.GetName("Subtype");
+        CheckCidFontEntries(reader, cidFont, cidSubtype, name, profileName, unsatisfied);
+        CheckCidSystemInfoAgreement(reader, cidFont, encoding, name, profileName, unsatisfied);
+        CheckCidToGidMap(reader, cidFont, cidSubtype, profile, profileName, name, unsatisfied);
+    }
+
+    private static void CheckCidFontEntries(
+        PdfFileReader reader,
+        PdfDictionary cidFont,
+        string? cidSubtype,
+        string name,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        if (cidFont.GetName(BaseFontEntry) is null)
+        {
+            unsatisfied.Add($"a descendant of the composite font '{name}' omits /BaseFont, which {profileName} requires.");
+        }
+
+        if (cidSubtype is not ("CIDFontType0" or "CIDFontType2"))
+        {
+            unsatisfied.Add(
+                $"a descendant of the composite font '{name}' has subtype '{cidSubtype ?? "(none)"}', which {profileName} does not allow.");
+        }
+
+        CheckCidSystemInfo(reader, cidFont, name, profileName, unsatisfied);
+    }
+
+    private static void CheckCidSystemInfo(
+        PdfFileReader reader,
+        PdfDictionary cidFont,
+        string name,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        if (reader.ResolveDictionary(cidFont.Get("CIDSystemInfo")) is not { } systemInfo)
+        {
+            unsatisfied.Add($"a descendant of the composite font '{name}' omits /CIDSystemInfo, which {profileName} requires.");
+            return;
+        }
+
+        if (string.IsNullOrEmpty(systemInfo.GetText("Registry")) || string.IsNullOrEmpty(systemInfo.GetText("Ordering")))
+        {
+            unsatisfied.Add(
+                $"the /CIDSystemInfo of '{name}' must state both /Registry and /Ordering, which {profileName} requires.");
+        }
+
+        if (systemInfo.GetInteger("Supplement") is null)
+        {
+            unsatisfied.Add(
+                $"the /CIDSystemInfo of '{name}' omits /Supplement, which {profileName} requires.");
+        }
+    }
+
+    private static void CheckCidSystemInfoAgreement(
+        PdfFileReader reader,
+        PdfDictionary cidFont,
+        PdfObject? encoding,
+        string name,
+        string profileName,
+        List<string> unsatisfied)
+    {
+        if (encoding is PdfStream cmapStream
+            && reader.ResolveDictionary(cidFont.Get("CIDSystemInfo")) is { } fontInfo
+            && reader.ResolveDictionary(cmapStream.Dictionary.Get("CIDSystemInfo")) is { } cmapInfo
+            && (fontInfo.GetText("Registry") != cmapInfo.GetText("Registry")
+                || fontInfo.GetText("Ordering") != cmapInfo.GetText("Ordering")
+                || fontInfo.GetInteger("Supplement") is not { } fontSupplement
+                || cmapInfo.GetInteger("Supplement") is not { } cmapSupplement
+                || fontSupplement > cmapSupplement))
+        {
+            unsatisfied.Add(
+                $"the embedded CMap of '{name}' and its CIDFont /CIDSystemInfo disagree in Registry, Ordering or Supplement order, which {profileName} forbids.");
+        }
+    }
+
+    private static void CheckCidToGidMap(
+        PdfFileReader reader,
+        PdfDictionary cidFont,
+        string? cidSubtype,
+        PdfAProfile profile,
+        string profileName,
+        string name,
+        List<string> unsatisfied)
+    {
+        if (!string.Equals(cidSubtype, "CIDFontType2", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // Part 2's 6.2.11.3.2-1 asks an embedded CIDFontType2 for the entry; part 1 asks nothing of it,
+        // and its corpus carries a passing CIDFontType2 without one. Omission is the shape that differs:
+        // a stated value must be /Identity or a stream in both parts.
+        var map = cidFont.Get("CIDToGIDMap");
+
+        if (map is null)
+        {
+            if (profile != PdfAProfile.PdfA1B && HasFontProgram(reader, cidFont))
             {
-                // Part 2's 6.2.11.3.2-1 asks an embedded CIDFontType2 for the entry; part 1 asks nothing of it,
-                // and its corpus carries a passing CIDFontType2 without one. Omission is the shape that differs:
-                // a stated value must be /Identity or a stream in both parts.
-                var map = cidFont.Get("CIDToGIDMap");
-
-                if (map is null)
-                {
-                    if (profile != PdfAProfile.PdfA1B && HasFontProgram(reader, cidFont))
-                    {
-                        unsatisfied.Add(
-                            $"the embedded CIDFontType2 descendant of '{name}' omits /CIDToGIDMap, which {profileName} requires to be /Identity or a stream.");
-                    }
-                }
-                else if (reader.Resolve(map) is PdfName mapName
-                    ? !string.Equals(mapName.Value, "Identity", StringComparison.Ordinal)
-                    : reader.Resolve(map) is not PdfStream)
-                {
-                    unsatisfied.Add(
-                        $"the CIDFontType2 descendant of '{name}' states a /CIDToGIDMap that is neither /Identity nor a stream, which {profileName} requires.");
-                }
+                unsatisfied.Add(
+                    $"the embedded CIDFontType2 descendant of '{name}' omits /CIDToGIDMap, which {profileName} requires to be /Identity or a stream.");
             }
+
+            return;
+        }
+
+        var resolved = reader.Resolve(map);
+        var valid = resolved is PdfName mapName
+            ? string.Equals(mapName.Value, "Identity", StringComparison.Ordinal)
+            : resolved is PdfStream;
+
+        if (!valid)
+        {
+            unsatisfied.Add(
+                $"the CIDFontType2 descendant of '{name}' states a /CIDToGIDMap that is neither /Identity nor a stream, which {profileName} requires.");
         }
     }
 
@@ -234,12 +339,12 @@ internal static partial class PdfARequirements
         string profileName,
         List<string> unsatisfied)
     {
-        if (subtype is not ("Type1" or "MMType1" or "TrueType" or "Type3"))
+        if (subtype is not ("Type1" or "MMType1" or "TrueType" or Type3FontSubtype))
         {
             return;
         }
 
-        if (subtype == "Type1" && Standard14Fonts.Contains(font.GetName("BaseFont") ?? string.Empty))
+        if (subtype == "Type1" && Standard14Fonts.Contains(font.GetName(BaseFontEntry) ?? string.Empty))
         {
             return;
         }
@@ -285,11 +390,11 @@ internal static partial class PdfARequirements
 
         var flags = descriptor?.GetInteger("Flags") ?? 0;
         var symbolic = (flags & 4) != 0;
-        var encoding = reader.Resolve(font.Get("Encoding"));
+        var encoding = reader.Resolve(font.Get(EncodingEntry));
 
         if (symbolic)
         {
-            if (font.Get("Encoding") is not null)
+            if (font.Get(EncodingEntry) is not null)
             {
                 unsatisfied.Add(
                     $"the symbolic TrueType font '{name}' states /Encoding, which {profileName} forbids.");
@@ -326,30 +431,55 @@ internal static partial class PdfARequirements
         string profileName,
         List<string> unsatisfied)
     {
-        byte[] data;
+        if (!TryDecodeProgram(reader, program, out var data))
+        {
+            return;
+        }
 
+        var cmapOffset = FindCmapOffset(data);
+
+        if (cmapOffset < 0 || cmapOffset + 4 > data.Length)
+        {
+            return;
+        }
+
+        var entries = ReadCmapEntries(data, cmapOffset);
+
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        CheckCmapEncodings(entries, symbolic, name, profileName, unsatisfied);
+    }
+
+    private static bool TryDecodeProgram(PdfFileReader reader, PdfStream program, out byte[] data)
+    {
         try
         {
             data = PdfFilters.Decode(program, reader.SourceName, reader.Options.MaxDecodedStreamBytes);
+            return true;
         }
         catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)
         {
-            return;
+            data = [];
+            return false;
         }
+    }
 
+    private static int FindCmapOffset(byte[] data)
+    {
         if (data.Length < 12)
         {
-            return;
+            return -1;
         }
 
         var tableCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4));
 
         if (tableCount == 0)
         {
-            return;
+            return -1;
         }
-
-        var cmapOffset = -1;
 
         for (var index = 0; index < tableCount; index++)
         {
@@ -363,16 +493,15 @@ internal static partial class PdfARequirements
             if (data[record] == 'c' && data[record + 1] == 'm'
                 && data[record + 2] == 'a' && data[record + 3] == 'p')
             {
-                cmapOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(record + 8));
-                break;
+                return (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(record + 8));
             }
         }
 
-        if (cmapOffset < 0 || cmapOffset + 4 > data.Length)
-        {
-            return;
-        }
+        return -1;
+    }
 
+    private static List<(int Platform, int Encoding)> ReadCmapEntries(byte[] data, int cmapOffset)
+    {
         var count = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(cmapOffset + 2));
         var entries = new List<(int Platform, int Encoding)>();
 
@@ -390,11 +519,16 @@ internal static partial class PdfARequirements
                 BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(record + 2))));
         }
 
-        if (entries.Count == 0)
-        {
-            return;
-        }
+        return entries;
+    }
 
+    private static void CheckCmapEncodings(
+        List<(int Platform, int Encoding)> entries,
+        bool symbolic,
+        string name,
+        string profileName,
+        List<string> unsatisfied)
+    {
         if (symbolic)
         {
             if (entries.Count != 1 && !entries.Any(entry => entry.Platform == 3 && entry.Encoding == 0))
@@ -402,8 +536,11 @@ internal static partial class PdfARequirements
                 unsatisfied.Add(
                     $"the symbolic TrueType font '{name}' has no single cmap encoding and no Microsoft Symbol (3,0) encoding, which {profileName} requires.");
             }
+
+            return;
         }
-        else if (!entries.Any(entry => entry.Platform is 0 or 1
+
+        if (!entries.Any(entry => entry.Platform is 0 or 1
             || (entry.Platform == 3 && entry.Encoding is 1 or 10)))
         {
             unsatisfied.Add(

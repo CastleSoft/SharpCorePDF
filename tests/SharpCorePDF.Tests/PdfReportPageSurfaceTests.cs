@@ -234,10 +234,10 @@ public sealed class PdfReportPageSurfaceTests
         var fonts = Assert.IsType<PdfDictionary>(reader.Resolve(resources.Get("Font")));
         var xObjects = Assert.IsType<PdfDictionary>(reader.Resolve(resources.Get("XObject")));
 
-        Assert.Single(fonts.Entries);
-        Assert.Single(xObjects.Entries);
-        Assert.Equal("F1", fonts.Entries.Single().Key);
-        Assert.Equal("Im1", xObjects.Entries.Single().Key);
+        var font = Assert.Single(fonts.Entries);
+        var xObject = Assert.Single(xObjects.Entries);
+        Assert.Equal("F1", font.Key);
+        Assert.Equal("Im1", xObject.Key);
     }
 
     /// <summary>The planner produces the same pages and placed lines when forwarding to a target as when collecting.</summary>

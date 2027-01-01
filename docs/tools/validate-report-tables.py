@@ -28,21 +28,30 @@ DPI = 144
 
 def render_pdfium(path: Path):
     import pypdfium2 as pdfium
+    import raster
 
     document = pdfium.PdfDocument(str(path))
     document.init_forms()
 
     try:
-        rgb = [page.render(scale=DPI / 72, may_draw_forms=True).to_pil().convert("RGB") for page in document]
+        rgb = []
+
+        for page in document:
+            bitmap = page.render(scale=DPI / 72, may_draw_forms=True)
+
+            try:
+                rgb.append(raster.from_pdfium_rgb(bitmap))
+            finally:
+                bitmap.close()
+
+        return rgb
     finally:
         document.close()
 
-    return rgb
-
 
 def render_mupdf(path: Path):
-    from PIL import Image
     import pymupdf
+    import raster
 
     pages = []
     scale = DPI / 72
@@ -50,7 +59,7 @@ def render_mupdf(path: Path):
     with pymupdf.open(str(path)) as document:
         for page in document:
             pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
-            pages.append(Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples))
+            pages.append(raster.from_mupdf_pixmap(pixmap))
 
     return pages
 
@@ -60,8 +69,16 @@ def sample(image, x: float, y: float) -> tuple[int, int, int]:
 
     px = int(round(x * DPI / 72))
     py = int(round(y * DPI / 72))
-    box = image.crop((px - 2, py - 2, px + 3, py + 3))
-    mean = np.asarray(box, dtype=np.int32).reshape(-1, 3).mean(axis=0)
+    height, width = image.shape[:2]
+    x0, y0 = px - 2, py - 2
+    box = np.zeros((5, 5, 3), dtype=np.int32)
+    xs, xe = max(0, x0), min(width, x0 + 5)
+    ys, ye = max(0, y0), min(height, y0 + 5)
+
+    if xs < xe and ys < ye:
+        box[ys - y0 : ye - y0, xs - x0 : xe - x0] = image[ys:ye, xs:xe]
+
+    mean = box.reshape(-1, 3).mean(axis=0)
     return tuple(int(round(channel)) for channel in mean)
 
 
@@ -76,15 +93,14 @@ def check_colour(name: str, actual: tuple[int, int, int], expected: tuple[int, i
 
 def compare_pages(first, second, failures: list[str]) -> None:
     import numpy as np
-    from PIL import Image, ImageFilter
+    import raster
 
-    if first.size != second.size:
-        second = second.resize(first.size)
+    if first.shape != second.shape:
+        second = raster.resize(second, first.shape[0], first.shape[1])
 
-    a = np.asarray(first.convert("L"), dtype=np.int32)
-    b = np.asarray(second.convert("L"), dtype=np.int32)
-    mask = Image.fromarray(((np.abs(a - b) > DIFFERENCE) * 255).astype(np.uint8))
-    solid = int((np.asarray(mask.filter(ImageFilter.MinFilter(5))) > 0).sum())
+    a = raster.rgb_to_luma(first).astype(np.int32)
+    b = raster.rgb_to_luma(second).astype(np.int32)
+    solid = int(raster.erode_5(np.abs(a - b) > DIFFERENCE).sum())
     ink_a, ink_b = float((255 - a).sum()), float((255 - b).sum())
     gap = abs(ink_a - ink_b)
     share = gap / max(ink_a, ink_b, 1.0)
@@ -180,7 +196,7 @@ def check_file(directory: Path, failures: list[str]) -> None:
             for dy in range(-2, 3):
                 px = int(round(209 * DPI / 72)) + dx
                 py = int(round(49 * DPI / 72)) + dy
-                border_pixels.append(first.getpixel((px, py)))
+                border_pixels.append(tuple(int(channel) for channel in first[py, px]))
         if min(min(pixel) for pixel in border_pixels) > 160:
             failures.append(f"{engine} border line at x=209 is not dark: {border_pixels}")
 

@@ -25,7 +25,7 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 10 | Every revision of an incremental update stands alone, `/ID[0]` survives, and an update only appends what changed | qpdf; the library's own reader | `validate-incremental.py`; `PdfIncrementalInvariantTests` | `validation.yml`; test suite |
 | 11 | The PDF/A-4 documents are read by a second and a third implementation too | PDFBox (parse) and Ghostscript (rewrite) | `validate-pdfa-cross.py --profile 4` | `compliance.yml` |
 | 12 | Documents nobody here wrote are read, or refused with a `PdfException`, never broken on | the probe, one process per file, under a time and a managed-heap limit | `corpus-robustness.py` | `robustness.yml` (veraPDF and pdf.js corpora); `validation.yml` (four synthesized hostile documents) |
-| 13 | Every committed JPEG 2000 fixture still decodes to the pixels committed beside it | OpenJPEG's own `opj_decompress`, or Pillow's OpenJPEG build when it is absent | `validate-jpx.py` | `validation.yml` |
+| 13 | Every committed JPEG 2000 fixture still decodes to the pixels committed beside it | OpenJPEG's own `opj_decompress` | `validate-jpx.py` | `validation.yml` |
 | 14 | Every committed JBIG2 fixture still decodes to the bitmap committed beside it | `jbig2dec` | `validate-jbig2.py` | `validation.yml` |
 | 15 | The three XLSX exports written with the SharpCorePDF font adapter (ClosedXML) and with the `DocumentFormat.OpenXml` prototype keep their contract | openpyxl | `validate-xlsx.py` | `validation.yml` |
 | 16 | The links, destinations, nested outline and XMP of a streamed report are read back as written | pikepdf (qpdf), pypdf in strict mode and MuPDF | `validate-report-navigation.py` | `validation.yml` |
@@ -88,19 +88,21 @@ each, SHA-256 `3AE608535534BBD43397D9116561C2CFB18F7B80C4AD5328596B17CF06A9B67B`
 9.2.0 accept the embedded TrueType subset and PDFium/pypdfium2 5.16.0 versus MuPDF agree on every page.
 
 Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
-against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
-`--require-openjpeg` (or `VALIDATION_REQUIRE_OPENJPEG=1`) makes the absence of the real tool a failure, and
-`validation.yml` passes the flag. `opj_decompress` is asked for `-upsample`, because without it a codestream
-whose components are subsampled is written at the component resolution (16 × 16 for the 31 × 31 subsampling
-fixture) and not on the image grid the committed pixels hold; that fixture's reference is the lossless input
-expanded to the grid by nearest neighbour, which is what `-upsample` prints. Pillow's decode of a subsampled
-codestream interleaves the component planes at the image size and is not a reading of it, so a run that falls
-back to Pillow reports that one fixture as skipped. **What it does not see:** with `opj_decompress` it is a
-reading by a decoder that shares no code with SharpCorePDF, but every reference except the subsampled one was
-produced by Pillow's build of the same library, so the two are one implementation in two wrappers — an error
-*inside* OpenJPEG would agree with itself. The check catches a damaged or replaced fixture, and it does not
-exercise this library's decoder at all; that is `JpxSamplesTests`. A fixture set that is empty is a failure, and
-so is a codestream the script's table does not name.
+against output this repository wrote. It requires `opj_decompress`; `--require-openjpeg` (or
+`VALIDATION_REQUIRE_OPENJPEG=1`) is still accepted by the workflow and container, and a missing
+`opj_decompress` fails the run rather than falling back to another decoder. The validator reads the PNM output
+of `opj_decompress` with the Python standard library, so Pillow is not a validation dependency: Pillow
+<= 13.0.0 is affected by CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9, and the committed reference pixels remain the
+bytes Pillow's OpenJPEG build wrote when the fixtures were generated. `opj_decompress` is asked for
+`-upsample`, because without it a codestream whose components are subsampled is written at the component
+resolution (16 × 16 for the 31 × 31 subsampling fixture) and not on the image grid the committed pixels hold;
+that fixture's reference is the lossless input expanded to the grid by nearest neighbour, which is what
+`-upsample` prints. **What it does not see:** it is a reading by a decoder that shares no code with
+SharpCorePDF, but every reference except the subsampled one was produced by Pillow's build of the same
+library, so the two are one implementation in two wrappers — an error *inside* OpenJPEG would agree with
+itself. The check catches a damaged or replaced fixture, and it does not exercise this library's decoder at
+all; that is `JpxSamplesTests`. A fixture set that is empty is a failure, and so is a codestream the script's
+table does not name.
 
 Check 14 is the same arrangement for the `JBIG2Decode` slices ADR-005 schedules after it: `jbig2dec` decodes the
 committed fixtures — MMR and arithmetic generic regions (templates 0–3, with and without typical prediction), a
@@ -224,8 +226,10 @@ both-engine large-file budget gate both passed.
 `docker-compose.validation.yml` exists because the JPEG 2000 reading is the one check whose tool a Windows
 workstation does not usually have: the container installs `opj_decompress` and `jbig2dec`, mounts the tree
 read-only and runs as an unprivileged user, so nothing is installed on the host and nothing in it needs to be
-root. Without it, `python docs/tools/validate-jpx.py` decodes with Pillow's OpenJPEG build and prints that it
-did; `--require-openjpeg` refuses to take that quieter reading.
+root. The container installs no pip package and no Pillow; `validate-jpx.py` reads the PNM output of
+`opj_decompress` with the standard library. On the host without `opj_decompress`, `python
+docs/tools/validate-jpx.py` fails and points at `libopenjp2-tools` or the container; there is no Pillow
+fallback.
 
 Fuzzing needs Linux: `robustness.yml` shows the whole sequence (publish twice, instrument the engine with
 `dotnet sharpfuzz`, run `libfuzzer-dotnet` with `SCPDF_FUZZ_TARGET` naming the target). An input libFuzzer

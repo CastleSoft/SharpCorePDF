@@ -13,6 +13,8 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// </remarks>
 internal static partial class PdfFilters
 {
+    private const string PredictorFeature = "Predictor";
+
     private static byte[] ApplyPredictor(
         byte[] data,
         int predictor,
@@ -233,7 +235,7 @@ internal static partial class PdfFilters
             {
                 throw new PdfUnsupportedFeatureException(
                     sourceName,
-                    "Predictor",
+                    PredictorFeature,
                     $"TIFF prediction with {bitsPerComponent} bits per component is not implemented; PNG prediction is.");
             }
 
@@ -244,7 +246,7 @@ internal static partial class PdfFilters
         {
             throw new PdfUnsupportedFeatureException(
                 sourceName,
-                "Predictor",
+                PredictorFeature,
                 $"the predictor value {predictor} is not defined by the PDF specification.");
         }
     }
@@ -264,16 +266,21 @@ internal static partial class PdfFilters
         PdfDictionary? parameters,
         string sourceName)
     {
-        var predictor = (int)(parameters?.GetInteger("Predictor") ?? 1);
+        if (parameters is null)
+        {
+            return null;
+        }
+
+        var predictor = (int)(parameters.GetInteger(PredictorFeature) ?? 1);
 
         if (predictor <= 1)
         {
             return null;
         }
 
-        var bitsPerComponent = (int)(parameters?.GetInteger("BitsPerComponent") ?? 8);
-        var colors = (int)(parameters?.GetInteger("Colors") ?? parameters?.GetInteger("ColorSpace") ?? 1);
-        var columns = (int)(parameters?.GetInteger("Columns") ?? 1);
+        var bitsPerComponent = (int)(parameters.GetInteger("BitsPerComponent") ?? 8);
+        var colors = (int)(parameters.GetInteger("Colors") ?? parameters.GetInteger("ColorSpace") ?? 1);
+        var columns = (int)(parameters.GetInteger("Columns") ?? 1);
 
         ValidatePredictor(predictor, bitsPerComponent, sourceName);
 
@@ -310,7 +317,7 @@ internal static partial class PdfFilters
         {
             throw new PdfUnsupportedFeatureException(
                 sourceName,
-                "Predictor",
+                PredictorFeature,
                 "the predicted row is larger than the engine decodes.");
         }
 

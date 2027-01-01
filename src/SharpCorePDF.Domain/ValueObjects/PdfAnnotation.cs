@@ -176,72 +176,99 @@ public sealed record PdfAnnotation
 
     /// <summary>Checks the properties the annotation's kind requires.</summary>
     /// <returns>Every problem found, or an empty sequence.</returns>
-    private IEnumerable<string> ValidateKind()
+    private IEnumerable<string> ValidateKind() => Kind switch
     {
-        switch (Kind)
+        PdfAnnotationKind.Link => ValidateLink(),
+        PdfAnnotationKind.FreeText => ValidateFreeText(),
+        PdfAnnotationKind.Stamp => ValidateStamp(),
+        PdfAnnotationKind.Highlight or PdfAnnotationKind.Underline or PdfAnnotationKind.StrikeOut => ValidateMarkup(),
+        PdfAnnotationKind.Line => ValidateLine(),
+        PdfAnnotationKind.Ink => ValidateInk(),
+        _ => [],
+    };
+
+    /// <summary>Checks the destination of a link annotation.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateLink()
+    {
+        if (Destination is not { } destination)
         {
-            case PdfAnnotationKind.Link:
-                if (Destination is not { } destination)
-                {
-                    yield return "a link annotation needs a destination: a page or a URL.";
-                }
-                else if ((destination.Uri is null) == (destination.PageNumber is null))
-                {
-                    yield return "a link annotation needs exactly one of a URL or a page of this document.";
-                }
+            yield return "a link annotation needs a destination: a page or a URL.";
+            yield break;
+        }
 
-                break;
+        if ((destination.Uri is null) == (destination.PageNumber is null))
+        {
+            yield return "a link annotation needs exactly one of a URL or a page of this document.";
+        }
+    }
 
-            case PdfAnnotationKind.FreeText when string.IsNullOrEmpty(Contents):
-                yield return "a free-text annotation needs the text it draws.";
-                break;
+    /// <summary>Checks the text of a free-text annotation.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateFreeText()
+    {
+        if (string.IsNullOrEmpty(Contents))
+        {
+            yield return "a free-text annotation needs the text it draws.";
+        }
+    }
 
-            case PdfAnnotationKind.Stamp when string.IsNullOrWhiteSpace(IconName) && Appearance is null:
-                yield return "a stamp needs an icon name or an appearance of its own.";
-                break;
+    /// <summary>Checks the icon of a stamp annotation.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateStamp()
+    {
+        if (string.IsNullOrWhiteSpace(IconName) && Appearance is null)
+        {
+            yield return "a stamp needs an icon name or an appearance of its own.";
+        }
+    }
 
-            case PdfAnnotationKind.Highlight:
-            case PdfAnnotationKind.Underline:
-            case PdfAnnotationKind.StrikeOut:
-                if (Quads.Count == 0)
-                {
-                    yield return "a markup annotation needs at least one quad to cover.";
-                }
-                else if (Quads.Any(quad => quad is null || quad.IsEmpty))
-                {
-                    yield return "a markup annotation has a quad that encloses no area.";
-                }
+    /// <summary>Checks the quads and colour of a markup annotation.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateMarkup()
+    {
+        if (Quads.Count == 0)
+        {
+            yield return "a markup annotation needs at least one quad to cover.";
+        }
+        else if (Quads.Any(quad => quad is null || quad.IsEmpty))
+        {
+            yield return "a markup annotation has a quad that encloses no area.";
+        }
 
-                if (Color is null)
-                {
-                    yield return "a markup annotation needs the colour it is drawn in.";
-                }
+        if (Color is null)
+        {
+            yield return "a markup annotation needs the colour it is drawn in.";
+        }
+    }
 
-                break;
+    /// <summary>Checks the points of a line annotation.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateLine()
+    {
+        if (LineFrom is not { } from || LineTo is not { } to)
+        {
+            yield return "a line annotation needs both of its points.";
+            yield break;
+        }
 
-            case PdfAnnotationKind.Line:
-                if (LineFrom is not { } from || LineTo is not { } to)
-                {
-                    yield return "a line annotation needs both of its points.";
-                }
-                else if (Math.Abs(from.X - to.X) <= PointTolerance && Math.Abs(from.Y - to.Y) <= PointTolerance)
-                {
-                    yield return "a line annotation has the same point at both ends.";
-                }
+        if (Math.Abs(from.X - to.X) <= PointTolerance && Math.Abs(from.Y - to.Y) <= PointTolerance)
+        {
+            yield return "a line annotation has the same point at both ends.";
+        }
+    }
 
-                break;
-
-            case PdfAnnotationKind.Ink:
-                if (Strokes.Count == 0)
-                {
-                    yield return "an ink annotation needs at least one stroke.";
-                }
-                else if (Strokes.Any(stroke => stroke is null || stroke.Count < 2))
-                {
-                    yield return "an ink annotation has a stroke with fewer than two points.";
-                }
-
-                break;
+    /// <summary>Checks the strokes of an ink annotation.</summary>
+    /// <returns>Every problem found.</returns>
+    private IEnumerable<string> ValidateInk()
+    {
+        if (Strokes.Count == 0)
+        {
+            yield return "an ink annotation needs at least one stroke.";
+        }
+        else if (Strokes.Any(stroke => stroke is null || stroke.Count < 2))
+        {
+            yield return "an ink annotation has a stroke with fewer than two points.";
         }
     }
 }

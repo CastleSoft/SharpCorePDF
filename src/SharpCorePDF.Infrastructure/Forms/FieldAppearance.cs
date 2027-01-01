@@ -245,7 +245,10 @@ internal static class FieldAppearance
                     .Line(" re f");
             }
 
-            DrawLine(content, typeface, style, style.Size, option, box, PdfFormFieldAlignment.Left, Padding, y);
+            DrawLine(
+                content,
+                option,
+                new LinePlacement(typeface, style, style.Size, box, PdfFormFieldAlignment.Left, Padding, y));
             y -= leading;
         }
     }
@@ -277,45 +280,50 @@ internal static class FieldAppearance
                 break;
             }
 
-            DrawLine(content, typeface, style, size, line, box, field.Alignment, Padding, baseline);
+            DrawLine(
+                content,
+                line,
+                new LinePlacement(typeface, style, size, box, field.Alignment, Padding, baseline));
             baseline -= leading;
         }
     }
 
+    /// <summary>The face, style, box and baseline one line of a field value is drawn with.</summary>
+    /// <param name="Typeface">The face the line is measured with.</param>
+    /// <param name="Style">The style the line is drawn in.</param>
+    /// <param name="Size">The size the line is drawn at.</param>
+    /// <param name="Box">The box of the appearance.</param>
+    /// <param name="Alignment">The horizontal alignment of the line.</param>
+    /// <param name="Inset">The distance from the border to the text.</param>
+    /// <param name="Baseline">The baseline the line is set on.</param>
+    private readonly record struct LinePlacement(
+        PdfTypeface Typeface,
+        PdfStandardTextStyle Style,
+        double Size,
+        PdfRectangle Box,
+        PdfFormFieldAlignment Alignment,
+        double Inset,
+        double Baseline);
+
     /// <summary>Draws one line of a value at the alignment and baseline it is given.</summary>
     /// <param name="content">The stream being built.</param>
-    /// <param name="typeface">The face the line is measured with.</param>
-    /// <param name="style">The style the line is drawn in.</param>
-    /// <param name="size">The size the line is drawn at.</param>
     /// <param name="line">The text of the line.</param>
-    /// <param name="box">The box of the appearance.</param>
-    /// <param name="alignment">The horizontal alignment of the line.</param>
-    /// <param name="inset">The distance from the border to the text.</param>
-    /// <param name="baseline">The baseline the line is set on.</param>
-    private static void DrawLine(
-        AppearanceContent content,
-        PdfTypeface typeface,
-        PdfStandardTextStyle style,
-        double size,
-        string line,
-        PdfRectangle box,
-        PdfFormFieldAlignment alignment,
-        double inset,
-        double baseline)
+    /// <param name="placement">The face, style, box and baseline the line is drawn with.</param>
+    private static void DrawLine(AppearanceContent content, string line, LinePlacement placement)
     {
-        var width = typeface.Measure(line, size);
-        var room = Math.Max(box.Width - (2.0 * inset), 0.0);
-        var x = alignment switch
+        var width = placement.Typeface.Measure(line, placement.Size);
+        var room = Math.Max(placement.Box.Width - (2.0 * placement.Inset), 0.0);
+        var x = placement.Alignment switch
         {
-            PdfFormFieldAlignment.Center => inset + Math.Max((room - width) / 2.0, 0.0),
-            PdfFormFieldAlignment.Right => inset + Math.Max(room - width, 0.0),
-            _ => inset,
+            PdfFormFieldAlignment.Center => placement.Inset + Math.Max((room - width) / 2.0, 0.0),
+            PdfFormFieldAlignment.Right => placement.Inset + Math.Max(room - width, 0.0),
+            _ => placement.Inset,
         };
 
-        content.Rgb(style.Color.Red, style.Color.Green, style.Color.Blue).Line(" rg")
-            .Name(FontName).Number(size).Line(" Tf")
+        content.Rgb(placement.Style.Color.Red, placement.Style.Color.Green, placement.Style.Color.Blue).Line(" rg")
+            .Name(FontName).Number(placement.Size).Line(" Tf")
             .Line("BT")
-            .Number(1).Number(0).Number(0).Number(1).Number(x).Number(baseline).Line(" Tm")
+            .Number(1).Number(0).Number(0).Number(1).Number(x).Number(placement.Baseline).Line(" Tm")
             .Literal(line).Line(" Tj")
             .Line("ET");
     }
@@ -481,7 +489,10 @@ internal static class FieldAppearance
         var baseline = (box.Height - (size * 0.7)) / 2.0;
 
         content.Number(0).Number(0).Number(box.Width).Number(box.Height).Line(" re W n");
-        DrawLine(content, typeface, style, size, caption, box, PdfFormFieldAlignment.Center, Padding, baseline);
+        DrawLine(
+            content,
+            caption,
+            new LinePlacement(typeface, style, size, box, PdfFormFieldAlignment.Center, Padding, baseline));
     }
 
     /// <summary>Formats a field for a diagnostic, which is how a warning names it.</summary>

@@ -86,6 +86,65 @@ internal sealed class BmpImage : IEmbeddedImage
     /// <exception cref="PdfUnsupportedFeatureException">The file uses a header, a coding or a depth the reader refuses by name.</exception>
     public static BmpImage Parse(ReadOnlyMemory<byte> data)
     {
+        var header = ReadHeader(data);
+        var span = data.Span;
+        var palette = header.BitsPerPixel == 8 ? ReadPalette(span, FileHeaderLength + header.HeaderSize, header.ColorsUsed) : null;
+        var samples = DecodePixels(span, header, palette);
+        var scale = EmbeddedImage.PointsPerCentimetre * 100d;
+
+        return new BmpImage(
+            header.Width,
+            header.Height,
+            EmbeddedImage.CompressWithPredictor(samples, header.Width, ComponentsPerPixel),
+            header.PixelsPerMeterX > 0 ? header.Width * scale / header.PixelsPerMeterX : null,
+            header.PixelsPerMeterY > 0 ? header.Height * scale / header.PixelsPerMeterY : null);
+    }
+
+    /// <summary>The header values the BMP decoder works from.</summary>
+    private sealed class BmpHeader
+    {
+        /// <summary>Gets or sets the pixel data offset.</summary>
+        public int PixelOffset { get; set; }
+
+        /// <summary>Gets or sets the information header size.</summary>
+        public int HeaderSize { get; set; }
+
+        /// <summary>Gets or sets the width in pixels.</summary>
+        public int Width { get; set; }
+
+        /// <summary>Gets or sets the height field as stored, signed.</summary>
+        public int HeightField { get; set; }
+
+        /// <summary>Gets or sets the height in pixels.</summary>
+        public int Height { get; set; }
+
+        /// <summary>Gets or sets a value stating whether rows are stored top-down.</summary>
+        public bool TopDown { get; set; }
+
+        /// <summary>Gets or sets the colour plane count.</summary>
+        public int Planes { get; set; }
+
+        /// <summary>Gets or sets the bits per pixel.</summary>
+        public int BitsPerPixel { get; set; }
+
+        /// <summary>Gets or sets the compression method.</summary>
+        public int Compression { get; set; }
+
+        /// <summary>Gets or sets the horizontal resolution.</summary>
+        public int PixelsPerMeterX { get; set; }
+
+        /// <summary>Gets or sets the vertical resolution.</summary>
+        public int PixelsPerMeterY { get; set; }
+
+        /// <summary>Gets or sets the palette entry count.</summary>
+        public int ColorsUsed { get; set; }
+
+        /// <summary>Gets or sets the row stride in bytes.</summary>
+        public int RowStride { get; set; }
+    }
+
+    private static BmpHeader ReadHeader(ReadOnlyMemory<byte> data)
+    {
         var span = data.Span;
 
         if (span.Length < FileHeaderLength + InfoHeaderLength || span[0] != (byte)'B' || span[1] != (byte)'M')
@@ -109,100 +168,117 @@ internal sealed class BmpImage : IEmbeddedImage
             throw new ArgumentException("The BMP information header runs past the end of the file.", nameof(data));
         }
 
-        var width = ReadInt32(span, 18);
-        var heightField = ReadInt32(span, 22);
-        var planes = ReadInt16(span, 26);
-        var bitsPerPixel = ReadInt16(span, 28);
-        var compression = ReadInt32(span, 30);
-        var pixelsPerMeterX = ReadInt32(span, 38);
-        var pixelsPerMeterY = ReadInt32(span, 42);
-        var colorsUsed = ReadInt32(span, 46);
+        var header = new BmpHeader
+        {
+            PixelOffset = pixelOffset,
+            HeaderSize = headerSize,
+            Width = ReadInt32(span, 18),
+            HeightField = ReadInt32(span, 22),
+            Planes = ReadInt16(span, 26),
+            BitsPerPixel = ReadInt16(span, 28),
+            Compression = ReadInt32(span, 30),
+            PixelsPerMeterX = ReadInt32(span, 38),
+            PixelsPerMeterY = ReadInt32(span, 42),
+            ColorsUsed = ReadInt32(span, 46),
+        };
+        ValidateHeader(header, data);
+        return header;
+    }
 
-        if (width <= 0 || heightField == 0 || heightField == int.MinValue)
+    private static void ValidateHeader(BmpHeader header, ReadOnlyMemory<byte> data)
+    {
+        if (header.Width <= 0 || header.HeightField == 0 || header.HeightField == int.MinValue)
         {
             throw new ArgumentException(
-                $"The BMP states a size of {width} x {heightField}, which cannot be drawn.",
+                $"The BMP states a size of {header.Width} x {header.HeightField}, which cannot be drawn.",
                 nameof(data));
         }
 
-        if (planes != 1)
+        if (header.Planes != 1)
         {
-            throw new ArgumentException($"The BMP states {planes} colour planes; a BMP has one.", nameof(data));
+            throw new ArgumentException($"The BMP states {header.Planes} colour planes; a BMP has one.", nameof(data));
         }
 
-        if (compression != 0)
+        if (header.Compression != 0)
         {
             throw new PdfUnsupportedFeatureException(
                 "BMP compression",
-                $"the file states {DescribeCompression(compression)}, and SharpCorePDF reads uncompressed BMP images only. "
+                $"the file states {DescribeCompression(header.Compression)}, and SharpCorePDF reads uncompressed BMP images only. "
                 + "Re-save the image as an uncompressed BMP.");
         }
 
-        if (bitsPerPixel is not (8 or 24 or 32))
+        if (header.BitsPerPixel is not (8 or 24 or 32))
         {
             throw new PdfUnsupportedFeatureException(
                 "BMP pixel depth",
-                $"the file states {bitsPerPixel} bits per pixel; SharpCorePDF reads eight bit palettes and twenty-four or "
+                $"the file states {header.BitsPerPixel} bits per pixel; SharpCorePDF reads eight bit palettes and twenty-four or "
                 + "thirty-two bit colour. Re-save the image as a 24 or 32 bit BMP.");
         }
 
-        var topDown = heightField < 0;
-        var height = Math.Abs(heightField);
-        var rowStride = (int)(((((long)width * bitsPerPixel) + 31) / 32) * 4);
-        var end = pixelOffset + ((long)rowStride * height);
+        header.TopDown = header.HeightField < 0;
+        header.Height = Math.Abs(header.HeightField);
+        header.RowStride = (int)(((((long)header.Width * header.BitsPerPixel) + 31) / 32) * 4);
+        var end = header.PixelOffset + ((long)header.RowStride * header.Height);
 
-        if (pixelOffset < FileHeaderLength + headerSize || end > span.Length)
+        if (header.PixelOffset < FileHeaderLength + header.HeaderSize || end > data.Length)
         {
             throw new ArgumentException(
-                $"The BMP states {rowStride} byte rows for {height} rows at offset {pixelOffset}, which runs past the "
-                + $"{span.Length} bytes of the file.",
+                $"The BMP states {header.RowStride} byte rows for {header.Height} rows at offset {header.PixelOffset}, which runs past the "
+                + $"{data.Length} bytes of the file.",
                 nameof(data));
         }
+    }
 
-        var palette = bitsPerPixel == 8 ? ReadPalette(span, FileHeaderLength + headerSize, colorsUsed) : null;
-        var samples = new byte[width * height * ComponentsPerPixel];
+    private static byte[] DecodePixels(ReadOnlySpan<byte> span, BmpHeader header, byte[]? palette)
+    {
+        var samples = new byte[header.Width * header.Height * ComponentsPerPixel];
 
-        for (var row = 0; row < height; row++)
+        for (var row = 0; row < header.Height; row++)
         {
             // A positive height stores the bottom row first; a negative one stores the top row first.
-            var source = pixelOffset + ((topDown ? row : height - 1 - row) * rowStride);
-            var target = row * width * ComponentsPerPixel;
+            var source = header.PixelOffset + ((header.TopDown ? row : header.Height - 1 - row) * header.RowStride);
+            var target = row * header.Width * ComponentsPerPixel;
 
-            for (var column = 0; column < width; column++)
+            for (var column = 0; column < header.Width; column++)
             {
-                switch (bitsPerPixel)
-                {
-                    case 8:
-                        var entry = span[source + column];
-                        samples[target + (column * 3)] = palette![entry * 3];
-                        samples[target + (column * 3) + 1] = palette[(entry * 3) + 1];
-                        samples[target + (column * 3) + 2] = palette[(entry * 3) + 2];
-                        break;
-
-                    case 24:
-                        samples[target + (column * 3)] = span[source + (column * 3) + 2];
-                        samples[target + (column * 3) + 1] = span[source + (column * 3) + 1];
-                        samples[target + (column * 3) + 2] = span[source + (column * 3)];
-                        break;
-
-                    default:
-                        // The fourth byte of a 32 bit pixel is unused padding unless a mask names it.
-                        samples[target + (column * 3)] = span[source + (column * 4) + 2];
-                        samples[target + (column * 3) + 1] = span[source + (column * 4) + 1];
-                        samples[target + (column * 3) + 2] = span[source + (column * 4)];
-                        break;
-                }
+                WritePixel(span, samples, target, source, column, header.BitsPerPixel, palette);
             }
         }
 
-        var scale = EmbeddedImage.PointsPerCentimetre * 100d;
+        return samples;
+    }
 
-        return new BmpImage(
-            width,
-            height,
-            EmbeddedImage.CompressWithPredictor(samples, width, ComponentsPerPixel),
-            pixelsPerMeterX > 0 ? width * scale / pixelsPerMeterX : null,
-            pixelsPerMeterY > 0 ? height * scale / pixelsPerMeterY : null);
+    private static void WritePixel(
+        ReadOnlySpan<byte> span,
+        byte[] samples,
+        int target,
+        int source,
+        int column,
+        int bitsPerPixel,
+        byte[]? palette)
+    {
+        switch (bitsPerPixel)
+        {
+            case 8:
+                var entry = span[source + column];
+                samples[target + (column * 3)] = palette![entry * 3];
+                samples[target + (column * 3) + 1] = palette[(entry * 3) + 1];
+                samples[target + (column * 3) + 2] = palette[(entry * 3) + 2];
+                break;
+
+            case 24:
+                samples[target + (column * 3)] = span[source + (column * 3) + 2];
+                samples[target + (column * 3) + 1] = span[source + (column * 3) + 1];
+                samples[target + (column * 3) + 2] = span[source + (column * 3)];
+                break;
+
+            default:
+                // The fourth byte of a 32 bit pixel is unused padding unless a mask names it.
+                samples[target + (column * 3)] = span[source + (column * 4) + 2];
+                samples[target + (column * 3) + 1] = span[source + (column * 4) + 1];
+                samples[target + (column * 3) + 2] = span[source + (column * 4)];
+                break;
+        }
     }
 
     /// <summary>Reads the palette of an eight bit image.</summary>

@@ -73,11 +73,17 @@ internal sealed class JpegDecoder
 
     private bool Run(int maxBytes, out byte[]? pixels, out string? format, out int width, out int height)
     {
-        pixels = null;
-        format = null;
-        width = 0;
-        height = 0;
+        var output = new DecodeOutput();
+        var success = RunCore(maxBytes, output);
+        pixels = output.Pixels;
+        format = output.Format;
+        width = output.Width;
+        height = output.Height;
+        return success;
+    }
 
+    private bool RunCore(int maxBytes, DecodeOutput output)
+    {
         var span = data.Span;
 
         if (span.Length < 4 || span[0] != 0xFF || span[1] != 0xD8)
@@ -86,6 +92,57 @@ internal sealed class JpegDecoder
         }
 
         var offset = 2;
+
+        while (TryReadNextMarker(span, ref offset, out var marker))
+        {
+            if (offset + 2 > span.Length)
+            {
+                return false;
+            }
+
+            var length = (span[offset] << 8) | span[offset + 1];
+
+            if (length < 2 || offset + length > span.Length)
+            {
+                return false;
+            }
+
+            var segment = span.Slice(offset + 2, length - 2);
+            var result = ProcessSegment(marker, segment, offset + length, maxBytes, ref offset, output);
+
+            if (result == SegmentResult.ReturnFalse)
+            {
+                return false;
+            }
+
+            if (result == SegmentResult.ReturnFormatState)
+            {
+                return output.Format is not null;
+            }
+        }
+
+        if (!progressive || !ReconstructProgressive())
+        {
+            return false;
+        }
+
+        var built = BuildOutput(maxBytes, out var pixels, out var format);
+        output.Pixels = pixels;
+        output.Format = format;
+
+        if (!built)
+        {
+            return false;
+        }
+
+        output.Width = width;
+        output.Height = height;
+        return true;
+    }
+
+    private static bool TryReadNextMarker(ReadOnlySpan<byte> span, ref int offset, out byte marker)
+    {
+        marker = 0;
 
         while (offset + 1 < span.Length)
         {
@@ -102,14 +159,14 @@ internal sealed class JpegDecoder
 
             if (offset >= span.Length)
             {
-                break;
+                return false;
             }
 
-            var marker = span[offset++];
+            marker = span[offset++];
 
             if (marker == 0xD9)
             {
-                break;
+                return false;
             }
 
             if (marker is 0x01 or (>= 0xD0 and <= 0xD7))
@@ -117,120 +174,134 @@ internal sealed class JpegDecoder
                 continue;
             }
 
-            if (offset + 2 > span.Length)
-            {
-                return false;
-            }
-
-            var length = (span[offset] << 8) | span[offset + 1];
-
-            if (length < 2 || offset + length > span.Length)
-            {
-                return false;
-            }
-
-            var segment = span.Slice(offset + 2, length - 2);
-
-            switch (marker)
-            {
-                case 0xDB:
-                    if (!ParseQuantisation(segment))
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xC4:
-                    if (!ParseHuffman(segment))
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xC0:
-                case 0xC1:
-                    if (!ParseFrame(segment))
-                    {
-                        return false;
-                    }
-
-                    if (IsAboveBudget(maxBytes, out format, out width, out height))
-                    {
-                        return format is not null;
-                    }
-
-                    if (!WorkingBuffersFit())
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xC2:
-                    progressive = true;
-
-                    if (!ParseFrame(segment))
-                    {
-                        return false;
-                    }
-
-                    if (IsAboveBudget(maxBytes, out format, out width, out height))
-                    {
-                        return format is not null;
-                    }
-
-                    if (!WorkingBuffersFit())
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xDD:
-                    if (segment.Length < 2)
-                    {
-                        return false;
-                    }
-
-                    restartInterval = (segment[0] << 8) | segment[1];
-                    break;
-                case 0xEE:
-                    ParseAdobe(segment);
-                    break;
-                case 0xDA:
-                    if (!ParseScan(segment))
-                    {
-                        return false;
-                    }
-
-                    if (!progressive)
-                    {
-                        if (!DecodeScan(offset + length, maxBytes, out pixels, out format, out width, out height))
-                        {
-                            return false;
-                        }
-
-                        return format is not null;
-                    }
-
-                    if (!DecodeProgressiveScan(offset + length, out var nextOffset))
-                    {
-                        return false;
-                    }
-
-                    offset = nextOffset;
-                    continue;
-            }
-
-            offset += length;
+            return true;
         }
 
-        if (!progressive || !ReconstructProgressive() || !BuildOutput(maxBytes, out pixels, out format))
+        return false;
+    }
+
+    private SegmentResult ProcessSegment(
+        byte marker,
+        ReadOnlySpan<byte> segment,
+        int nextOffset,
+        int maxBytes,
+        ref int offset,
+        DecodeOutput output)
+    {
+        switch (marker)
         {
-            return false;
+            case 0xDB:
+                if (!ParseQuantisation(segment))
+                {
+                    return SegmentResult.ReturnFalse;
+                }
+
+                break;
+            case 0xC4:
+                if (!ParseHuffman(segment))
+                {
+                    return SegmentResult.ReturnFalse;
+                }
+
+                break;
+            case 0xC0:
+            case 0xC1:
+                return ProcessFrameSegment(segment, nextOffset, maxBytes, false, ref offset, output);
+            case 0xC2:
+                return ProcessFrameSegment(segment, nextOffset, maxBytes, true, ref offset, output);
+            case 0xDD:
+                if (segment.Length < 2)
+                {
+                    return SegmentResult.ReturnFalse;
+                }
+
+                restartInterval = (segment[0] << 8) | segment[1];
+                break;
+            case 0xEE:
+                ParseAdobe(segment);
+                break;
+            case 0xDA:
+                return ProcessScanSegment(segment, nextOffset, maxBytes, ref offset, output);
+            default:
+                offset = nextOffset;
+                return SegmentResult.Continue;
         }
 
-        width = this.width;
-        height = this.height;
-        return true;
+        offset = nextOffset;
+        return SegmentResult.Continue;
+    }
+
+    private SegmentResult ProcessFrameSegment(
+        ReadOnlySpan<byte> segment,
+        int nextOffset,
+        int maxBytes,
+        bool progressiveScan,
+        ref int offset,
+        DecodeOutput output)
+    {
+        if (progressiveScan)
+        {
+            progressive = true;
+        }
+
+        if (!ParseFrame(segment))
+        {
+            return SegmentResult.ReturnFalse;
+        }
+
+        if (IsAboveBudget(maxBytes, out var format, out var measuredWidth, out var measuredHeight))
+        {
+            output.Format = format;
+            output.Width = measuredWidth;
+            output.Height = measuredHeight;
+            return SegmentResult.ReturnFormatState;
+        }
+
+        if (!WorkingBuffersFit())
+        {
+            return SegmentResult.ReturnFalse;
+        }
+
+        offset = nextOffset;
+        return SegmentResult.Continue;
+    }
+
+    private SegmentResult ProcessScanSegment(
+        ReadOnlySpan<byte> segment,
+        int nextOffset,
+        int maxBytes,
+        ref int offset,
+        DecodeOutput output)
+    {
+        if (!ParseScan(segment))
+        {
+            return SegmentResult.ReturnFalse;
+        }
+
+        if (progressive)
+        {
+            if (!DecodeProgressiveScan(nextOffset, out var progressiveOffset))
+            {
+                return SegmentResult.ReturnFalse;
+            }
+
+            offset = progressiveOffset;
+            return SegmentResult.Continue;
+        }
+
+        var decoded = DecodeScan(
+            nextOffset,
+            maxBytes,
+            out var pixels,
+            out var format,
+            out var decodedWidth,
+            out var decodedHeight);
+        output.Pixels = pixels;
+        output.Format = format;
+        output.Width = decodedWidth;
+        output.Height = decodedHeight;
+
+        return decoded ? SegmentResult.ReturnFormatState : SegmentResult.ReturnFalse;
     }
 
     private static double[] CreateCosines()
@@ -513,6 +584,24 @@ internal sealed class JpegDecoder
         }
     }
 
+    private enum SegmentResult
+    {
+        Continue,
+        ReturnFalse,
+        ReturnFormatState,
+    }
+
+    private sealed class DecodeOutput
+    {
+        public byte[]? Pixels { get; set; }
+
+        public string? Format { get; set; }
+
+        public int Width { get; set; }
+
+        public int Height { get; set; }
+    }
+
     private sealed class JpegComponent
     {
         public int Id { get; init; }
@@ -558,16 +647,32 @@ internal sealed class JpegDecoder
         var mcuColumns = (this.width + mcuWidth - 1) / mcuWidth;
         var mcuRows = (this.height + mcuHeight - 1) / mcuHeight;
 
+        InitializePlanes(mcuColumns, mcuRows);
+
+        var bits = new JpegBits(data.Span, scanStart);
+        var coefficients = new int[64];
+        var samples = new byte[64];
+
+        if (!DecodeMcuGrid(ref bits, mcuColumns, mcuRows, coefficients, samples))
+        {
+            return false;
+        }
+
+        return BuildOutput(maxBytes, out pixels, out format);
+    }
+
+    private void InitializePlanes(int mcuColumns, int mcuRows)
+    {
         foreach (var component in components)
         {
             component.Stride = mcuColumns * 8 * component.H;
             component.Plane = new byte[component.Stride * mcuRows * 8 * component.V];
             component.Predictor = 0;
         }
+    }
 
-        var bits = new JpegBits(data.Span, scanStart);
-        var coefficients = new int[64];
-        var samples = new byte[64];
+    private bool DecodeMcuGrid(ref JpegBits bits, int mcuColumns, int mcuRows, int[] coefficients, byte[] samples)
+    {
         var mcu = 0;
         var total = mcuColumns * mcuRows;
 
@@ -575,48 +680,65 @@ internal sealed class JpegDecoder
         {
             for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
             {
-                foreach (var component in components)
+                if (!DecodeMcuBlocks(ref bits, mcuX, mcuY, coefficients, samples))
                 {
-                    for (var vertical = 0; vertical < component.V; vertical++)
-                    {
-                        for (var horizontal = 0; horizontal < component.H; horizontal++)
-                        {
-                            if (!DecodeBlock(ref bits, component, coefficients, samples))
-                            {
-                                return false;
-                            }
-
-                            var x = (mcuX * 8 * component.H) + (horizontal * 8);
-                            var y = (mcuY * 8 * component.V) + (vertical * 8);
-
-                            for (var row = 0; row < 8; row++)
-                            {
-                                samples
-                                    .AsSpan(row * 8, 8)
-                                    .CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
-                            }
-                        }
-                    }
+                    return false;
                 }
 
                 mcu++;
 
-                if (restartInterval > 0 && mcu % restartInterval == 0 && mcu < total)
+                if (restartInterval <= 0 || mcu % restartInterval != 0 || mcu >= total)
                 {
-                    if (!bits.TryReadRestart())
+                    continue;
+                }
+
+                if (!bits.TryReadRestart())
+                {
+                    return false;
+                }
+
+                ResetPredictors(components);
+            }
+        }
+
+        return true;
+    }
+
+    private bool DecodeMcuBlocks(ref JpegBits bits, int mcuX, int mcuY, int[] coefficients, byte[] samples)
+    {
+        foreach (var component in components)
+        {
+            for (var vertical = 0; vertical < component.V; vertical++)
+            {
+                for (var horizontal = 0; horizontal < component.H; horizontal++)
+                {
+                    if (!DecodeBlock(ref bits, component, coefficients, samples))
                     {
                         return false;
                     }
 
-                    foreach (var component in components)
+                    var x = (mcuX * 8 * component.H) + (horizontal * 8);
+                    var y = (mcuY * 8 * component.V) + (vertical * 8);
+
+                    for (var row = 0; row < 8; row++)
                     {
-                        component.Predictor = 0;
+                        samples
+                            .AsSpan(row * 8, 8)
+                            .CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
                     }
                 }
             }
         }
 
-        return BuildOutput(maxBytes, out pixels, out format);
+        return true;
+    }
+
+    private static void ResetPredictors(JpegComponent[] targets)
+    {
+        foreach (var component in targets)
+        {
+            component.Predictor = 0;
+        }
     }
 
     private bool ReconstructProgressive()
@@ -636,34 +758,54 @@ internal sealed class JpegDecoder
                 return false;
             }
 
-            component.Stride = mcuColumns * 8 * component.H;
-            component.Plane = new byte[component.Stride * mcuRows * 8 * component.V];
-
-            for (var blockY = 0; blockY < component.BlocksY; blockY++)
-            {
-                for (var blockX = 0; blockX < component.BlocksX; blockX++)
-                {
-                    var coefficients = component.Coefficients.AsSpan(((blockY * component.BlocksX) + blockX) * 64, 64);
-
-                    for (var index = 0; index < 64; index++)
-                    {
-                        coefficients[index] *= quant[index];
-                    }
-
-                    Idct(coefficients, samples);
-
-                    var x = blockX * 8;
-                    var y = blockY * 8;
-
-                    for (var row = 0; row < 8; row++)
-                    {
-                        samples.AsSpan(row * 8, 8).CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
-                    }
-                }
-            }
+            ReconstructComponent(component, quant, mcuColumns, mcuRows, samples);
         }
 
         return true;
+    }
+
+    private static void ReconstructComponent(
+        JpegComponent component,
+        int[] quant,
+        int mcuColumns,
+        int mcuRows,
+        byte[] samples)
+    {
+        component.Stride = mcuColumns * 8 * component.H;
+        component.Plane = new byte[component.Stride * mcuRows * 8 * component.V];
+
+        for (var blockY = 0; blockY < component.BlocksY; blockY++)
+        {
+            for (var blockX = 0; blockX < component.BlocksX; blockX++)
+            {
+                ReconstructBlock(component, quant, blockY, blockX, samples);
+            }
+        }
+    }
+
+    private static void ReconstructBlock(
+        JpegComponent component,
+        int[] quant,
+        int blockY,
+        int blockX,
+        byte[] samples)
+    {
+        var coefficients = component.Coefficients.AsSpan(((blockY * component.BlocksX) + blockX) * 64, 64);
+
+        for (var index = 0; index < 64; index++)
+        {
+            coefficients[index] *= quant[index];
+        }
+
+        Idct(coefficients, samples);
+
+        var x = blockX * 8;
+        var y = blockY * 8;
+
+        for (var row = 0; row < 8; row++)
+        {
+            samples.AsSpan(row * 8, 8).CopyTo(component.Plane.AsSpan(((y + row) * component.Stride) + x));
+        }
     }
 
     private bool DecodeProgressiveScan(int dataStart, out int nextOffset)
@@ -674,97 +816,131 @@ internal sealed class JpegDecoder
         var mcuColumns = (width + mcuWidth - 1) / mcuWidth;
         var mcuRows = (height + mcuHeight - 1) / mcuHeight;
 
-        foreach (var component in components)
-        {
-            if (component.Coefficients.Length == 0)
-            {
-                component.BlocksX = mcuColumns * component.H;
-                component.BlocksY = mcuRows * component.V;
-                component.Coefficients = new int[component.BlocksX * component.BlocksY * 64];
-            }
-        }
+        EnsureCoefficientBuffers(mcuColumns, mcuRows);
 
         var bits = new JpegBits(data.Span, dataStart);
         eobRun = 0;
-        var mcu = 0;
 
-        if (scanComponents.Length == 1)
+        var decoded = scanComponents.Length == 1
+            ? DecodeProgressiveSingleScan(ref bits, scanComponents[0])
+            : DecodeProgressiveInterleavedScan(ref bits, mcuColumns, mcuRows);
+
+        if (!decoded)
         {
-            var component = scanComponents[0];
-            var total = component.BlocksX * component.BlocksY;
-
-            for (var blockY = 0; blockY < component.BlocksY; blockY++)
-            {
-                for (var blockX = 0; blockX < component.BlocksX; blockX++)
-                {
-                    if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
-                    {
-                        return false;
-                    }
-
-                    mcu++;
-
-                    if (restartInterval > 0 && mcu % restartInterval == 0 && mcu < total)
-                    {
-                        if (!bits.TryReadRestart())
-                        {
-                            return false;
-                        }
-
-                        component.Predictor = 0;
-                        eobRun = 0;
-                    }
-                }
-            }
-        }
-        else
-        {
-            var total = mcuColumns * mcuRows;
-
-            for (var mcuY = 0; mcuY < mcuRows; mcuY++)
-            {
-                for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
-                {
-                    foreach (var component in scanComponents)
-                    {
-                        for (var vertical = 0; vertical < component.V; vertical++)
-                        {
-                            for (var horizontal = 0; horizontal < component.H; horizontal++)
-                            {
-                                var blockY = (mcuY * component.V) + vertical;
-                                var blockX = (mcuX * component.H) + horizontal;
-
-                                if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
-                                {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-
-                    mcu++;
-
-                    if (restartInterval > 0 && mcu % restartInterval == 0 && mcu < total)
-                    {
-                        if (!bits.TryReadRestart())
-                        {
-                            return false;
-                        }
-
-                        foreach (var component in scanComponents)
-                        {
-                            component.Predictor = 0;
-                        }
-
-                        eobRun = 0;
-                    }
-                }
-            }
+            return false;
         }
 
         nextOffset = bits.Position;
         return true;
     }
+
+    private void EnsureCoefficientBuffers(int mcuColumns, int mcuRows)
+    {
+        foreach (var component in components)
+        {
+            if (component.Coefficients.Length != 0)
+            {
+                continue;
+            }
+
+            component.BlocksX = mcuColumns * component.H;
+            component.BlocksY = mcuRows * component.V;
+            component.Coefficients = new int[component.BlocksX * component.BlocksY * 64];
+        }
+    }
+
+    private bool DecodeProgressiveSingleScan(ref JpegBits bits, JpegComponent component)
+    {
+        var total = component.BlocksX * component.BlocksY;
+        var mcu = 0;
+
+        for (var blockY = 0; blockY < component.BlocksY; blockY++)
+        {
+            for (var blockX = 0; blockX < component.BlocksX; blockX++)
+            {
+                if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
+                {
+                    return false;
+                }
+
+                mcu++;
+
+                if (!ShouldRestart(mcu, total))
+                {
+                    continue;
+                }
+
+                if (!bits.TryReadRestart())
+                {
+                    return false;
+                }
+
+                component.Predictor = 0;
+                eobRun = 0;
+            }
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveInterleavedScan(ref JpegBits bits, int mcuColumns, int mcuRows)
+    {
+        var total = mcuColumns * mcuRows;
+        var mcu = 0;
+
+        for (var mcuY = 0; mcuY < mcuRows; mcuY++)
+        {
+            for (var mcuX = 0; mcuX < mcuColumns; mcuX++)
+            {
+                if (!DecodeProgressiveMcu(ref bits, mcuX, mcuY))
+                {
+                    return false;
+                }
+
+                mcu++;
+
+                if (!ShouldRestart(mcu, total))
+                {
+                    continue;
+                }
+
+                if (!bits.TryReadRestart())
+                {
+                    return false;
+                }
+
+                ResetPredictors(scanComponents);
+                eobRun = 0;
+            }
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveMcu(ref JpegBits bits, int mcuX, int mcuY)
+    {
+        foreach (var component in scanComponents)
+        {
+            for (var vertical = 0; vertical < component.V; vertical++)
+            {
+                for (var horizontal = 0; horizontal < component.H; horizontal++)
+                {
+                    var blockY = (mcuY * component.V) + vertical;
+                    var blockX = (mcuX * component.H) + horizontal;
+
+                    if (!DecodeProgressiveBlock(ref bits, component, blockY, blockX))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private bool ShouldRestart(int mcu, int total) =>
+        restartInterval > 0 && mcu % restartInterval == 0 && mcu < total;
 
     private bool DecodeProgressiveBlock(ref JpegBits bits, JpegComponent component, int blockY, int blockX)
     {
@@ -772,44 +948,9 @@ internal sealed class JpegDecoder
 
         if (scanStart == 0)
         {
-            if (scanHigh == 0)
-            {
-                var dcTable = dcTables[component.DcTable];
-
-                if (dcTable is null || !dcTable.TryRead(ref bits, out var size) || size > 11)
-                {
-                    return false;
-                }
-
-                var difference = 0;
-
-                if (size > 0)
-                {
-                    if (!bits.ReadBits(size, out var value))
-                    {
-                        return false;
-                    }
-
-                    difference = Extend(value, size);
-                }
-
-                component.Predictor += difference;
-                block[0] = component.Predictor * (1 << scanLow);
-                return true;
-            }
-
-            // DC refinement: the bit is the next magnitude bit of the coefficient.
-            if (!bits.TryReadBit(out var refinement))
-            {
-                return false;
-            }
-
-            if (refinement != 0)
-            {
-                block[0] |= 1 << scanLow;
-            }
-
-            return true;
+            return scanHigh == 0
+                ? DecodeProgressiveDc(ref bits, component, block)
+                : DecodeProgressiveDcRefinement(ref bits, block);
         }
 
         var acTable = acTables[component.AcTable];
@@ -819,75 +960,111 @@ internal sealed class JpegDecoder
             return false;
         }
 
-        if (scanHigh == 0)
+        return scanHigh == 0
+            ? DecodeProgressiveAc(ref bits, acTable, block)
+            : DecodeProgressiveAcRefinement(ref bits, acTable, block);
+    }
+
+    private bool DecodeProgressiveDc(ref JpegBits bits, JpegComponent component, Span<int> block)
+    {
+        var dcTable = dcTables[component.DcTable];
+
+        if (dcTable is null || !dcTable.TryRead(ref bits, out var size) || size > 11)
         {
-            if (eobRun > 0)
-            {
-                eobRun--;
-                return true;
-            }
-
-            var index = scanStart;
-
-            while (index <= scanEnd)
-            {
-                if (!acTable.TryRead(ref bits, out var symbol))
-                {
-                    return false;
-                }
-
-                var run = symbol >> 4;
-                var size = symbol & 15;
-
-                if (size == 0)
-                {
-                    if (run == 15)
-                    {
-                        index += 16;
-                        continue;
-                    }
-
-                    eobRun = 1 << run;
-
-                    if (run > 0)
-                    {
-                        if (!bits.ReadBits(run, out var extra))
-                        {
-                            return false;
-                        }
-
-                        eobRun += extra;
-                    }
-
-                    // The run counts the current block; the rest are the ones that follow it.
-                    eobRun--;
-                    return true;
-                }
-
-                index += run;
-
-                if (index > scanEnd || !bits.ReadBits(size, out var value))
-                {
-                    return false;
-                }
-
-                block[ZigZag[index]] = Extend(value, size) * (1 << scanLow);
-                index++;
-            }
-
-            return true;
+            return false;
         }
 
-        // AC refinement: the bits of the coefficients a previous scan stated, plus new ones at this level.
-        if (eobRun > 0)
+        var difference = 0;
+
+        if (size > 0)
         {
-            if (!RefineBand(ref bits, block, scanStart))
+            if (!bits.ReadBits(size, out var value))
             {
                 return false;
             }
 
+            difference = Extend(value, size);
+        }
+
+        component.Predictor += difference;
+        block[0] = component.Predictor * (1 << scanLow);
+        return true;
+    }
+
+    private bool DecodeProgressiveDcRefinement(ref JpegBits bits, Span<int> block)
+    {
+        // DC refinement: the bit is the next magnitude bit of the coefficient.
+        if (!bits.TryReadBit(out var refinement))
+        {
+            return false;
+        }
+
+        if (refinement != 0)
+        {
+            block[0] |= 1 << scanLow;
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveAc(ref JpegBits bits, JpegHuffman acTable, Span<int> block)
+    {
+        if (eobRun > 0)
+        {
             eobRun--;
             return true;
+        }
+
+        var index = scanStart;
+
+        while (index <= scanEnd)
+        {
+            if (!acTable.TryRead(ref bits, out var symbol))
+            {
+                return false;
+            }
+
+            var run = symbol >> 4;
+            var size = symbol & 15;
+
+            if (size == 0)
+            {
+                if (run == 15)
+                {
+                    index += 16;
+                    continue;
+                }
+
+                if (!TryStartEobRun(ref bits, run))
+                {
+                    return false;
+                }
+
+                // The run counts the current block; the rest are the ones that follow it.
+                eobRun--;
+                return true;
+            }
+
+            index += run;
+
+            if (index > scanEnd || !bits.ReadBits(size, out var value))
+            {
+                return false;
+            }
+
+            block[ZigZag[index]] = Extend(value, size) * (1 << scanLow);
+            index++;
+        }
+
+        return true;
+    }
+
+    private bool DecodeProgressiveAcRefinement(ref JpegBits bits, JpegHuffman acTable, Span<int> block)
+    {
+        // AC refinement: the bits of the coefficients a previous scan stated, plus new ones at this level.
+        if (eobRun > 0)
+        {
+            return RefineBandAndCountDown(ref bits, block, scanStart);
         }
 
         var position = scanStart;
@@ -902,100 +1079,132 @@ internal sealed class JpegDecoder
             var run = symbol >> 4;
             var size = symbol & 15;
 
-            if (size == 0)
+            if (size != 0)
             {
-                if (run < 15)
+                if (size != 1 || !PlaceNewCoefficient(ref bits, block, run, ref position))
                 {
-                    eobRun = 1 << run;
-
-                    if (run > 0)
-                    {
-                        if (!bits.ReadBits(run, out var extra))
-                        {
-                            return false;
-                        }
-
-                        eobRun += extra;
-                    }
-
-                    if (!RefineBand(ref bits, block, position))
-                    {
-                        return false;
-                    }
-
-                    eobRun--;
-                    return true;
-                }
-
-                // ZRL: sixteen zero coefficients, the nonzero ones refined on the way past.
-                var remaining = 16;
-
-                while (remaining > 0 && position <= scanEnd)
-                {
-                    if (block[ZigZag[position]] != 0)
-                    {
-                        if (!Refine(ref bits, block, position))
-                        {
-                            return false;
-                        }
-                    }
-                    else
-                    {
-                        remaining--;
-                    }
-
-                    position++;
+                    return false;
                 }
 
                 continue;
             }
 
-            if (size != 1)
+            if (run < 15)
             {
-                return false;
-            }
-
-            // The sign bit precedes the correction bits of the coefficients the run passes over.
-            if (!bits.TryReadBit(out var sign))
-            {
-                return false;
-            }
-
-            var newCoefficient = sign != 0 ? 1 << scanLow : -(1 << scanLow);
-
-            // Skip the run's zero coefficients, but refine every nonzero one after them — a nonzero
-            // coefficient does not consume the run, and its correction bit precedes the new coefficient.
-            while (position <= scanEnd)
-            {
-                if (block[ZigZag[position]] != 0)
+                if (!TryStartEobRun(ref bits, run)
+                    || !RefineBand(ref bits, block, position))
                 {
-                    if (!Refine(ref bits, block, position))
-                    {
-                        return false;
-                    }
-                }
-                else
-                {
-                    if (run == 0)
-                    {
-                        break;
-                    }
-
-                    run--;
+                    return false;
                 }
 
-                position++;
+                eobRun--;
+                return true;
             }
 
-            if (position > scanEnd)
+            // ZRL: sixteen zero coefficients, the nonzero ones refined on the way past.
+            if (!RefineZeroRun(ref bits, block, ref position))
             {
                 return false;
             }
+        }
 
-            block[ZigZag[position]] = newCoefficient;
+        return true;
+    }
+
+    private bool RefineBandAndCountDown(ref JpegBits bits, Span<int> block, int start)
+    {
+        if (!RefineBand(ref bits, block, start))
+        {
+            return false;
+        }
+
+        eobRun--;
+        return true;
+    }
+
+    private bool TryStartEobRun(ref JpegBits bits, int run)
+    {
+        eobRun = 1 << run;
+
+        if (run == 0)
+        {
+            return true;
+        }
+
+        if (!bits.ReadBits(run, out var extra))
+        {
+            return false;
+        }
+
+        eobRun += extra;
+        return true;
+    }
+
+    private bool RefineZeroRun(ref JpegBits bits, Span<int> block, ref int position)
+    {
+        var remaining = 16;
+
+        while (remaining > 0 && position <= scanEnd)
+        {
+            if (block[ZigZag[position]] != 0)
+            {
+                if (!Refine(ref bits, block, position))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                remaining--;
+            }
+
             position++;
         }
 
+        return true;
+    }
+
+    private bool PlaceNewCoefficient(ref JpegBits bits, Span<int> block, int run, ref int position)
+    {
+        // The sign bit precedes the correction bits of the coefficients the run passes over.
+        if (!bits.TryReadBit(out var sign))
+        {
+            return false;
+        }
+
+        var newCoefficient = sign != 0 ? 1 << scanLow : -(1 << scanLow);
+
+        // Skip the run's zero coefficients, but refine every nonzero one after them — a nonzero
+        // coefficient does not consume the run, and its correction bit precedes the new coefficient.
+        while (position <= scanEnd)
+        {
+            if (block[ZigZag[position]] != 0)
+            {
+                if (!Refine(ref bits, block, position))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                if (run == 0)
+                {
+                    break;
+                }
+
+                run--;
+            }
+
+            position++;
+        }
+
+        if (position > scanEnd)
+        {
+            return false;
+        }
+
+        block[ZigZag[position]] = newCoefficient;
+        position++;
         return true;
     }
 
@@ -1040,6 +1249,23 @@ internal sealed class JpegDecoder
 
         Array.Clear(coefficients);
 
+        if (!DecodeBaselineDc(ref bits, component, dcTable, quant, coefficients)
+            || !DecodeBaselineAc(ref bits, acTable, quant, coefficients))
+        {
+            return false;
+        }
+
+        Idct(coefficients, samples);
+        return true;
+    }
+
+    private static bool DecodeBaselineDc(
+        ref JpegBits bits,
+        JpegComponent component,
+        JpegHuffman dcTable,
+        int[] quant,
+        int[] coefficients)
+    {
         if (!dcTable.TryRead(ref bits, out var size) || size > 11)
         {
             return false;
@@ -1059,7 +1285,11 @@ internal sealed class JpegDecoder
 
         component.Predictor += difference;
         coefficients[0] = component.Predictor * quant[0];
+        return true;
+    }
 
+    private static bool DecodeBaselineAc(ref JpegBits bits, JpegHuffman acTable, int[] quant, int[] coefficients)
+    {
         var index = 1;
 
         while (index < 64)
@@ -1094,7 +1324,6 @@ internal sealed class JpegDecoder
             index++;
         }
 
-        Idct(coefficients, samples);
         return true;
     }
 
@@ -1155,60 +1384,8 @@ internal sealed class JpegDecoder
         {
             for (var x = 0; x < width; x++)
             {
-                for (var component = 0; component < count; component++)
-                {
-                    var source = components[component];
-                    samples[component] = Sample(
-                        source.Plane,
-                        source.Stride,
-                        source.Stride == 0 ? 0 : source.Plane.Length / source.Stride,
-                        x,
-                        y,
-                        source.H,
-                        source.V,
-                        maxH,
-                        maxV);
-                }
-
-                if (count == 1)
-                {
-                    output[target++] = (byte)samples[0];
-                    continue;
-                }
-
-                if (count == 3)
-                {
-                    if (adobeTransform == 0)
-                    {
-                        output[target++] = (byte)samples[0];
-                        output[target++] = (byte)samples[1];
-                        output[target++] = (byte)samples[2];
-                        continue;
-                    }
-
-                    var cb = samples[1] - 128;
-                    var cr = samples[2] - 128;
-                    output[target++] = Clamp(samples[0] + (1.402 * cr));
-                    output[target++] = Clamp(samples[0] - (0.344136 * cb) - (0.714136 * cr));
-                    output[target++] = Clamp(samples[0] + (1.772 * cb));
-                    continue;
-                }
-
-                if (adobeTransform == 2)
-                {
-                    var cb = samples[1] - 128;
-                    var cr = samples[2] - 128;
-                    output[target++] = Clamp(255.0 - (samples[0] + (1.402 * cr)));
-                    output[target++] = Clamp(255.0 - (samples[0] - (0.344136 * cb) - (0.714136 * cr)));
-                    output[target++] = Clamp(255.0 - (samples[0] + (1.772 * cb)));
-                    output[target++] = (byte)samples[3];
-                    continue;
-                }
-
-                output[target++] = (byte)samples[0];
-                output[target++] = (byte)samples[1];
-                output[target++] = (byte)samples[2];
-                output[target++] = (byte)samples[3];
+                FillSamples(samples, x, y);
+                target = WritePixel(output, target, samples);
             }
         }
 
@@ -1216,22 +1393,81 @@ internal sealed class JpegDecoder
         return true;
     }
 
+    private void FillSamples(int[] samples, int x, int y)
+    {
+        for (var component = 0; component < samples.Length; component++)
+        {
+            samples[component] = Sample(components[component], x, y, maxH, maxV);
+        }
+    }
+
+    private int WritePixel(byte[] output, int target, int[] samples)
+    {
+        if (samples.Length == 1)
+        {
+            output[target] = (byte)samples[0];
+            return target + 1;
+        }
+
+        if (samples.Length == 3)
+        {
+            return WriteThreeComponentPixel(output, target, samples);
+        }
+
+        return WriteFourComponentPixel(output, target, samples);
+    }
+
+    private int WriteThreeComponentPixel(byte[] output, int target, int[] samples)
+    {
+        if (adobeTransform == 0)
+        {
+            output[target] = (byte)samples[0];
+            output[target + 1] = (byte)samples[1];
+            output[target + 2] = (byte)samples[2];
+            return target + 3;
+        }
+
+        var cb = samples[1] - 128;
+        var cr = samples[2] - 128;
+        output[target] = Clamp(samples[0] + (1.402 * cr));
+        output[target + 1] = Clamp(samples[0] - (0.344136 * cb) - (0.714136 * cr));
+        output[target + 2] = Clamp(samples[0] + (1.772 * cb));
+        return target + 3;
+    }
+
+    private int WriteFourComponentPixel(byte[] output, int target, int[] samples)
+    {
+        if (adobeTransform == 2)
+        {
+            var cb = samples[1] - 128;
+            var cr = samples[2] - 128;
+            output[target] = Clamp(255.0 - (samples[0] + (1.402 * cr)));
+            output[target + 1] = Clamp(255.0 - (samples[0] - (0.344136 * cb) - (0.714136 * cr)));
+            output[target + 2] = Clamp(255.0 - (samples[0] + (1.772 * cb)));
+            output[target + 3] = (byte)samples[3];
+            return target + 4;
+        }
+
+        output[target] = (byte)samples[0];
+        output[target + 1] = (byte)samples[1];
+        output[target + 2] = (byte)samples[2];
+        output[target + 3] = (byte)samples[3];
+        return target + 4;
+    }
+
     /// <summary>
     /// Reads one sample, upsampling a subsampled component with the 3:1 filter libjpeg calls fancy: an
     /// even output position takes three parts of its sample and one of the neighbour before it, an odd one
     /// three parts and one of the neighbour after it, rounded as libjpeg rounds.
     /// </summary>
-    private static int Sample(
-        byte[] plane,
-        int stride,
-        int rows,
-        int x,
-        int y,
-        int horizontal,
-        int vertical,
-        int maxH,
-        int maxV)
+    private static int Sample(JpegComponent source, int x, int y, int maxH, int maxV)
     {
+        var plane = source.Plane;
+        var stride = source.Stride;
+        var rows = stride == 0 ? 0 : plane.Length / stride;
+        var horizontal = source.H;
+        var vertical = source.V;
+
         if (horizontal == maxH && vertical == maxV)
         {
             return plane[(y * stride) + x];

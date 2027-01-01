@@ -98,45 +98,68 @@ internal static class SignatureValidator
 
         foreach (var item in array.Items)
         {
-            if (reader.ResolveDictionary(item) is not { } field || !walked.Add(field))
+            VisitField(reader, item, prefix, fields, seen, walked, depth);
+        }
+    }
+
+    /// <summary>Reads one node of the signature field tree.</summary>
+    /// <param name="reader">The opened document.</param>
+    /// <param name="item">The value of the node.</param>
+    /// <param name="prefix">The qualified name the parent contributes.</param>
+    /// <param name="fields">The list the signature fields are added to.</param>
+    /// <param name="seen">The signature dictionaries already added.</param>
+    /// <param name="walked">The fields already visited.</param>
+    /// <param name="depth">How deep the walk already is.</param>
+    private static void VisitField(
+        PdfFileReader reader,
+        PdfObject? item,
+        string prefix,
+        List<SignatureField> fields,
+        HashSet<PdfDictionary> seen,
+        HashSet<PdfDictionary> walked,
+        int depth)
+    {
+        if (reader.ResolveDictionary(item) is not { } field || !walked.Add(field))
+        {
+            return;
+        }
+
+        var qualified = CombineName(prefix, field.GetText("T"));
+        var kids = reader.ResolveArray(field.Get("Kids"));
+
+        if (field.GetName("FT") is null && kids is not null)
+        {
+            Walk(reader, kids, qualified, fields, seen, walked, depth + 1);
+
+            if (field.Get("V") is null)
             {
-                continue;
-            }
-
-            var name = field.GetText("T");
-            string qualified;
-
-            if (string.IsNullOrEmpty(name))
-            {
-                qualified = prefix;
-            }
-            else
-            {
-                qualified = string.IsNullOrEmpty(prefix) ? name : $"{prefix}.{name}";
-            }
-
-            var kids = reader.ResolveArray(field.Get("Kids"));
-
-            if (field.GetName("FT") is null && kids is not null)
-            {
-                Walk(reader, kids, qualified, fields, seen, walked, depth + 1);
-
-                if (field.Get("V") is null)
-                {
-                    continue;
-                }
-            }
-
-            if (!string.Equals(field.GetName("FT"), "Sig", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (reader.ResolveDictionary(field.Get("V")) is { } signature && seen.Add(signature))
-            {
-                fields.Add(new SignatureField(qualified, signature));
+                return;
             }
         }
+
+        if (!string.Equals(field.GetName("FT"), "Sig", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (reader.ResolveDictionary(field.Get("V")) is { } signature && seen.Add(signature))
+        {
+            fields.Add(new SignatureField(qualified, signature));
+        }
+    }
+
+    /// <summary>Joins the part of a name a node states to the name of its parent.</summary>
+    /// <param name="prefix">The qualified name the parent contributes.</param>
+    /// <param name="name">The part of the name the node states.</param>
+    /// <returns>The qualified name of the node.</returns>
+    private static string CombineName(string prefix, string? name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return prefix;
+        }
+
+        return string.IsNullOrEmpty(prefix) ? name : $"{prefix}.{name}";
     }
 
     /// <summary>Finds signature widgets that no form listing reaches.</summary>

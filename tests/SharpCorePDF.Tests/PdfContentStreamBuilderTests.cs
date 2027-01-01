@@ -190,11 +190,11 @@ public sealed class PdfContentStreamBuilderTests
         builder.SetAlpha(0.5, PdfBlendMode.Multiply);
         builder.SetAlpha(0.5, PdfBlendMode.Multiply);
 
-        Assert.Single(builder.Resources.ExtGStates);
-        Assert.Equal("GS1", builder.Resources.ExtGStates[0].Name);
-        Assert.Equal(0.5, builder.Resources.ExtGStates[0].Dictionary.GetNumber("ca"));
-        Assert.Equal(0.5, builder.Resources.ExtGStates[0].Dictionary.GetNumber("CA"));
-        Assert.Equal("Multiply", builder.Resources.ExtGStates[0].Dictionary.GetName("BM"));
+        var extGState = Assert.Single(builder.Resources.ExtGStates);
+        Assert.Equal("GS1", extGState.Name);
+        Assert.Equal(0.5, extGState.Dictionary.GetNumber("ca"));
+        Assert.Equal(0.5, extGState.Dictionary.GetNumber("CA"));
+        Assert.Equal("Multiply", extGState.Dictionary.GetName("BM"));
         Assert.Equal("/GS1 gs\n", Text(builder));
 
         builder.SetAlpha(0.25);
