@@ -73,11 +73,17 @@ internal sealed class JpegDecoder
 
     private bool Run(int maxBytes, out byte[]? pixels, out string? format, out int width, out int height)
     {
-        pixels = null;
-        format = null;
-        width = 0;
-        height = 0;
+        var output = new DecodeOutput();
+        var success = RunCore(maxBytes, output);
+        pixels = output.Pixels;
+        format = output.Format;
+        width = output.Width;
+        height = output.Height;
+        return success;
+    }
 
+    private bool RunCore(int maxBytes, DecodeOutput output)
+    {
         var span = data.Span;
 
         if (span.Length < 4 || span[0] != 0xFF || span[1] != 0xD8)
@@ -86,6 +92,57 @@ internal sealed class JpegDecoder
         }
 
         var offset = 2;
+
+        while (TryReadNextMarker(span, ref offset, out var marker))
+        {
+            if (offset + 2 > span.Length)
+            {
+                return false;
+            }
+
+            var length = (span[offset] << 8) | span[offset + 1];
+
+            if (length < 2 || offset + length > span.Length)
+            {
+                return false;
+            }
+
+            var segment = span.Slice(offset + 2, length - 2);
+            var result = ProcessSegment(marker, segment, offset + length, maxBytes, ref offset, output);
+
+            if (result == SegmentResult.ReturnFalse)
+            {
+                return false;
+            }
+
+            if (result == SegmentResult.ReturnFormatState)
+            {
+                return output.Format is not null;
+            }
+        }
+
+        if (!progressive || !ReconstructProgressive())
+        {
+            return false;
+        }
+
+        var built = BuildOutput(maxBytes, out var pixels, out var format);
+        output.Pixels = pixels;
+        output.Format = format;
+
+        if (!built)
+        {
+            return false;
+        }
+
+        output.Width = width;
+        output.Height = height;
+        return true;
+    }
+
+    private static bool TryReadNextMarker(ReadOnlySpan<byte> span, ref int offset, out byte marker)
+    {
+        marker = 0;
 
         while (offset + 1 < span.Length)
         {
@@ -102,14 +159,14 @@ internal sealed class JpegDecoder
 
             if (offset >= span.Length)
             {
-                break;
+                return false;
             }
 
-            var marker = span[offset++];
+            marker = span[offset++];
 
             if (marker == 0xD9)
             {
-                break;
+                return false;
             }
 
             if (marker is 0x01 or (>= 0xD0 and <= 0xD7))
@@ -117,120 +174,134 @@ internal sealed class JpegDecoder
                 continue;
             }
 
-            if (offset + 2 > span.Length)
-            {
-                return false;
-            }
-
-            var length = (span[offset] << 8) | span[offset + 1];
-
-            if (length < 2 || offset + length > span.Length)
-            {
-                return false;
-            }
-
-            var segment = span.Slice(offset + 2, length - 2);
-
-            switch (marker)
-            {
-                case 0xDB:
-                    if (!ParseQuantisation(segment))
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xC4:
-                    if (!ParseHuffman(segment))
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xC0:
-                case 0xC1:
-                    if (!ParseFrame(segment))
-                    {
-                        return false;
-                    }
-
-                    if (IsAboveBudget(maxBytes, out format, out width, out height))
-                    {
-                        return format is not null;
-                    }
-
-                    if (!WorkingBuffersFit())
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xC2:
-                    progressive = true;
-
-                    if (!ParseFrame(segment))
-                    {
-                        return false;
-                    }
-
-                    if (IsAboveBudget(maxBytes, out format, out width, out height))
-                    {
-                        return format is not null;
-                    }
-
-                    if (!WorkingBuffersFit())
-                    {
-                        return false;
-                    }
-
-                    break;
-                case 0xDD:
-                    if (segment.Length < 2)
-                    {
-                        return false;
-                    }
-
-                    restartInterval = (segment[0] << 8) | segment[1];
-                    break;
-                case 0xEE:
-                    ParseAdobe(segment);
-                    break;
-                case 0xDA:
-                    if (!ParseScan(segment))
-                    {
-                        return false;
-                    }
-
-                    if (!progressive)
-                    {
-                        if (!DecodeScan(offset + length, maxBytes, out pixels, out format, out width, out height))
-                        {
-                            return false;
-                        }
-
-                        return format is not null;
-                    }
-
-                    if (!DecodeProgressiveScan(offset + length, out var nextOffset))
-                    {
-                        return false;
-                    }
-
-                    offset = nextOffset;
-                    continue;
-            }
-
-            offset += length;
+            return true;
         }
 
-        if (!progressive || !ReconstructProgressive() || !BuildOutput(maxBytes, out pixels, out format))
+        return false;
+    }
+
+    private SegmentResult ProcessSegment(
+        byte marker,
+        ReadOnlySpan<byte> segment,
+        int nextOffset,
+        int maxBytes,
+        ref int offset,
+        DecodeOutput output)
+    {
+        switch (marker)
         {
-            return false;
+            case 0xDB:
+                if (!ParseQuantisation(segment))
+                {
+                    return SegmentResult.ReturnFalse;
+                }
+
+                break;
+            case 0xC4:
+                if (!ParseHuffman(segment))
+                {
+                    return SegmentResult.ReturnFalse;
+                }
+
+                break;
+            case 0xC0:
+            case 0xC1:
+                return ProcessFrameSegment(segment, nextOffset, maxBytes, false, ref offset, output);
+            case 0xC2:
+                return ProcessFrameSegment(segment, nextOffset, maxBytes, true, ref offset, output);
+            case 0xDD:
+                if (segment.Length < 2)
+                {
+                    return SegmentResult.ReturnFalse;
+                }
+
+                restartInterval = (segment[0] << 8) | segment[1];
+                break;
+            case 0xEE:
+                ParseAdobe(segment);
+                break;
+            case 0xDA:
+                return ProcessScanSegment(segment, nextOffset, maxBytes, ref offset, output);
+            default:
+                offset = nextOffset;
+                return SegmentResult.Continue;
         }
 
-        width = this.width;
-        height = this.height;
-        return true;
+        offset = nextOffset;
+        return SegmentResult.Continue;
+    }
+
+    private SegmentResult ProcessFrameSegment(
+        ReadOnlySpan<byte> segment,
+        int nextOffset,
+        int maxBytes,
+        bool progressiveScan,
+        ref int offset,
+        DecodeOutput output)
+    {
+        if (progressiveScan)
+        {
+            progressive = true;
+        }
+
+        if (!ParseFrame(segment))
+        {
+            return SegmentResult.ReturnFalse;
+        }
+
+        if (IsAboveBudget(maxBytes, out var format, out var measuredWidth, out var measuredHeight))
+        {
+            output.Format = format;
+            output.Width = measuredWidth;
+            output.Height = measuredHeight;
+            return SegmentResult.ReturnFormatState;
+        }
+
+        if (!WorkingBuffersFit())
+        {
+            return SegmentResult.ReturnFalse;
+        }
+
+        offset = nextOffset;
+        return SegmentResult.Continue;
+    }
+
+    private SegmentResult ProcessScanSegment(
+        ReadOnlySpan<byte> segment,
+        int nextOffset,
+        int maxBytes,
+        ref int offset,
+        DecodeOutput output)
+    {
+        if (!ParseScan(segment))
+        {
+            return SegmentResult.ReturnFalse;
+        }
+
+        if (progressive)
+        {
+            if (!DecodeProgressiveScan(nextOffset, out var progressiveOffset))
+            {
+                return SegmentResult.ReturnFalse;
+            }
+
+            offset = progressiveOffset;
+            return SegmentResult.Continue;
+        }
+
+        var decoded = DecodeScan(
+            nextOffset,
+            maxBytes,
+            out var pixels,
+            out var format,
+            out var decodedWidth,
+            out var decodedHeight);
+        output.Pixels = pixels;
+        output.Format = format;
+        output.Width = decodedWidth;
+        output.Height = decodedHeight;
+
+        return decoded ? SegmentResult.ReturnFormatState : SegmentResult.ReturnFalse;
     }
 
     private static double[] CreateCosines()
@@ -511,6 +582,24 @@ internal sealed class JpegDecoder
         {
             adobeTransform = segment[11];
         }
+    }
+
+    private enum SegmentResult
+    {
+        Continue,
+        ReturnFalse,
+        ReturnFormatState,
+    }
+
+    private sealed class DecodeOutput
+    {
+        public byte[]? Pixels { get; set; }
+
+        public string? Format { get; set; }
+
+        public int Width { get; set; }
+
+        public int Height { get; set; }
     }
 
     private sealed class JpegComponent
