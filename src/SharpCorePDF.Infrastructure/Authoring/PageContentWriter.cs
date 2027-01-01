@@ -24,6 +24,26 @@ internal static class PageContentWriter
     public static byte[] Write(PdfPageCanvas page, PageResources resources, IncrementalHash hash)
     {
         var content = new ContentStreamBuilder();
+        Write(page, resources, hash, content);
+        return content.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes the content stream of a page into a reusable builder and appends it to the digest.</summary>
+    /// <param name="page">The page.</param>
+    /// <param name="resources">The resources the page selects, which receive every face and image it uses.</param>
+    /// <param name="hash">The digest of the document, which receives the bytes.</param>
+    /// <param name="content">The builder to reset and fill; its capacity is kept for the next page.</param>
+    public static void Write(
+        PdfPageCanvas page,
+        PageResources resources,
+        IncrementalHash hash,
+        ContentStreamBuilder content)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(hash);
+        ArgumentNullException.ThrowIfNull(content);
+        content.Reset();
 
         foreach (var operation in page.Operations)
         {
@@ -92,9 +112,8 @@ internal static class PageContentWriter
         }
 
         resources.AddGraphicsStates(content.Resources);
-        var bytes = content.Build();
-        hash.AppendData(bytes);
-        return bytes;
+        content.EnsureBalanced();
+        hash.AppendData(content.WrittenSpan);
     }
 
     /// <summary>Writes one text operation.</summary>

@@ -228,7 +228,10 @@ bookkeeping are kept, while the content buffer and write buffers are reused.
 page count (default 100,000) and `MaxPageContentBytes` caps one page's uncompressed content stream while it
 is drawn (default 16 MiB). In the repository's measurement
 of a 1,000-page statement the handler allocated 285 KB uncompressed and 512 KB with Flate compression,
-against 94,094 KB and 60,360 KB for the in-memory builder; see `docs/measurements.md` section 14.
+against 34,686 KB and 14,931 KB for the in-memory builder after issue #80 (baseline 94,167 KB and
+60,462 KB on this branch; `SaveAsync` avoids the final output array). In-memory mode is not bounded: it
+retains every page canvas and its operations until the document is written, so use the streaming writer
+for large reports; see `docs/measurements.md` section 14 update and ADR-0013.
 
 `LeaveOpen` defaults to `false`, so disposing the writer disposes the destination unless the caller sets
 it to `true`. The streaming writer writes fixed-position drawn pages, link annotations, bookmarks,

@@ -81,13 +81,28 @@ internal static partial class PdfSerializer
         PdfObjectEncryption encryption = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
+        WriteStreamHeader(stream.Dictionary, output, bodyLength, encryption);
+    }
+
+    /// <summary>Writes the dictionary and opening <c>stream</c> keyword of a stream object.</summary>
+    /// <param name="dictionary">The stream dictionary.</param>
+    /// <param name="output">The buffer to write to.</param>
+    /// <param name="bodyLength">The length of the stream body that follows.</param>
+    /// <param name="encryption">The encryption of the object being written; nothing is encrypted by default.</param>
+    public static void WriteStreamHeader(
+        PdfDictionary dictionary,
+        PdfOutputBuffer output,
+        int bodyLength,
+        PdfObjectEncryption encryption = default)
+    {
+        ArgumentNullException.ThrowIfNull(dictionary);
         ArgumentNullException.ThrowIfNull(output);
 
         output.Write("<<"u8);
 
         var hasLength = false;
 
-        foreach (var entry in stream.Dictionary.Entries)
+        foreach (var entry in dictionary.Entries)
         {
             output.WriteByte((byte)' ');
 

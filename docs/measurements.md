@@ -873,6 +873,56 @@ The uncompressed default still leaves the existing reproducibility tests byte-id
   program because it sets Helvetica and reports no font failures. qpdf decoded the font programs without
   error and pypdf/pdfminer/MuPDF extracted their text.
 
+### Update — in-memory builder and report-layout allocations (issue #80, 2027-01-01)
+
+The issue context cites the 1.14.0 comparison figures of about 128.8 MB for a 1,000-page ABeeZee statement
+and 135.2 MB for the in-memory report layout. Those used an external ABeeZee subset on an older tree; on
+this branch with the reproducible `DejaVuSans-subset.ttf` / Helvetica harness the same-branch baseline
+measured before issue #80 was **94,167 KB** uncompressed and **60,462 KB** Flate for the 1,000-page
+statement, and **71,584 KB** for the 1,000-page 42-line report layout (the 117,241 KB report-layout row in
+section 8 was recorded on a different pre-epic tree). Issue #80 reuses one `ContentStreamBuilder` across
+all pages of an authored document, writes each content stream directly into the PDF object without a
+per-page `byte[]`, buffers the output in 64 KiB segments and materializes the exact array only once at
+the end of `ToArray`, and has `SaveAsync` write those segments straight to the destination without the
+duplicate full-output array. Fixed-identity bytes are unchanged: the report-layout output is still
+5,665,299 B, the uncompressed statement 11,029,008 B and the Flate statement 715,315 B, and the
+regenerated validation corpus report files are byte-identical to the pre-change corpus (all 16 report/
+text corpus PDFs; only the randomized encryption/signature fixtures differ).
+
+Recorded on 2027-01-01, same machine (.NET 11.0.1, Arm64, 18 logical cores, workstation GC) and same
+`dotnet run -c Release --project .\tools\SharpCorePDF.Measure -- --author` harness (one warm-up, median of
+five rounds, full collection before each round). The baseline row was measured on a detached worktree of
+the parent commit `514b5d3` on the same machine and run state:
+
+| Workload (in-memory) | Branch baseline | Issue #80 (median) | Wall (median) | Output | Live after GC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000-page statement, uncompressed | 94,167 KB | **34,686 KB** (-63.2%) | 123.69 ms (baseline 124.46) | 11,029,008 B | 19.41 MB |
+| 1,000-page statement, Flate | 60,462 KB | **14,931 KB** (-75.3%) | 213.79 ms (baseline 224.65) | 715,315 B | 9.57 MB |
+| 1,000-page, 42-line report layout | 71,584 KB | **40,092 KB** (-44.0%) | 169.36 ms (baseline 179.23) | 5,665,299 B | 14.29 MB |
+
+The pass-level profile shows why: before the change, the 1,000-page report layout allocated 15,369 KB to
+plan/collect its 42,000 lines, 10,586 KB to paint them onto builder canvases and 45,619 KB in
+`builder.ToArray()`; the direct 1,000-page statement allocated 10,000 KB to draw strings/operations/canvases
+and 84,167 KB in `ToArray()`. After the change, the write phase is 14,150 KB for the report layout and
+24,709 KB for the uncompressed statement (11,029 KB of 64 KiB output segments plus the one 11,029 KB exact
+final array plus writer overhead), and `SaveAsync` on a prebuilt statement allocates 13,939 KB because it
+writes segments without the final array. The retained plan (15,369 KB) and painted canvases (10,586 KB)
+remain in-memory report-layout cost: in-memory mode is **not** bounded and still keeps every page canvas
+and its drawing operations until the builder finishes; the streaming path remains the low-memory option
+(227 KB uncompressed / 445 KB Flate for the same 1,000-page statement in this run). `SaveAsync` keeps its
+behaviour: it writes the same bytes as `ToArray`, checks cancellation, and leaves the destination untouched
+when options or annotations are invalid because the document is assembled before any segment is written.
+
+Hard regression budgets are enforced on both target frameworks by
+`PdfDocumentBuilderTests.Memory.cs`: 40 MiB (41,943,040 B) for the uncompressed 1,000-page statement, 24 MiB
+(25,165,824 B) for the Flate statement, 48 MiB (50,331,648 B) for the 1,000-page report layout and 16 MiB
+(16,777,216 B) for `SaveAsync` of a prebuilt statement (measured 13,939 KB, ~13.6 MiB). The tests also
+assert repeated-render SHA-256 equality, page counts and first/last-page read-back. Full Release tests
+passed on net11.0 (2,022 passed) and net10.0 win-x64 (2,022 passed), and the regenerated corpus passed
+`validate-pdf.py` (no problems on the report/streaming/composition/visual/flow files),
+`validate-report-tables.py`, `validate-flow-report.py` and `validate-text.py`. Existing report hashes and
+PDF/A conversion tests remain green. See ADR-0013 for the in-memory ceiling and the streaming recommendation.
+
 ## 15. Seek-based lazy reads (2026-12-31)
 
 [`adr/0008-seek-based-lazy-reader.md`](adr/0008-seek-based-lazy-reader.md) adds the opt-in seek-based read

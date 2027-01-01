@@ -210,9 +210,10 @@ public sealed class PdfDocumentBuilder
             throw new ArgumentException("The destination stream must be writable.", nameof(destination));
         }
 
-        var bytes = ToArray();
-
-        await destination.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        await PdfAuthoringWriter
+            .WriteToAsync(destination, pages, metadata, Options, xmp, bookmarks, cancellationToken)
+            .ConfigureAwait(false);
         await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 

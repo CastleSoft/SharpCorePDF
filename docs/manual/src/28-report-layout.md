@@ -531,9 +531,10 @@ policies) streaming output is byte-identical to `PdfDocumentBuilder` output, unc
 compressed, including object order; no object-order difference exists for this profile. Streamed paragraph
 lines use a reusable span buffer and single-run lines paint directly through the writer's span text path,
 so the 1,000-page statement with `Page {page} of {pages}` allocates 775 KB in the handler with Flate
-(544 KB uncompressed in the test) against 117,241 KB for the in-memory builder; the 2,000-page control
-allocates 1,439 KB (983 KB uncompressed), scaling with the writer's per-page bookkeeping rather than with
-content height. `docs/measurements.md` section 16 records the harness rows and independent qpdf, pypdf,
+(544 KB uncompressed in the test) against 40,092 KB for the in-memory report layout after issue #80
+(down from 71,584 KB on this branch; the 117,241 KB row in section 16 was an older pre-epic tree); the
+2,000-page control allocates 1,439 KB (983 KB uncompressed), scaling with the writer's per-page
+bookkeeping rather than with content height. `docs/measurements.md` section 16 records the harness rows and independent qpdf, pypdf,
 pdfminer.six and PDFium checks (`report-streaming.pdf` is byte-identical to `report-layout.pdf`).
 
 Rich flow constructs paint through the shared page surface: the planner emits styled text, rectangles,
@@ -786,8 +787,12 @@ inline objects around which paragraphs wrap; table cells stay text-only except t
 model, and template margins can change between pages while a paragraph or table crossing onto a different
 template keeps its initial wrap width. Use `PdfDocumentBuilder` for fixed-position drawings and images, or
 a reporting library when a general layout engine is required. Both backends exist: `Render(PdfDocumentBuilder)`
-holds the report in the builder until `ToArray` or `SaveAsync` returns, while `RenderAsync`/`RenderToWriterAsync`
-emit bounded-memory pages through `PdfStreamingDocumentWriter` (Chapter 12). Custom bands, template
+holds the report in the builder until `ToArray` or `SaveAsync` returns and is explicitly not bounded (the
+builder retains every page canvas and drawing operation; issue #80 reduced its 1,000-page statement from
+94,167 KB to 34,686 KB uncompressed and its 42-line report layout from 71,584 KB to 40,092 KB but those
+still scale with all pages), while `RenderAsync`/`RenderToWriterAsync` emit bounded-memory pages through
+`PdfStreamingDocumentWriter` (Chapter 12; hundreds of KB for the same statement). Use streaming for large
+reports; see ADR-0013 and `docs/measurements.md` section 14 update. Custom bands, template
 painters, `{pages}`, tables of contents and internal anchor links need the final page count and use
 two-pass streaming; single-pass refuses them rather than passing an unknown total. Custom cell painters
 run only during emission.

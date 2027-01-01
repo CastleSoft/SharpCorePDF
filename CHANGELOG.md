@@ -36,6 +36,18 @@ What changed, from the point of view of someone who has to decide whether to ins
   visual output, quotas and deterministic hashes are unchanged; see `docs/measurements.md` sections 19
   and 21 and ADR-0013.
 
+- **Lower in-memory builder and report-layout allocation (epic #71, issue #80).** Authored documents now
+  reuse one `ContentStreamBuilder` across pages, write each content stream directly as a PDF stream object
+  without per-page byte arrays, collect output in 64 KiB segments for a single exact materialization in
+  `ToArray`, and have `SaveAsync` write those segments without the duplicate full-output array. The
+  1,000-page in-memory statement drops from 94,167 KB to 34,686 KB uncompressed (-63.2%) and 60,462 KB to
+  14,931 KB Flate (-75.3%); the 1,000-page 42-line report layout drops from 71,584 KB to 40,092 KB
+  (-44.0%); `SaveAsync` of a prebuilt statement allocates 13,939 KB. Output bytes, deterministic hashes,
+  PDF/A conversions, live-after-GC figures and public APIs are unchanged, with new hard budgets (40/24/48/
+  16 MiB) in `PdfDocumentBuilderTests.Memory.cs`. In-memory mode still retains all page canvases and is not
+  bounded; streaming remains recommended for large reports. See `docs/measurements.md` section 14 update
+  and ADR-0013.
+
 ## [1.14.0] - 2027-01-01
 
 ### Added

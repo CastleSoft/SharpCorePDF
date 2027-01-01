@@ -39,8 +39,15 @@ Streaming memory is treated as a feature contract, not a benchmark note:
   parity and deterministic repeated output; the planner precomputes resolved cell text styles, uses
   allocation-free intrinsic text measurement, pools page-cell snapshots, reuses fill/stroke and border
   collapse buffers, keeps graphics state in struct snapshots and serializes cell rectangles, border lines,
-  text spans and rectangular clips directly. Later tasks in epic #71 add budgets for in-memory report
-  layout and CI ratchet scenarios.
+  text spans and rectangular clips directly. The in-memory builder/report path is explicitly not bounded
+  (it retains every page canvas and operation until completion), but its allocation is budgeted after
+  issue #80: the 1,000-page statement must stay at or below **40 MiB** uncompressed and **24 MiB** with
+  Flate, the 1,000-page 42-line report layout at or below **48 MiB**, and `SaveAsync` of a prebuilt
+  1,000-page statement at or below **16 MiB**. The authoring writer reuses one `ContentStreamBuilder`
+  across pages, writes stream objects directly without per-page content arrays, materializes `ToArray`
+  once from 64 KiB output segments, and has `SaveAsync` write those segments without a final full array;
+  the streaming path remains the recommendation for large reports. Later tasks in epic #71 add CI ratchet
+  scenarios.
 - **Budgets are allocation-first.** Wall time is recorded as evidence but is not a brittle gate on
   shared runners; deterministic bytes, independent validation and quotas remain part of the evidence
   so allocation gains cannot come from doing less work.
@@ -58,5 +65,9 @@ writer outline/link state, but no page canvas or drawing operation is retained b
 visual tables fall from 34,208 KB to 7,071 KB for 100 pages (and 328,238 KB to 67,957 KB for 1,000;
 135,698 KB for 2,000) — about 66–83 KiB/page — with identical output hashes and builder/streaming parity;
 the remaining transient cost is two independent grid builds for the two-pass contract plus bounded row
-metrics, while live heap is the caller's row model and writer bookkeeping. Raising any ceiling is a
-reviewed change that must update `docs/measurements.md`, this record and the regression tests together.
+metrics, while live heap is the caller's row model and writer bookkeeping. The in-memory authoring path
+drops from 94,167 KB to 34,686 KB (uncompressed) and 60,462 KB to 14,931 KB (Flate) for the 1,000-page
+statement, and from 71,584 KB to 40,092 KB for the 42-line report layout, with byte-identical fixed-identity
+output, unchanged live-after-GC figures and no wall-time regression on this machine; it still retains all
+pages by design, so streaming remains the bounded-memory choice. Raising any ceiling is a reviewed change
+that must update `docs/measurements.md`, this record and the regression tests together.

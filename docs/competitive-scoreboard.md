@@ -546,11 +546,15 @@ competitor ratio:
 | 100-page styled visual table (two-pass, Flate) | 100 KiB/page (10,240,000 B) | 7,071 KB `--report-tables`; 8,253 KB `--report-visual` | `docs/measurements.md` §19 update |
 | 1,000-page styled visual table (two-pass, Flate) | 100 KiB/page (102,400,000 B) | 67,957 KB (~66.4 KiB/page) | `docs/measurements.md` §19 update, §21 |
 | 2,000-page styled visual table scaling control | 100 KiB/page (204,800,000 B) | 135,698 KB (~66.3 KiB/page) | `docs/measurements.md` §19 update, §21 |
+| 1,000-page in-memory statement, uncompressed (not bounded; streaming recommended) | 40 MiB (41,943,040 B) | 34,686 KB | `docs/measurements.md` §14 update |
+| 1,000-page in-memory statement, Flate (not bounded; streaming recommended) | 24 MiB (25,165,824 B) | 14,931 KB | `docs/measurements.md` §14 update |
+| 1,000-page in-memory report layout (42 lines/page, not bounded) | 48 MiB (50,331,648 B) | 40,092 KB | `docs/measurements.md` §14 update |
+| `SaveAsync` prebuilt 1,000-page in-memory statement | 16 MiB (16,777,216 B) | 13,939 KB | `docs/measurements.md` §14 update |
 
 The values are reproduced with `--author`, `--report-navigation`, `--report-flow`, `--report-tables` and
 `--report-visual`; deterministic output hashes, validator results and profile notes stay in
-`docs/measurements.md`. Later epic #71 tasks extend this table for in-memory report layout and CI ratchet
-gates.
+`docs/measurements.md`. Later epic #71 tasks extend this table for CI ratchet gates. In-memory rows are
+retained-page budgets, not bounded-memory claims: use streaming for large reports.
 
 ## Next measurements to add (from the 2026-11 baseline)
 
