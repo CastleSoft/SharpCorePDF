@@ -531,6 +531,32 @@ before a release cite.
 5. **PDFsharp's licence/framework reach and PdfPig's broader layout toolkit** remain product comparisons
    outside these scenarios (`docs/parity.md`).
 
+## Package, dependency and API footprint (2027-01-01)
+
+Performance is tracked above; adoption cost is tracked here on the same release cadence. The full
+inventory, reproducible commands and per-workflow package guidance are in
+[`docs/footprint.md`](footprint.md), measured from the packed 1.14.0 packages on this branch
+(`docs/tools/footprint.py`).
+
+| Aspect | SharpCorePDF (measured) | OpenNetPDF 0.1.0 (comparison report; not re-measured here) |
+| --- | --- | --- |
+| Package IDs | 5: `SharpCorePDF` meta + 4 layer packages | 2: `OpenNetPdf`, `OpenNetPdf.Layout` |
+| Target frameworks | `net10.0`, `net11.0` | `net10.0` |
+| NuGet dependencies of entry/Core | meta: 4 transitive `Microsoft.Extensions.*` on net10.0, 0 on net11.0; `SharpCorePDF.Infrastructure` slim path: 0 on both | Core: 0 NuGet dependencies |
+| `.nupkg` size | 2,738,662 bytes total (largest 1,840,392 bytes) | not measured here |
+| Public API surface | 322 public types, 4,286 snapshot entries | not measured here (smaller surface; report §6–§7) |
+| Trimming/AOT | `IsTrimmable` + `IsAotCompatible` on all four assemblies; AOT smoke published in CI | not measured here |
+| Install for merge + logo cover | `SharpCorePDF` meta or `SharpCorePDF.Infrastructure` (slim, zero `Microsoft.Extensions`), `PdfTasks` facade | `OpenNetPdf` + `OpenNetPdf.Layout` |
+
+Measured package totals: `SharpCorePDF` meta 90,541 B (no assembly), Domain 534,939 B, Application
+167,756 B, Infrastructure 1,840,392 B, DependencyInjection 105,034 B. Only
+`SharpCorePDF.DependencyInjection` has NuGet dependencies (`Microsoft.Extensions.Configuration.Abstractions`,
+`DependencyInjection.Abstractions`, `Options` 11.0.1 on net10.0; none on net11.0 once the shared
+framework prunes them). Decision recorded in
+[`docs/adr/0014-package-and-dependency-strategy.md`](adr/0014-package-and-dependency-strategy.md):
+the five package IDs stay, the meta package is the one-install entry, and Infrastructure is the
+zero-`Microsoft.Extensions` slim/facade path; no new package or runtime dependency is added.
+
 ## Next measurements to add (from the 2026-11 baseline)
 
 - ~~A PdfPig Docstrum **block-level** row~~ **landed (2026-11-06)**: `text-200-all-blocks-docstrum` compares

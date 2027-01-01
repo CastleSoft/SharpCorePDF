@@ -6,6 +6,14 @@ What changed, from the point of view of someone who has to decide whether to ins
 
 ### Added
 
+- **Package and dependency strategy (issue #83).** The five package IDs and layer boundaries stay
+  unchanged (see `docs/adr/0014-package-and-dependency-strategy.md`). `SharpCorePDF` remains the
+  one-install meta package; `SharpCorePDF.Infrastructure` is documented and tested as the zero-NuGet
+  dependency slim path (including the task facade), while `SharpCorePDF.DependencyInjection` remains
+  the only package with `Microsoft.Extensions.*` references (net10.0 only; pruned on net11.0).
+  `docs/footprint.md` and `docs/competitive-scoreboard.md` record the measured package sizes,
+  transitive dependency graph, public API surface counts and workflow-to-package guidance, with
+  `docs/tools/footprint.py` as the reproducible measurement.
 - **Task-oriented facade (issue #82).** `SharpCorePDF.Facade.PdfTasks` adds a small additive API for
   common workflows: merge files or content sources with an optional generated `PdfCoverPage` (title,
   subtitle, body and logo), inspect metadata/page counts, extract selected-page text, and render a
