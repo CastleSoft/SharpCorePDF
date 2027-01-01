@@ -143,10 +143,19 @@ public sealed class PdfReportTable
     private static void ValidateGrid(int columnCount, List<PdfReportTableRow> rows, string parameterName)
     {
         ValidateRowOrder(rows, parameterName);
-
-        var owner = new int[rows.Count, columnCount];
+        var owner = CreateOwnerGrid(rows.Count, columnCount);
 
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            ValidateRow(rows, owner, columnCount, parameterName, rowIndex);
+        }
+    }
+
+    private static int[,] CreateOwnerGrid(int rowCount, int columnCount)
+    {
+        var owner = new int[rowCount, columnCount];
+
+        for (var rowIndex = 0; rowIndex < rowCount; rowIndex++)
         {
             for (var columnIndex = 0; columnIndex < columnCount; columnIndex++)
             {
@@ -154,85 +163,141 @@ public sealed class PdfReportTable
             }
         }
 
-        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        return owner;
+    }
+
+    private static void ValidateRow(
+        List<PdfReportTableRow> rows,
+        int[,] owner,
+        int columnCount,
+        string parameterName,
+        int rowIndex)
+    {
+        var row = rows[rowIndex];
+        var column = 0;
+        var cellIndex = 0;
+
+        while (cellIndex < row.Cells.Count)
         {
-            var row = rows[rowIndex];
-            var column = 0;
-            var cellIndex = 0;
+            column = SkipCoveredColumns(owner, rowIndex, column, columnCount);
 
-            while (column < columnCount && owner[rowIndex, column] >= 0)
+            if (column >= columnCount)
             {
-                column++;
+                throw new ArgumentException(
+                    $"The row at position {rowIndex} has more cells than the {columnCount} column(s) and row spans leave free.",
+                    parameterName);
             }
 
-            while (cellIndex < row.Cells.Count)
+            var cell = row.Cells[cellIndex++];
+            column = PlaceCell(rows, owner, columnCount, parameterName, rowIndex, column, cell);
+        }
+
+        ValidateFullCoverage(owner, rowIndex, columnCount, parameterName);
+    }
+
+    private static int SkipCoveredColumns(int[,] owner, int rowIndex, int column, int columnCount)
+    {
+        while (column < columnCount && owner[rowIndex, column] >= 0)
+        {
+            column++;
+        }
+
+        return column;
+    }
+
+    private static int PlaceCell(
+        List<PdfReportTableRow> rows,
+        int[,] owner,
+        int columnCount,
+        string parameterName,
+        int rowIndex,
+        int column,
+        PdfReportTableCell cell)
+    {
+        var right = column + cell.ColumnSpan;
+        var bottom = rowIndex + cell.RowSpan;
+
+        ValidateCellBounds(rows.Count, columnCount, rowIndex, column, cell, parameterName);
+        ValidateRowGroupSpan(rows, rowIndex, column, bottom, rows[rowIndex].Kind, parameterName);
+        FillCellOwnership(owner, rowIndex, column, right, bottom, parameterName);
+        return right;
+    }
+
+    private static void ValidateCellBounds(
+        int rowCount,
+        int columnCount,
+        int rowIndex,
+        int column,
+        PdfReportTableCell cell,
+        string parameterName)
+    {
+        if (column + cell.ColumnSpan > columnCount)
+        {
+            throw new ArgumentException(
+                $"The cell at row {rowIndex} column {column} spans {cell.ColumnSpan} column(s), past the {columnCount} column(s) of the table.",
+                parameterName);
+        }
+
+        if (rowIndex + cell.RowSpan > rowCount)
+        {
+            throw new ArgumentException(
+                $"The cell at row {rowIndex} column {column} spans {cell.RowSpan} row(s), past the {rowCount} row(s) of the table.",
+                parameterName);
+        }
+    }
+
+    private static void ValidateRowGroupSpan(
+        List<PdfReportTableRow> rows,
+        int rowIndex,
+        int column,
+        int bottom,
+        PdfReportTableRowKind kind,
+        string parameterName)
+    {
+        for (var end = rowIndex; end < bottom; end++)
+        {
+            if (rows[end].Kind != kind)
             {
-                while (column < columnCount && owner[rowIndex, column] >= 0)
-                {
-                    column++;
-                }
-
-                if (column >= columnCount)
-                {
-                    throw new ArgumentException(
-                        $"The row at position {rowIndex} has more cells than the {columnCount} column(s) and row spans leave free.",
-                        parameterName);
-                }
-
-                var cell = row.Cells[cellIndex++];
-                var right = column + cell.ColumnSpan;
-                var bottom = rowIndex + cell.RowSpan;
-
-                if (right > columnCount)
-                {
-                    throw new ArgumentException(
-                        $"The cell at row {rowIndex} column {column} spans {cell.ColumnSpan} column(s), past the {columnCount} column(s) of the table.",
-                        parameterName);
-                }
-
-                if (bottom > rows.Count)
-                {
-                    throw new ArgumentException(
-                        $"The cell at row {rowIndex} column {column} spans {cell.RowSpan} row(s), past the {rows.Count} row(s) of the table.",
-                        parameterName);
-                }
-
-                for (var end = rowIndex; end < bottom; end++)
-                {
-                    if (rows[end].Kind != row.Kind)
-                    {
-                        throw new ArgumentException(
-                            $"The cell at row {rowIndex} column {column} spans across the {row.Kind} row group boundary.",
-                            parameterName);
-                    }
-                }
-
-                for (var targetRow = rowIndex; targetRow < bottom; targetRow++)
-                {
-                    for (var targetColumn = column; targetColumn < right; targetColumn++)
-                    {
-                        if (owner[targetRow, targetColumn] >= 0)
-                        {
-                            throw new ArgumentException(
-                                $"The cell at row {rowIndex} column {column} overlaps another cell at row {targetRow} column {targetColumn}.",
-                                parameterName);
-                        }
-
-                        owner[targetRow, targetColumn] = rowIndex;
-                    }
-                }
-
-                column = right;
+                throw new ArgumentException(
+                    $"The cell at row {rowIndex} column {column} spans across the {kind} row group boundary.",
+                    parameterName);
             }
+        }
+    }
 
-            for (var covered = 0; covered < columnCount; covered++)
+    private static void FillCellOwnership(
+        int[,] owner,
+        int rowIndex,
+        int column,
+        int right,
+        int bottom,
+        string parameterName)
+    {
+        for (var targetRow = rowIndex; targetRow < bottom; targetRow++)
+        {
+            for (var targetColumn = column; targetColumn < right; targetColumn++)
             {
-                if (owner[rowIndex, covered] < 0)
+                if (owner[targetRow, targetColumn] >= 0)
                 {
                     throw new ArgumentException(
-                        $"The row at position {rowIndex} leaves column {covered} uncovered; define a cell for the slot or cover it with a row span.",
+                        $"The cell at row {rowIndex} column {column} overlaps another cell at row {targetRow} column {targetColumn}.",
                         parameterName);
                 }
+
+                owner[targetRow, targetColumn] = rowIndex;
+            }
+        }
+    }
+
+    private static void ValidateFullCoverage(int[,] owner, int rowIndex, int columnCount, string parameterName)
+    {
+        for (var covered = 0; covered < columnCount; covered++)
+        {
+            if (owner[rowIndex, covered] < 0)
+            {
+                throw new ArgumentException(
+                    $"The row at position {rowIndex} leaves column {covered} uncovered; define a cell for the slot or cover it with a row span.",
+                    parameterName);
             }
         }
     }
