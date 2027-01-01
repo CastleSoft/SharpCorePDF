@@ -188,21 +188,7 @@ internal sealed partial class PdfReportPlanner
                         layout.PlacementHeight,
                         clip));
 
-                    if (layout.CaptionLayout is { } caption && figure.CaptionStyle is { } captionStyle)
-                    {
-                        var captionTop = top + layout.BoxHeight + figure.CaptionSpacing;
-                        var ascent = caption.Baseline;
-
-                        for (var lineIndex = 0; lineIndex < caption.LineCount; lineIndex++)
-                        {
-                            AddLine(
-                                captionStyle,
-                                caption.Lines[lineIndex],
-                                ContentLeft,
-                                captionTop + (lineIndex * layout.CaptionLineHeight) + ascent);
-                        }
-                    }
-
+                    PaintFigureCaption(figure, layout, top);
                     CursorY = top + layout.TotalHeight + options.SpaceAfter;
                     SetBreakAfter(options);
                     return;
@@ -214,6 +200,24 @@ internal sealed partial class PdfReportPlanner
         finally
         {
             budget.Release(charge);
+        }
+    }
+
+    private void PaintFigureCaption(PdfReportFigure figure, FigureLayout layout, double top)
+    {
+        if (layout.CaptionLayout is { } caption && figure.CaptionStyle is { } captionStyle)
+        {
+            var captionTop = top + layout.BoxHeight + figure.CaptionSpacing;
+            var ascent = caption.Baseline;
+
+            for (var lineIndex = 0; lineIndex < caption.LineCount; lineIndex++)
+            {
+                AddLine(
+                    captionStyle,
+                    caption.Lines[lineIndex],
+                    ContentLeft,
+                    captionTop + (lineIndex * layout.CaptionLineHeight) + ascent);
+            }
         }
     }
 
