@@ -1,11 +1,11 @@
 # What the test suite covers — inventory and duplication record
 
 This is the per-area inventory the maintenance plan asked for before any test was removed (P9). It
-answers two questions: what the 163 files under `tests/SharpCorePDF.Tests` hold, and whether any of it is
+answers two questions: what the 167 files under `tests/SharpCorePDF.Tests` hold, and whether any of it is
 duplication worth pruning. The second answer is no, and this record says how that was checked, so a later
 pass can be held to the same reading rather than to a feeling.
 
-Recorded: 2026-12-31, `Release`, 2,009 tests executed on each of `net10.0` and `net11.0`.
+Recorded: 2027-01-01, `Release`, 2,031 tests executed on each of `net10.0` and `net11.0`.
 
 ## How the numbers were taken
 
@@ -23,14 +23,14 @@ verdict — the run below shows why that distinction matters.
 
 | Measure | Value |
 | --- | --- |
-| Test files | 163 |
-| Test methods | 1,529 (1,398 `[Fact]`, 131 `[Theory]`) |
+| Test files | 167 |
+| Test methods | 1,551 (1,420 `[Fact]`, 131 `[Theory]`) |
 | `[InlineData]` cases | 593 |
 | Cases fed by `[MemberData]`/`[ClassData]` | 18, from three theories |
-| Executable tests per target framework | 2,009 |
+| Executable tests per target framework | 2,031 |
 | Helper and fixture files with no tests | 9 |
 
-The 2,009 is 1,398 facts + 593 inline cases + 18 member-data cases. The same count runs on `net10.0` and
+The 2,031 is 1,420 facts + 593 inline cases + 18 member-data cases. The same count runs on `net10.0` and
 `net11.0`. An `[InlineData]` whose argument contains a `]` is one case; the script's earlier pattern
 dropped those, and it counts every attribute now. The nine helper files — `PdfContentFixtures`,
 `SigningFixtures`, `TestAssets`, `PdfBuilder`, `TestPng`, `TestGif`, `TestBmp`, `TestJpeg` and `TestLzw` —
@@ -60,7 +60,7 @@ with the most tests:
 | `PdfMergeEngine` | 26 |
 | `PdfPageCanvas` | 25 |
 
-The remaining 703 methods are spread over the smaller families — the filters, the parser, encryption and
+The remaining 725 methods are spread over the smaller families — the filters, the parser, encryption and
 signing, the form editor, the metadata and diagnostics surfaces, and the JPX and JBIG2 slices beside
 `PdfJpxFilter` and `PdfJbig2Filter`.
 

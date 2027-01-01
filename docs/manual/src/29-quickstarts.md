@@ -84,16 +84,25 @@ the options in code.
 | `{pages}`, custom band/template painter, TOC or anchors | Streaming `Mode = Auto` (default) | Counting pass then emission pass; counting emits nothing and invokes no painter; single-pass refuses these before touching the destination |
 
 ```csharp
+using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Facade;
 using SharpCorePDF.Infrastructure.Authoring;
 using SharpCorePDF.Infrastructure.Authoring.Reports;
 
+var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
+var headerStyle = new PdfTextStyle(helvetica, 14, leading: 18);
+var bodyStyle = new PdfTextStyle(helvetica, 9, leading: 12);
+
 var report = new PdfReportLayout(new PdfReportLayoutOptions
 {
+    PageSize = PdfPageSize.A4,
+    Margins = PdfReportMargins.Uniform(36),
     Header = PdfReportBand.Text("Monthly statement", headerStyle),
     Footer = PdfReportBand.Text("Page {page} of {pages}", bodyStyle, PdfReportBandAlignment.Center),
 });
-// Add paragraphs, tables, rich flow or visual tables...
+report.AddParagraph("Statement of account", headerStyle);
+report.AddParagraph("Line 1\\nLine 2", bodyStyle);
+// Add more paragraphs, tables, rich flow or visual tables...
 var streaming = new PdfReportStreamingOptions
 {
     WriterOptions = new PdfStreamingWriterOptions

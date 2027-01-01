@@ -159,8 +159,9 @@ using SharpCorePDF.Infrastructure;
 using SharpCorePDF.Infrastructure.Authoring;
 using SharpCorePDF.Infrastructure.Authoring.Reports;
 
-var body = new PdfTextStyle(PdfTypeface.Standard(StandardFont.Helvetica), 9, leading: 12);
-var heading = new PdfTextStyle(PdfTypeface.Standard(StandardFont.Helvetica), 14, leading: 18);
+var helvetica = PdfTypeface.Standard(StandardFont.Helvetica);
+var body = new PdfTextStyle(helvetica, 9, leading: 12);
+var heading = new PdfTextStyle(helvetica, 14, leading: 18);
 
 var report = new PdfReportLayout(new PdfReportLayoutOptions
 {

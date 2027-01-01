@@ -13,7 +13,7 @@ long-form reference for the API.
 - **[Resource limits and quota metadata](limits.md)** — complete inventory of read, streaming, report and facade limits, their defaults, exception types and machine-readable `PdfLimitInfo` contract.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 2,009 tests cover and why the repeated names are not duplicates.
+- **[Test inventory](test-inventory.md)** — what the 2,031 tests cover and why the repeated names are not duplicates.
 - **[Competitive scoreboard](competitive-scoreboard.md)** — the pinned same-machine harness and the current four-engine run (SharpCorePDF, PdfPig, PDFsharp, OpenNetPDF).
 - **[SharpCorePDF 1.14.0 vs OpenNetPDF 0.1.0](comparisons/SharpCorePDF-vs-OpenNetPDF-1.14.0.md)** — the public same-machine comparison report, including capability, memory and reproducibility evidence.
 - **[Roadmap and feature history](history/roadmap.md)** — the feature workstreams and what each left behind.
@@ -24,7 +24,7 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.14.0.pdf)** — 154 pages, A4, the 1.14.0 edition, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.14.0.pdf)** — 153 pages, A4, the 1.14.0 edition, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
   file-name order is the chapter order. This edition describes `1.14.0`. Chapters 16 to 19 were written

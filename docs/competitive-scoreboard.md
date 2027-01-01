@@ -544,13 +544,13 @@ inventory, reproducible commands and per-workflow package guidance are in
 | Package IDs | 5: `SharpCorePDF` meta + 4 layer packages | 2: `OpenNetPdf`, `OpenNetPdf.Layout` |
 | Target frameworks | `net10.0`, `net11.0` | `net10.0` |
 | NuGet dependencies of entry/Core | meta: 4 transitive `Microsoft.Extensions.*` on net10.0, 0 on net11.0; `SharpCorePDF.Infrastructure` slim path: 0 on both | Core: 0 NuGet dependencies |
-| `.nupkg` size | 2,755,544 bytes total (largest 1,846,335 bytes) | not measured here |
+| `.nupkg` size | 2,755,612 bytes total (largest 1,846,343 bytes) | not measured here |
 | Public API surface | 325 public types, 4,354 snapshot entries | not measured here (smaller surface; report §6–§7) |
 | Trimming/AOT | `IsTrimmable` + `IsAotCompatible` on all four assemblies; AOT smoke published in CI | not measured here |
 | Install for merge + logo cover | `SharpCorePDF` meta or `SharpCorePDF.Infrastructure` (slim, zero `Microsoft.Extensions`), `PdfTasks` facade | `OpenNetPdf` + `OpenNetPdf.Layout` |
 
-Measured package totals: `SharpCorePDF` meta 91,096 B (no assembly), Domain 544,247 B, Application
-168,293 B, Infrastructure 1,846,335 B, DependencyInjection 105,573 B. Only
+Measured package totals: `SharpCorePDF` meta 91,099 B (no assembly), Domain 544,278 B, Application
+168,305 B, Infrastructure 1,846,343 B, DependencyInjection 105,587 B. Only
 `SharpCorePDF.DependencyInjection` has NuGet dependencies (`Microsoft.Extensions.Configuration.Abstractions`,
 `DependencyInjection.Abstractions`, `Options` 11.0.1 on net10.0; none on net11.0 once the shared
 framework prunes them). Decision recorded in

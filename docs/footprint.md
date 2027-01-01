@@ -11,12 +11,12 @@ snapshots by [`docs/tools/footprint.py`](tools/footprint.py).
 
 | Package | `.nupkg` bytes | `lib` net10.0 bytes | `lib` net11.0 bytes | NuGet dependencies (net10.0) | NuGet dependencies (net11.0) | Project dependencies | Public types | API snapshot entries |
 | --- | ---: | ---: | ---: | --- | --- | --- | ---: | ---: |
-| `SharpCorePDF` (meta) | 91,096 | 0 | 0 | none | none | Domain, Application, Infrastructure, DependencyInjection | 0 | 0 |
-| `SharpCorePDF.Application` | 168,293 | 92,672 | 50,176 | none | none | Domain | 26 | 149 |
-| `SharpCorePDF.DependencyInjection` | 105,573 | 14,336 | 14,336 | `Microsoft.Extensions.Configuration.Abstractions` 11.0.1, `Microsoft.Extensions.DependencyInjection.Abstractions` 11.0.1, `Microsoft.Extensions.Options` 11.0.1 | none | Domain, Application, Infrastructure | 1 | 5 |
-| `SharpCorePDF.Domain` | 544,247 | 361,472 | 361,472 | none | none | none | 192 | 2,842 |
-| `SharpCorePDF.Infrastructure` | 1,846,335 | 1,840,640 | 1,730,560 | none | none | Domain, Application | 106 | 1,358 |
-| **Total** | **2,755,544** | — | — | **3 direct NuGet ids** | **0** | — | **325** | **4,354** |
+| `SharpCorePDF` (meta) | 91,099 | 0 | 0 | none | none | Domain, Application, Infrastructure, DependencyInjection | 0 | 0 |
+| `SharpCorePDF.Application` | 168,305 | 92,672 | 50,176 | none | none | Domain | 26 | 149 |
+| `SharpCorePDF.DependencyInjection` | 105,587 | 14,336 | 14,336 | `Microsoft.Extensions.Configuration.Abstractions` 11.0.1, `Microsoft.Extensions.DependencyInjection.Abstractions` 11.0.1, `Microsoft.Extensions.Options` 11.0.1 | none | Domain, Application, Infrastructure | 1 | 5 |
+| `SharpCorePDF.Domain` | 544,278 | 361,472 | 361,472 | none | none | none | 192 | 2,842 |
+| `SharpCorePDF.Infrastructure` | 1,846,343 | 1,840,640 | 1,730,560 | none | none | Domain, Application | 106 | 1,358 |
+| **Total** | **2,755,612** | — | — | **3 direct NuGet ids** | **0** | — | **325** | **4,354** |
 
 Notes:
 
@@ -60,7 +60,7 @@ SharpCorePDF assemblies. `SharpCorePDF.DependencyInjection` remains the package 
 | Target frameworks | `net10.0` and `net11.0` | `net10.0` |
 | NuGet dependencies of the entry/Core package | meta: 0 direct, 4 transitive `Microsoft.Extensions.*` on net10.0 and 0 on net11.0; slim `SharpCorePDF.Infrastructure`: 0 on both | Core: 0 NuGet dependencies |
 | Assembly packages | 4 (one per layer), separate public API snapshots | 2 |
-| `.nupkg` size | 2,755,544 B across all 5 (largest `SharpCorePDF.Infrastructure` 1,846,335 B) | not measured in this run; see the comparison report for its feature scope |
+| `.nupkg` size | 2,755,612 B across all 5 (largest `SharpCorePDF.Infrastructure` 1,846,343 B) | not measured in this run; see the comparison report for its feature scope |
 | Public API snapshot entries / types | 4,354 / 325 | not measured here (its API is much smaller; see report §6–§7) |
 | Trimming / AOT | `IsTrimmable=true`, `IsAotCompatible=true` on all four assemblies; `examples/SharpCorePDF.AotSmoke` published with `PublishAot` and run in CI | not measured here |
 | Test/validator evidence | `dotnet test SharpCorePDF.slnx` on net10.0 and net11.0; qpdf/pikepdf, pypdf, pdfminer.six, MuPDF, PDFium, fontTools/OTS, veraPDF evidence in `docs/validation.md` | comparison report §"Project test evidence" (not re-run here) |
