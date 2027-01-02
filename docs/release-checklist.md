@@ -11,20 +11,19 @@ Story and epic numbers below come from the project's internal plan, which is not
 one of them is described where it is cited — "the story that narrows the shipped leg", "the changelog and
 symbols story" — so the gate reads without it, and nothing here depends on a document a reader cannot open.
 
-## Where the repository stands, 2027-01-01
+## Where the repository stands, 2027-01-02
 
-The table below is the `1.0.0` baseline, kept as it was written. **`1.14.0` is the newest version on
-nuget.org, published on 2027-01-01** (tag `v1.14.0` on `bb2281e`); `1.13.0` was pushed on 2026-12-31
+The table below is the `1.0.0` baseline, kept as it was written. **`1.15.0` is the newest version on
+nuget.org, published on 2027-01-02** (tag `v1.15.0` on `ff7fee3`, publish run `53253766806`); `1.14.0`
+was published on 2027-01-01 (tag `v1.14.0` on `bb2281e`); `1.13.0` was pushed on 2026-12-31
 (run `52970674025`, tag `v1.13.0` on `0e06885`); `1.12.0` was pushed on
 2026-12-25 (run `51839493224`, tag `v1.12.0` on `9cf7576`), and `1.11.0` was
 pushed on 2026-12-15 (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
 or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
-below record how each version reached the feed; **`1.15.0` (working tree `<Version>` 1.15.0) is prepared
-locally on 2027-01-01 and is not published**: the version stays at 1.15.0 until the packages are pushed
-to NuGet, and no tag, GitHub release or NuGet package exists for it, so
-[`G1–G9 at 1.15.0`](#g1g9-at-1150-local-release-preparation-2027-01-01) is the current preparation record
-and the 1.14.0 section remains the latest published record. `scheduled-release.yml` is the 1.14.0
+below record how each version reached the feed;
+[`G1–G9 at 1.15.0`](#g1g9-at-1150-cut-and-published-2027-01-02) is the latest published record and the
+1.14.0 section remains the previous published record. `scheduled-release.yml` is the 1.14.0
 publication guard and stays untouched.
 
 | Fact | State |
@@ -750,7 +749,7 @@ What is deliberately not in this version, and is tracked rather than implied:
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
 
-## G1–G9 at `1.15.0` (local release preparation, 2027-01-01)
+## G1–G9 at `1.15.0` (cut and published, 2027-01-02)
 
 This release integrates epics #70–#72 and issues #73–#85: automatic seek-based reading for large
 seekable sources and bounded full-read materialization with lazy incremental edits, streaming navigation
@@ -767,20 +766,20 @@ internal parameter lists were grouped into stack-only parameter records or priva
 repeated literals were centralized and an always-true navigation condition was removed. No public API,
 layout output, pagination, link/outline or deterministic bytes changed, and the frozen published
 signatures are documented per file in `src/.editorconfig` with `// NOSONAR` on the line. The version
-stays at 1.15.0 until the packages are pushed to NuGet; only then is the version bumped further.
+stayed at 1.15.0 until the packages were pushed to NuGet on 2027-01-02; subsequent releases bump from there.
 
-| Gate | State at `1.15.0` (local preparation, not published) | Evidence |
+| Gate | State at `1.15.0` (published 2027-01-02) | Evidence |
 | --- | --- | --- |
 | G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.15.0` adds a version to ids the project already owns |
 | G1 — the surface has stopped moving | **Yes** | 152 additive entries moved from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` (Application 1, Domain 68, Infrastructure 83); all unshipped snapshots hold only `#nullable enable`; `RS0016`/`RS0017` and `TreatWarningsAsErrors` are on |
 | G2 — the shipped leg | **Unchanged: both legs ship** | every layer still targets `net10.0` and `net11.0`; Release build covers both |
 | G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.15.0] - 2027-01-01`; `PackageReleaseNotes` in `src/Directory.Build.props` summarizes the facade, limit metadata, footprint/quickstarts, low-memory reading, memory budgets and validation |
-| G4 — symbols and reproducible binaries | **Local pack yes; reproducibility not re-run after refactoring** | five `.nupkg` and four `.snupkg` packed locally into `artifacts\packages` (2,946,742 B across the `.nupkg` set); `dotnet pack` ran NuGet package validation against `PackageValidationBaselineVersion` 1.13.0 with 0 errors; `docs/tools/verify-reproducible.ps1` reported `5 package(s), 4 symbol package(s), every entry identical` on the pre-refactor 1.15.0 tree but was not re-run after the SonarCloud folding; no code signing |
-| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the nuget.org policy, `NUGET_USERNAME` and `SONAR_TOKEN` live in repository settings and are untouched; no publication is performed by this preparation |
-| G6 — a dry run on the commit to be tagged | **Local pack/package validation only** | no scheduled workflow or PR is created for 1.15.0; the five packages and symbols are packed locally under `artifacts\packages` |
-| G7 — the tag equals `<Version>` | **No tag created (local preparation)** | `src/Directory.Build.props` states `Version` 1.15.0 and `AssemblyVersion`/`FileVersion` 1.15.0.0; no tag or release is created |
-| G8 — the packages reach the feed | **Not published (explicitly out of scope)** | packages are packed locally only; nuget.org still lists 1.14.0 as newest |
-| G9 — the quality gate on the tree | **Local gates green; not yet on CI/Sonar** | `./build.ps1 -Target Build` → 0 warnings, 0 errors; `./build.ps1 -Target Test` → **2,072 passed, 0 failed, 0 skipped** on each of `net11.0` and `net10.0` (`win-x64`); all **25** examples ran and exited 0; manual rebuilt as `docs/SharpCorePDF-Manual-1.15.0.pdf` (30 chapters, 157 pages, 285 bookmarks, verifier `check: ok`); local independent validators passed on the example output and validation corpus (qpdf/pikepdf 10.19.0, pypdf 7.4.2 strict, pdfminer.six 20260107, MuPDF 1.28.2, PDFium 5.16.0, fontTools 4.69.1/OTS 9.2.0: `validate-pdf`, `validate-text`, `validate-report-navigation`, `validate-flow-report`, `validate-report-tables`, `validate-encryption`, `validate-incremental`, `validate-signatures`, `validate-fonts`, `render-compare` with 0 solid differing pixels, and the XLSX adapter/openpyxl/dependency checks); veraPDF 1.30.4 passed every archival example output (1b/2b/2u/3b/3u/4 and their `archive-source-*` conversions) plus both signed archive examples as 3b; 5 synthesized hostile documents were all read with no fault, crash or timeout; `tools/SharpCorePDF.Measure -- --memory-budgets` passed all 16 scenarios in `check-memory-budgets.py`; `check-large-file-budgets.py --self-test` passed and the 100 MiB both-engine run passed every gate; `validate-jpx.py` passed 20 fixtures with Pillow's OpenJPEG fallback (1 subsampled fixture skipped); `jbig2dec` and `opj_decompress` are not installed on this workstation, so their strict external-decoder readings remain container/CI-only. On the final 1.15.0 tree after the SonarCloud refactoring, `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; the full suite → **2,072 passed, 0 failed, 0 skipped** on each of `net11.0` and `net10.0` (`win-x64`), including the report streaming memory-budget tests; all **25** examples ran and exited 0; the manual was rebuilt as `docs/SharpCorePDF-Manual-1.15.0.pdf` and verified with `check: ok`; a local SonarAnalyzer scan of `Authoring/Reports/**` found no remaining S3776/S1192/S2589 findings and only the documented S107 silences in `src/.editorconfig`/`// NOSONAR`; the external validators were not re-run because the refactoring changes no output path |
+| G4 — symbols and reproducible binaries | **Yes — packed and pushed by publish.yml** | five `.nupkg` and four `.snupkg` packed by the publish workflow; local `dotnet pack` measured 2,946,742 B across the `.nupkg` set and ran NuGet package validation against `PackageValidationBaselineVersion` 1.13.0 with 0 errors; `docs/tools/verify-reproducible.ps1` was not re-run after the SonarCloud folding (it had reported `5 package(s), 4 symbol package(s), every entry identical` on the pre-refactor 1.15.0 tree); no code signing |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the nuget.org policy, `NUGET_USERNAME` and `SONAR_TOKEN` live in repository settings and enabled the publish run's OIDC exchange; no secret is stored in the tree |
+| G6 — a dry run on the commit to be tagged | **Publish workflow run on the tag** | run `53253766806` on tag `v1.15.0` passed the sonar-gate job and the publish job (build, both test legs, pack, package checks, NuGet login, package/symbol push); the local-feed handshake step was skipped on the tag push because `publish` was true |
+| G7 — the tag equals `<Version>` | **Yes — `v1.15.0` on `ff7fee3`** | annotated tag `v1.15.0` (tag object `769f56291efabed29268920d29b6e30a44f3c4d1`) points at `ff7fee3`; `src/Directory.Build.props` states `Version` 1.15.0 and `AssemblyVersion`/`FileVersion` 1.15.0.0 |
+| G8 — the packages reach the feed | **Yes, 2027-01-02 (05:26 UTC)** | publish run `53253766806` pushed all five `1.15.0` `.nupkg` files and four `.snupkg` symbol packages to nuget.org; the log reports `Your package was pushed` for every package and symbol package |
+| G9 — the quality gate on the tree | **Green — local gates green, CI and SonarCloud gate passed; published** | CI run `53188411445` on `ff7fee3` succeeded (build, both test legs, coverage and SonarCloud analysis); publish run `53253766806`'s `Check the SonarCloud quality gate` job succeeded before any package was pushed; `./build.ps1 -Target Build` → 0 warnings, 0 errors; `./build.ps1 -Target Test` → **2,072 passed, 0 failed, 0 skipped** on each of `net11.0` and `net10.0` (`win-x64`); all **25** examples ran and exited 0; manual rebuilt as `docs/SharpCorePDF-Manual-1.15.0.pdf` (30 chapters, 157 pages, 285 bookmarks, verifier `check: ok`); local independent validators passed on the example output and validation corpus (qpdf/pikepdf 10.19.0, pypdf 7.4.2 strict, pdfminer.six 20260107, MuPDF 1.28.2, PDFium 5.16.0, fontTools 4.69.1/OTS 9.2.0: `validate-pdf`, `validate-text`, `validate-report-navigation`, `validate-flow-report`, `validate-report-tables`, `validate-encryption`, `validate-incremental`, `validate-signatures`, `validate-fonts`, `render-compare` with 0 solid differing pixels, and the XLSX adapter/openpyxl/dependency checks); veraPDF 1.30.4 passed every archival example output (1b/2b/2u/3b/3u/4 and their `archive-source-*` conversions) plus both signed archive examples as 3b; 5 synthesized hostile documents were all read with no fault, crash or timeout; `tools/SharpCorePDF.Measure -- --memory-budgets` passed all 16 scenarios in `check-memory-budgets.py`; `check-large-file-budgets.py --self-test` passed and the 100 MiB both-engine run passed every gate; `validate-jpx.py` passed 20 fixtures with Pillow's OpenJPEG fallback (1 subsampled fixture skipped); `jbig2dec` and `opj_decompress` are not installed on this workstation, so their strict external-decoder readings remain container/CI-only. On the final 1.15.0 tree after the SonarCloud refactoring, `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; the full suite → **2,072 passed, 0 failed, 0 skipped** on each of `net11.0` and `net10.0` (`win-x64`), including the report streaming memory-budget tests; all **25** examples ran and exited 0; the manual was rebuilt as `docs/SharpCorePDF-Manual-1.15.0.pdf` and verified with `check: ok`; a local SonarAnalyzer scan of `Authoring/Reports/**` found no remaining S3776/S1192/S2589 findings and only the documented S107 silences in `src/.editorconfig`/`// NOSONAR`; the external validators were not re-run because the refactoring changes no output path |
 
 The manual for 1.15.0 is `docs/SharpCorePDF-Manual-1.15.0.pdf`, 30 chapters, 157 pages, 285 bookmarks,
 rebuilt from the same Markdown sources with `tools/SharpCorePDF.Manual` and verified by its own
