@@ -135,7 +135,7 @@ a file is well formed, not that it carries what was written into it; the manifes
 | `report-visual-table.pdf`, `report-visual-table-streaming.pdf` | the lines of both pages: two header rows, alternating filled body rows, a rowspan/colspan pair, a repeated table footer, an image cell and `Page n of 2`, under the `manifest` text list |
 | `encrypted-<algorithm>-<permissions>.pdf` (eight) and `encrypted-aes-256-owner-only.pdf` | the algorithm, `V`, `R` and key length, both passwords, the permissions, and the text |
 | `incremental.pdf` over `incremental-source.pdf` | three revisions, the rotations each one gives the pages, and the source's identifier |
-| `signed.pdf`, `signed-twice.pdf`, `signed-then-edited.pdf`, `signer.pem` | each signature field and the coverage pyHanko must report for it |
+| `signed.pdf`, `signed-twice.pdf`, `signed-then-edited.pdf`, `signed-ecdsa.pdf`, `signed-cades.pdf`, `signer.pem` | each signature field and the coverage pyHanko must report for it; the last two are signed with an elliptic-curve key and as CAdES |
 
 Passwords and the signing key are made for the run and exist only in the corpus directory, which is an
 artifact of the run and never committed.
@@ -284,6 +284,7 @@ Fixed since the list was first drawn up, each with the test that fails without i
 | A page that paints forms without end — six levels of forms, each painting the next 40 times, from a 3.6 KB document — never finished reading | `PdfEngineOptions.MaxFormPaintsPerPage` (100,000) and a per-page budget of 256 MiB of decoded form content, with a per-page cache | `PdfFormBudgetTests` |
 | A check box or radio button's appearance stream had no `/Resources`, which the Arlington model of PDF 1.7 and later requires | the entry is stated, empty when the button draws no text | `PdfFormEditorTests.States_resources_on_the_appearance_of_a_button_that_draws_no_text` |
 | The PDF/A conversion wrote documents that broke rules its analysis never looked at: annotation flags and types, the actions of widgets, fields, bookmarks and `/Next` chains, XFA, device colour under a mismatched output intent, undefined operators, graphics-state keys | see [the section below](#the-pdfa-conversion-against-the-verapdf-corpus) and chapter 24 | `PdfAArchivalChecksTests` (32 tests, 21 of which fail on the previous analysis) |
+| An elliptic-curve signature was written as the bare pair of numbers instead of the DER sequence CMS defines, and the validator expected the same form; the CAdES signing-certificate attribute lacked its inner sequence — pyHanko refused both (issue #86) | both follow their RFCs, the validator reads the DER form, and the corpus holds a file of each for pyHanko | `PdfSignatureEncodingTests` |
 
 ## Known limits
 

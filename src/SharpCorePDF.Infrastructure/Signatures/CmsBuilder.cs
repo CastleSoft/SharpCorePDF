@@ -73,7 +73,9 @@ internal static class CmsBuilder
             IssuerAndSerialNumber(certificate),
             digestAlgorithm,
             Retag(signedAttributes, DerEncoding.SignedAttributesTag),
-            DerEncoding.Algorithm(signatureAlgorithm, DerEncoding.NullValue()),
+            SignatureAlgorithms.IsEllipticCurve(signatureAlgorithm)
+                ? DerEncoding.Algorithm(signatureAlgorithm)
+                : DerEncoding.AlgorithmWithNullParameters(signatureAlgorithm),
             DerEncoding.OctetString(signature),
         };
 
@@ -114,7 +116,8 @@ internal static class CmsBuilder
     /// <returns>The encoded attribute.</returns>
     /// <remarks>
     /// The hash algorithm is left out for SHA-256, which the structure defaults to; a stated one and the
-    /// default are the same value, and DER wants the shorter encoding.
+    /// default are the same value, and DER wants the shorter encoding. The attribute is a sequence whose
+    /// first field is itself a sequence of certificate identifiers, so the one identifier is wrapped twice.
     /// </remarks>
     private static byte[] SigningCertificateV2(X509Certificate2 certificate, PdfHashAlgorithm hash)
     {
@@ -130,7 +133,7 @@ internal static class CmsBuilder
 
         return Attribute(
             SignatureAlgorithms.SigningCertificateV2Oid,
-            DerEncoding.Sequence(identifier));
+            DerEncoding.Sequence(DerEncoding.Sequence(identifier)));
     }
 
     /// <summary>Encodes the issuer and serial number of a certificate.</summary>
@@ -204,7 +207,8 @@ internal static class CmsBuilder
         {
             if (ecdsa is not null)
             {
-                return ecdsa.SignData(data, name);
+                // CMS carries the two numbers as a DER sequence; the platform's default is the bare pair.
+                return ecdsa.SignData(data, name, DSASignatureFormat.Rfc3279DerSequence);
             }
         }
 

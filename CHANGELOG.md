@@ -2,6 +2,20 @@
 
 What changed, from the point of view of someone who has to decide whether to install this version.
 
+## [Unreleased]
+
+### Fixed
+
+- **Elliptic-curve signatures verify in other readers (issue #86).** The signature value was written as the
+  bare pair of numbers instead of the DER sequence CMS defines, so other readers reported the signature as
+  not valid, and the validator refused correctly encoded ones from other signers. Both now use the DER
+  form, and the algorithm identifier no longer states parameters. **An elliptic-curve signature written by
+  1.15.0 or earlier is now reported as `Invalid`**, as other readers already did; sign the original
+  document again. RSA signatures are unchanged.
+- **CAdES signatures can be read by other readers (issue #86).** With `UseCades`, the signing-certificate
+  attribute lacked the sequence that holds its certificate identifiers, and a reader that parses the
+  attribute refused the signature.
+
 ## [1.15.0] - 2027-01-01
 
 ### Added

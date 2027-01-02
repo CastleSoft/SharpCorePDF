@@ -50,6 +50,9 @@ The certificate's key decides the signature algorithm — an RSA key signs with 
 with ECDSA — and `HashAlgorithm` decides the digest. `Chain` embeds the intermediate certificates, so a
 reader that trusts the root can build the path from the document alone.
 
+An elliptic-curve signature written by version 1.15.0 or earlier is encoded in a form other readers refuse,
+and is reported as `Invalid` with a `SignatureMismatch` problem. Sign the original document again.
+
 `Appearance` is optional. Without it the widget is invisible and zero-sized, which is what a server-side
 signature usually wants. With it, the text and the border are drawn into a form XObject that travels in
 the signed revision, so the drawing is covered by the signature rather than added to it later. `Text`

@@ -651,7 +651,7 @@ internal static class SignatureValidator
                 return PdfSignatureIntegrity.Unknown;
             }
 
-            verified = key.VerifyData(cms.SignedAttributes, cms.Signature, name);
+            verified = key.VerifyData(cms.SignedAttributes, cms.Signature, name, DSASignatureFormat.Rfc3279DerSequence);
         }
         else
         {
