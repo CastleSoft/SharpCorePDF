@@ -21,7 +21,9 @@ public interface IPdfDocumentSigner
     /// <param name="content">A readable stream positioned at the start of the document.</param>
     /// <param name="destination">A writable stream that receives the whole signed document.</param>
     /// <param name="options">The certificate, the digest, the field and the entries of the signature.</param>
-    /// <param name="password">The user or owner password, when the document is encrypted.</param>
+    /// <param name="password">
+    /// The user or owner password. It does not make an encrypted document signable: one is refused either way.
+    /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>What the written signature states.</returns>
     Task<PdfSignatureInfo> SignAsync(

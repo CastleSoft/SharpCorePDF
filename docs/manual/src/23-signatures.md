@@ -46,6 +46,10 @@ var info = await signer.SignAsync(new PdfFileSource("statement.pdf"), output, op
 `new PdfSignerService(new PdfDocumentSigner())` (Chapter 10). The source is opened, read to its end and
 disposed; the destination belongs to the caller and is flushed, not closed.
 
+`FieldName` has to be free. A name the document already uses, for a signature or for any other form field,
+is refused with an `ArgumentException` before anything is written, so a second signature needs a name of its
+own rather than the default.
+
 The certificate's key decides the signature algorithm — an RSA key signs with PKCS#1 v1.5, an ECDSA key
 with ECDSA — and `HashAlgorithm` decides the digest. `Chain` embeds the intermediate certificates, so a
 reader that trusts the root can build the path from the document alone.
@@ -146,7 +150,8 @@ public sealed class MyAuthority : IPdfTimestampProvider
 Setting `TimestampProvider` hands the digest of the signature value to the provider and embeds the token
 it answers with as the `signatureTimeStampToken` unsigned attribute. A provider that throws stops the
 signature: the exception surfaces with the field it was for and no revision is written, so a document
-that only looks signed cannot be produced.
+that only looks signed cannot be produced. A token larger than the space set aside for it makes the signer
+reserve more and sign again, so the provider is then asked a second time.
 
 The token is embedded, not checked. Verifying a TSA's own signature over it needs trust anchors this
 release does not accept, so `PdfSignatureInfo.HasTimestamp` reports only that a token is there — one that
@@ -204,9 +209,9 @@ it yields a `PdfSignatureProblemKind.OnlineRevocationUnsupported` problem and ma
 because a library that quietly contacts a responder during validation is a privacy and a latency problem.
 Revocation data embedded in the CMS is still reported.
 
-Signing an encrypted document works when the password is passed, and the result stays encrypted.
-Validation takes the same password for the same reason. Neither rewrites the document, so neither can
-repair one: a signature that does not verify stays that way.
+Signing an encrypted document is refused, with or without its password: decrypt it first and sign the
+result. Validation does take a password, to read a document that is encrypted. Neither rewrites the
+document, so neither can repair one: a signature that does not verify stays that way.
 
 The form the signatures live in is followed to `PdfEngineOptions.MaxNestingDepth` levels, the limit every
 other walk uses, so a document whose form nests deeper is answered from the part that was read. That is

@@ -44,6 +44,7 @@ internal static class SignatureFieldWriter
     /// <param name="options">The signature to produce.</param>
     /// <param name="cancellationToken">A token that cancels the operation.</param>
     /// <returns>The bytes of the source document followed by the signed revision.</returns>
+    /// <exception cref="ArgumentException">The document already has a field with the name the options give.</exception>
     /// <exception cref="PdfUnsupportedFeatureException">The document is encrypted, or a digest is not implemented.</exception>
     /// <exception cref="PdfSourceFormatException">The document has no catalog or no page to carry the widget.</exception>
     public static async Task<byte[]> WriteAsync(
@@ -71,6 +72,8 @@ internal static class SignatureFieldWriter
         {
             throw new PdfSourceFormatException(reader.SourceName, "the document has no page tree, so a signature widget cannot be placed on a page.");
         }
+
+        SignatureFieldNames.EnsureFree(reader, catalog, options);
 
         var signingTime = options.SigningTime ?? DateTimeOffset.UtcNow;
         var page = SelectPage(reader, options.Appearance);
@@ -175,7 +178,11 @@ internal static class SignatureFieldWriter
 
         var document = buffer.GetBuffer().AsSpan(0, checked((int)buffer.Length));
 
-        WriteSignatureValue(document, contentsStart + 1, value);
+        // A value larger than the gap is reported by its length, and the caller reserves more and builds again.
+        if (value.Length <= capacity)
+        {
+            WriteSignatureValue(document, contentsStart + 1, value);
+        }
 
         return (document.ToArray(), value.Length);
     }

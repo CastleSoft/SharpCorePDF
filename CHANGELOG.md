@@ -2,6 +2,21 @@
 
 What changed, from the point of view of someone who has to decide whether to install this version.
 
+## [Unreleased]
+
+### Fixed
+
+- **A large timestamp token no longer stops a signature (issue #88).** A token of about 8 KB or more ended in
+  an `IndexOutOfRangeException`, because the signature value was written before its length was checked. The
+  signer now reserves more space and signs again, as it was meant to, which asks the timestamp provider for a
+  second token.
+- **A signature no longer takes a field name the document already uses (issue #89).** Signing twice with the
+  same `FieldName`, which includes signing twice with the default, added a second field with the same name.
+  **It is now refused with an `ArgumentException`**, as is the name of any other form field; give each
+  signature its own name.
+- **The manual says that an encrypted document cannot be signed (issue #90).** Chapter 23 said that it could
+  be with its password, which the signer has always refused.
+
 ## [1.15.0] - 2027-01-01
 
 ### Added
